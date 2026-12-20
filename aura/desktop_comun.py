@@ -348,26 +348,44 @@ def run_streamed(argv: list[str], cwd: str | None, timeout: int, cancel=None, pr
             except Exception:  # noqa: BLE001
                 pass
     reader.join(1.0)
-    out = decode_output(bytes(buf)).replace("\r\n", "\n")
+    return shell_result(bytes(buf), p.returncode, why)
+
+
+def shell_result(raw: bytes, code: int | None, why: str = "") -> dict:
+    """The comando tool's result from a command's whole output, its exit code, and why it was stopped (if it was)."""
+    out = decode_output(raw).replace("\r\n", "\n")
     out = "\n".join(ln.split("\r")[-1] for ln in out.split("\n")).strip()  # progress bars: their last state
     if why:
         return R(f"{why} Salida parcial: {out[-1500:]}", False)
-    return R(f"(código {p.returncode})\n{out[-5000:]}" if out else f"(código {p.returncode}, sin salida)",
-             p.returncode == 0)
+    return R(f"(código {code})\n{out[-5000:]}" if out else f"(código {code}, sin salida)", code == 0)
+
+
+def _oem() -> str | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def decode_output(raw: bytes) -> str:
-    """UTF-8, else the console's code page (Windows tools still print in it)."""
+    """UTF-8, else (line by line) the console's code page: on Windows PowerShell prints UTF-8 while classic tools
+    (ipconfig, ping...) still print in the OEM code page, both in one output. A UTF-8 BOM is dropped."""
+    raw = raw.removeprefix(b"\xef\xbb\xbf")
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        if sys.platform == "win32":
-            try:
-                import ctypes
-                return raw.decode(f"cp{ctypes.windll.kernel32.GetOEMCP()}", errors="ignore")
-            except Exception:  # noqa: BLE001
-                pass
-        return raw.decode(errors="ignore")
+        pass
+    oem = _oem()
+    out = []
+    for ln in raw.split(b"\n"):
+        try:
+            out.append(ln.decode("utf-8"))
+        except UnicodeDecodeError:
+            out.append(ln.decode(oem or "utf-8", errors="ignore" if oem is None else "replace"))
+    return "\n".join(out)
 
 
 def last_line(raw: bytes) -> str:

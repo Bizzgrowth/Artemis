@@ -138,6 +138,8 @@ def snapshot() -> str:
     t = target()
     if t is not None and (act is None or t.get_xid() != act.get_xid()):
         lines.append(f"Ventana en la que estábamos trabajando: {wdesc(t)}")
+    if not _SHELL.warmed:
+        _SHELL.warm()  # the session's PowerShell, ready before the first comando
     return "\n".join(lines)
 
 
@@ -162,7 +164,8 @@ def _resolve(a: dict, named_only: bool = False) -> tuple[dict | None, str]:
     if name:
         ws, fuzzy = st.find_windows_ex(name)
         if not ws:
-            return None, f"No encontré la ventana «{name}»; no hice nada. " + snapshot()
+            return None, (f"No hay ninguna ventana «{name}» abierta (si es una app, ábrela con abrir_app); "
+                          "no hice nada. " + snapshot())
         if len(ws) > 1:
             mine = [w for w in ws if w.get_xid() == _target_xid]
             if not mine:
@@ -956,13 +959,94 @@ def _inside(pt, rect) -> bool:
     return x <= pt[0] < x + w and y <= pt[1] < y + h
 
 
+# A press is not done when the call returns: Qt answers Invoke with animateClick (the click lands ~100 ms later),
+# other apps queue it. pulsar waits until the window shows the effect, or SETTLE_S when nothing visible changes,
+# so the next press counts on its own and a read right after sees the new value (banco 20/12: calc_multiplicar,
+# form_contador).
+SETTLE_S = 0.15
+SIG_SLOW_S = 0.12  # a window whose state takes longer than this to read is not watched (settle only)
+ITEM_KINDS = ("listitem", "treeitem")
+
+
+def _sig(xid: int):
+    """UIA thread: what a window shows now (names, values and states of its controls, not positions or focus), to
+    see a press land. None if the window is gone."""
+    try:
+        root = _root_cached(xid)
+    except (comtypes.COMError, ValueError):
+        return None
+    out, stack = [], [root]
+    while stack and len(out) < 4000:
+        n = stack.pop()
+        out.append((_cv(n, "ControlType", 0), _cv(n, "Name", ""), _cv(n, "ValueValue", ""),
+                    _cv(n, "ToggleToggleState", -1), _cv(n, "SelectionItemIsSelected", False),
+                    _cv(n, "ExpandCollapseExpandCollapseState", -1), _cv(n, "IsEnabled", True),
+                    _cv(n, "IsOffscreen", False)))
+        stack.extend(_kids(n))
+    return hash(tuple(out))
+
+
+def _before(xid: int):
+    """UIA thread: the window's state before a press, or None when it is too big to watch cheaply."""
+    t = time.monotonic()
+    s = _sig(xid)
+    return None if s is None or time.monotonic() - t > SIG_SLOW_S else s
+
+
+def _settle(xid: int, before, t0: float) -> bool:
+    """UIA thread: after a press that returned at t0, wait until the window changed (True) or SETTLE_S passed
+    (False). From the return, not the call: a provider can hold the call a long time (seen: Qt 2 s)."""
+    while True:
+        left = SETTLE_S - (time.monotonic() - t0)
+        if before is None:
+            if left > 0:
+                time.sleep(left)
+            return False
+        time.sleep(min(0.015, max(left, 0)))
+        if _sig(xid) != before:
+            return True
+        if time.monotonic() - t0 >= SETTLE_S:
+            return False
+
+
+def _act(el, which: str) -> bool:
+    """UIA thread: use one pattern of the element (Invoke, Toggle, SelectionItem, ExpandCollapse, LegacyIAccessible);
+    True if it did something."""
+    p = _pattern(el, which)
+    if p is None:
+        return False
+    try:
+        if which == "Invoke":
+            p.Invoke()
+        elif which == "Toggle":
+            p.Toggle()
+        elif which == "SelectionItem":
+            p.Select()
+        elif which == "ExpandCollapse":
+            if p.CurrentExpandCollapseState == 0:  # collapsed
+                p.Expand()
+            else:
+                p.Collapse()
+        elif which == "LegacyIAccessible":
+            if not p.CurrentDefaultAction:
+                return False
+            p.DoDefaultAction()
+        else:
+            return False
+        return True
+    except comtypes.COMError:
+        return False
+
+
 def pulsar(a: dict) -> dict:
     """Press/click an element by id: its own UI Automation pattern if it has one (no mouse), else a real click at
-    its exact centre (web elements are scrolled into view first)."""
+    its exact centre (web elements are scrolled into view first). A list/tree item is selected (SelectionItem);
+    doble=si on it opens it (Invoke). Returns once the press shows in the window (see SETTLE_S)."""
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
     double = _yes(a.get("doble"))
+    item = rec["role"] in ITEM_KINDS
 
     def ax():
         el = _valid(rec)
@@ -971,46 +1055,25 @@ def pulsar(a: dict) -> dict:
         name = _name_of(el, cached=False) or rec["name"]
         if not _yes(a.get("ventana_entera")) and rec.get("caption"):
             return {"caption": True, "name": name}
-        if not double and not rec["browser"]:
-            done = False
-            p = _pattern(el, "Invoke")
-            if p is not None:
-                try:
-                    p.Invoke()
-                    done = True
-                except comtypes.COMError:
-                    pass
-            if not done and (p := _pattern(el, "Toggle")) is not None:
-                try:
-                    p.Toggle()
-                    done = True
-                except comtypes.COMError:
-                    pass
-            if not done and (p := _pattern(el, "SelectionItem")) is not None:
-                try:
-                    p.Select()
-                    done = True
-                except comtypes.COMError:
-                    pass
-            if not done and (p := _pattern(el, "ExpandCollapse")) is not None:
-                try:
-                    if p.CurrentExpandCollapseState == 0:  # collapsed
-                        p.Expand()
-                    else:
-                        p.Collapse()
-                    done = True
-                except comtypes.COMError:
-                    pass
-            if not done and (p := _pattern(el, "LegacyIAccessible")) is not None:
-                try:
-                    if p.CurrentDefaultAction:
-                        p.DoDefaultAction()
-                        done = True
-                except comtypes.COMError:
-                    pass
-            if done:
+        before = None if rec["browser"] else _before(rec["xid"])
+        how = ""
+        if not rec["browser"] and (not double or item):
+            if item:
+                # a row is chosen by selecting it (Invoke would open it); doble=si opens it
+                if _act(el, "SelectionItem"):
+                    how = "select"
+                if double:
+                    how = "open" if _act(el, "Invoke") else ""
+                else:
+                    how = how or next((w for w in ("Invoke", "Toggle", "ExpandCollapse", "LegacyIAccessible")
+                                       if _act(el, w)), "")
+            else:
+                how = next((w for w in ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "LegacyIAccessible")
+                            if _act(el, w)), "")
+            if how:
+                _settle(rec["xid"], before, time.monotonic())  # from when the call returned: it may be slow
                 x, y, w, h = _rect_of(el, cached=False)
-                return {"done": True, "name": name, "pt": (x + w // 2, y + h // 2) if w else None}
+                return {"done": True, "how": how, "name": name, "pt": (x + w // 2, y + h // 2) if w else None}
         if rec["browser"] and (p := _pattern(el, "ScrollItem")) is not None:
             try:
                 p.ScrollIntoView()
@@ -1018,7 +1081,7 @@ def pulsar(a: dict) -> dict:
             except comtypes.COMError:
                 pass
         x, y, w, h = _rect_of(el, cached=False)
-        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None}
+        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None, "before": before}
 
     r = uia(ax)
     if r.get("caption"):
@@ -1030,7 +1093,8 @@ def pulsar(a: dict) -> dict:
         return R(f"El elemento [{n}] ya no existe (la ventana o la página cambió). Vuelve a llamar a elementos.",
                  False)
     if r.get("done"):
-        return R(f"Pulsé «{r['name']}».", point=r["pt"])
+        verb = {"select": "Seleccioné", "open": "Abrí"}.get(r["how"], "Pulsé")
+        return R(f"{verb} «{r['name']}».", point=r["pt"])
     pt = r["pt"]
     if pt is None:
         return R(f"«{r['name']}» no tiene posición en pantalla (está oculto).", False)
@@ -1042,6 +1106,8 @@ def pulsar(a: dict) -> dict:
     if not st.activate_verified(rec["xid"]):
         return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
     ok = _click(*pt, double=double)
+    if ok and not rec["browser"]:
+        uia(_settle, rec["xid"], r.get("before"), time.monotonic())
     return R(f"Clic en «{r['name']}»." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
 
 
@@ -2227,11 +2293,254 @@ def is_safe(cmd: str) -> bool:
     return True
 
 
-PS_PRELUDE = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+# Every Aura PowerShell reads and writes UTF-8: its output, what it pipes to programs, and files (Windows
+# PowerShell 5.1 reads a UTF-8 file without BOM as ANSI: «dÃ­a» for «día»). Only the file cmdlets get the default
+# (a blanket *:Encoding breaks the cmdlets whose -Encoding is not a name, like Send-MailMessage).
+PS_UTF8_CMDLETS = ("Get-Content", "Set-Content", "Add-Content", "Out-File", "Select-String", "Export-Csv",
+                   "Import-Csv")
+PS_PRELUDE = ("$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+              "$OutputEncoding=[Text.Encoding]::UTF8;"
+              + "".join(f"$PSDefaultParameterValues['{c}:Encoding']='UTF8';" for c in PS_UTF8_CMDLETS))
+PS_ARGS = ["powershell.exe", "-NoProfile", "-NonInteractive"]
+NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
 def _kill(p) -> None:
     st.kill_tree(p.pid)
+
+
+# The warm shell: starting powershell.exe costs ~1-1.5 s, so each Aura session keeps one hidden PowerShell that
+# runs the commands one after another. A command goes in as one line (folder and text in base64) over a pipe of
+# its own (its stdin is NUL, like before: a program that reads stdin gets end-of-file); its output comes back
+# as it is printed, then a line with the session's own mark and the exit code. Each command runs in its own
+# scope from its folder; the environment variables it changes are put back. Stopping a command (_cancel or
+# timeout) kills the shell and what the command started (not what earlier commands opened); a new shell is
+# warmed for the next one. A command that arrives while another runs gets a short-lived PowerShell.
+PS_HOST = r"""$ErrorActionPreference='Continue'
+__PRELUDE__
+$__aura_in = New-Object IO.Pipes.AnonymousPipeClientStream('In', '__HANDLE__')
+$__aura_in = New-Object IO.StreamReader($__aura_in, (New-Object Text.UTF8Encoding($false)))
+$__aura_nl = [Environment]::NewLine
+function __aura_text($b) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)) }
+while ($true) {
+  $__aura_l = $__aura_in.ReadLine()
+  if ($null -eq $__aura_l) { break }
+  $__aura_p = $__aura_l.Split(' ')
+  $__aura_env = [Environment]::GetEnvironmentVariables()
+  $global:__aura_ok = $false
+  try {
+    Set-Location -LiteralPath (__aura_text $__aura_p[0]) -ErrorAction SilentlyContinue
+    [Environment]::CurrentDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+    $global:LASTEXITCODE = 0
+    $global:Error.Clear()
+    $__aura_sb = [scriptblock]::Create((__aura_text $__aura_p[1]) + $__aura_nl + '$global:__aura_ok = $?')
+    & $__aura_sb | Out-Default
+    # a program cut short because the pipeline had enough (ipconfig | Select-Object -First 3) did not fail
+    if (-not $global:__aura_ok -and $global:LASTEXITCODE -eq -1 -and $global:Error.Count -eq 0) {
+      $global:__aura_ok = $true
+    }
+  } catch {
+    $_ | Out-Default
+    $global:__aura_ok = $false
+  }
+  try {
+    $__aura_now = [Environment]::GetEnvironmentVariables()
+    foreach ($k in @($__aura_now.Keys)) {
+      if (-not $__aura_env.Contains($k)) { [Environment]::SetEnvironmentVariable($k, $null) }
+    }
+    foreach ($k in @($__aura_env.Keys)) {
+      if ($__aura_now[$k] -cne $__aura_env[$k]) { [Environment]::SetEnvironmentVariable($k, $__aura_env[$k]) }
+    }
+  } catch { }
+  [Console]::Out.Write($__aura_nl + '__MARK__ ' + $(if ($global:__aura_ok) { 0 } else { 1 }) + $__aura_nl)
+  [Console]::Out.Flush()
+}
+"""
+
+
+class _Shell:
+    """The warm PowerShell of this Aura session (see PS_HOST). Thread-safe; one command at a time."""
+
+    def __init__(self):
+        self.busy = threading.Lock()  # held while a command runs (another one meanwhile gets a short-lived
+        # PowerShell) or, for a moment, while warm() starts the shell
+        self.cond = threading.Condition()  # guards p, w, buf, live, eof
+        self.p = None
+        self.w = -1  # our end of the command pipe
+        self.buf = bytearray()
+        self.live = False  # a command is running: keep its output (between commands output is dropped)
+        self.eof = False
+        self.last_end = 0  # filetime_now() when the last command ended
+        self.starting = False  # warm() holds `busy` only while it starts the shell
+        self.warmed = False  # warm() was called once (the first snapshot of the session does it)
+        self.mark = "AURA-FIN-" + os.urandom(6).hex()
+        self.end = re.compile(rb"(?:\r?\n)?" + self.mark.encode() + rb" (-?\d+)\r?\n")
+
+    def _start(self) -> None:
+        import msvcrt
+        import subprocess
+        r, w = os.pipe()
+        h = msvcrt.get_osfhandle(r)
+        os.set_handle_inheritable(h, True)
+        si = subprocess.STARTUPINFO()
+        si.lpAttributeList = {"handle_list": [h]}
+        script = PS_HOST.replace("__PRELUDE__", PS_PRELUDE).replace("__HANDLE__", str(h)).replace("__MARK__",
+                                                                                                    self.mark)
+        try:
+            p = subprocess.Popen(PS_ARGS + ["-Command", script], cwd=os.path.expanduser("~"),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 creationflags=NO_WINDOW, startupinfo=si, close_fds=True)
+        except OSError:
+            os.close(w)
+            raise
+        finally:
+            os.close(r)
+        with self.cond:
+            self.p, self.w, self.eof = p, w, False
+            self.buf.clear()
+        threading.Thread(target=self._pump, args=(p,), daemon=True, name="aura-powershell").start()
+
+    def _pump(self, p) -> None:
+        while True:
+            try:
+                chunk = p.stdout.read1(65536)
+            except (OSError, ValueError):
+                chunk = b""
+            with self.cond:
+                if p is not self.p:
+                    if not chunk:
+                        return
+                    continue
+                if not chunk:
+                    self.eof = True
+                    self.cond.notify_all()
+                    return
+                if self.live:
+                    self.buf.extend(chunk)
+                    if len(self.buf) > 400_000:
+                        del self.buf[:len(self.buf) - 200_000]
+                    self.cond.notify_all()
+
+    def _stop(self, since: int | None) -> None:
+        """Kill the shell (and what the current command started), forget it."""
+        with self.cond:
+            p, w = self.p, self.w
+            self.p, self.w = None, -1
+        if w >= 0:
+            try:
+                os.close(w)
+            except OSError:
+                pass
+        if p is not None and p.poll() is None:
+            st.kill_tree(p.pid, since=since)
+        if p is not None:
+            try:
+                p.wait(2)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def warm(self) -> None:
+        """Start the shell now (in the background) so the first command does not wait for it."""
+        self.warmed = True
+
+        def go():
+            if self.busy.acquire(blocking=False):
+                self.starting = True
+                try:
+                    if self.p is None or self.p.poll() is not None:
+                        self._start()
+                except OSError:
+                    pass
+                finally:
+                    self.starting = False
+                    self.busy.release()
+        threading.Thread(target=go, daemon=True, name="aura-powershell-warm").start()
+
+    def run(self, cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict | None:
+        """Run one command; None if the shell is busy with another (the caller then uses a short-lived one)."""
+        import base64
+        if not self.busy.acquire(blocking=False):
+            if not self.starting or not self.busy.acquire(timeout=5):  # being started: a moment; else busy
+                return None
+        restart = False
+        try:
+            folder = cwd if os.path.isdir(cwd) else os.path.expanduser("~")
+            line = (base64.b64encode(folder.encode()) + b" " + base64.b64encode(cmd.encode()) + b"\n")
+            # what this command starts is born from `since` on; what the one before started, before it (the clock
+            # ticks every ~16 ms: wait for a tick after the last command ended)
+            since = st.filetime_now()
+            while since <= self.last_end:
+                time.sleep(0.004)
+                since = st.filetime_now()
+            for attempt in (0, 1):
+                if self.p is None or self.p.poll() is not None:
+                    self._stop(None)
+                    self._start()
+                with self.cond:
+                    self.buf.clear()
+                    self.live, self.eof = True, False
+                try:
+                    os.write(self.w, line)
+                    break
+                except OSError:
+                    self._stop(None)
+                    if attempt:
+                        raise
+            t0 = time.monotonic()
+            next_prog = t0 + 2.0
+            why, code, raw = "", None, b""
+            while True:
+                with self.cond:
+                    m = self.end.search(self.buf)
+                    if m is None and not self.eof and self.p.poll() is None:
+                        self.cond.wait(0.15)
+                        m = self.end.search(self.buf)
+                    if m is not None:
+                        code, raw = int(m.group(1)), bytes(self.buf[:m.start()])
+                        break
+                    gone = self.eof or self.p.poll() is not None
+                    tail = bytes(self.buf[-4000:])
+                if gone:  # the command ended the shell itself (exit 5) or it died: its code is the shell's
+                    shell = self.p
+                    try:
+                        code = shell.wait(1)
+                    except Exception:  # noqa: BLE001  (its output closed but it lingers)
+                        code = 1
+                    time.sleep(0.05)
+                    with self.cond:
+                        raw = bytes(self.buf)
+                    self._stop(since)
+                    restart = True
+                    break
+                now = time.monotonic()
+                if cancel is not None and cancel():
+                    why = "Lo paré porque me lo pediste."
+                elif now - t0 > timeout:
+                    why = f"Tardó más de {timeout} s y lo paré (si debe durar más, sube timeout)."
+                if why:
+                    with self.cond:
+                        raw = bytes(self.buf)
+                    self._stop(since)
+                    restart = True
+                    break
+                if progress is not None and now >= next_prog:
+                    next_prog = now + 2.0
+                    try:
+                        progress(now - t0, comun.last_line(tail))
+                    except Exception:  # noqa: BLE001
+                        pass
+            with self.cond:
+                self.live = False
+                self.buf.clear()
+            self.last_end = st.filetime_now()
+        finally:
+            self.busy.release()
+        if restart:
+            self.warm()
+        return comun.shell_result(raw, code, why)
+
+
+_SHELL = _Shell()
 
 
 def comando(a: dict, confirm=None) -> dict:
@@ -2251,9 +2560,15 @@ def comando(a: dict, confirm=None) -> dict:
     if admin:
         return _comando_admin(cmd, cwd, timeout, a.get("_cancel"), a.get("_progress"))
     # Streamed: _progress(seconds, last output line) every 2 s; _cancel() stops it and everything it started.
-    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", PS_PRELUDE + cmd]
+    try:
+        r = _SHELL.run(cmd, cwd, timeout, a.get("_cancel"), a.get("_progress"))
+    except OSError:
+        r = None
+    if r is not None:
+        return r
+    argv = PS_ARGS + ["-Command", PS_PRELUDE + cmd]  # the warm shell is busy: a short-lived one
     return comun.run_streamed(argv, cwd, timeout, a.get("_cancel"), a.get("_progress"), _kill,
-                              creationflags=0x08000000)  # CREATE_NO_WINDOW
+                              creationflags=NO_WINDOW)
 
 
 def _comando_admin(cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict:

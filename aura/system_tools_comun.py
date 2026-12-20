@@ -76,6 +76,31 @@ def _tok_hit(t: str, words: list[str]) -> bool:
     return any(w == t or (len(t) >= 3 and w.startswith(t)) for w in words)
 
 
+# Words that say what KIND of window, not which one («el documento de Word», «el navegador Brave»).
+GENERIC = {"app", "aplicacion", "programa", "pestana", "pagina", "web", "documento", "archivo", "fichero",
+           "navegador", "explorador", "carpeta", "hoja"}
+
+
+def partial_ok(q: str, app: str, title: str, other_titles: list[str]) -> bool:
+    """Whether a window that matches only SOME words of the query (normalised) is really the one meant: the match
+    must rest on what tells it apart, not on words windows share. The query's head word (its first word that is
+    not generic: «calculadora» in «calculadora de prueba») must be in the window's title or app, and a number it
+    lacks rules it out («ventana de prueba 2»); then a matched word must name its app or program («documento de
+    word», «navegador brave») or be in no other window's title. 20/12: «Calculadora de prueba», not open yet,
+    was taken to be «Formulario de prueba» because both say «de prueba»."""
+    toks = [t for t in q.split() if t not in STOP] or q.split()
+    awords, twords = app.split(), title.split()
+    hit = [t for t in toks if _tok_hit(t, twords) or _tok_hit(t, awords)]
+    miss = [t for t in toks if t not in hit]
+    if not hit or any(t.isdigit() for t in miss):
+        return False
+    head = next((t for t in toks if t not in GENERIC), None)
+    if head in miss:
+        return False
+    others = [o.split() for o in other_titles]
+    return any(_tok_hit(t, awords) or not any(_tok_hit(t, ow) for ow in others) for t in hit)
+
+
 # ------------------------------------------------------------------ web
 def is_url(s: str) -> bool:
     return bool(re.match(r"^(https?://|www\.)", s.strip(), re.I) or re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", s.strip()))

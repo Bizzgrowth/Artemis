@@ -331,6 +331,7 @@ CATEGORIES: dict[str, tuple[str, bool, bool, bool, bool]] = {
     "rutina_crear":       ("crear una rutina en segundo plano",   True,  True,  False, True),
     "rutina_parar":       ("parar una rutina",                    True,  False, False, True),
     "enviar":             ("enviar o publicar",                   True,  True,  False, True),
+    "cuenta_cambio":      ("crear o cambiar algo en una cuenta conectada", True, False, False, True),
     "credenciales":       ("cuentas, contraseñas o inicio de sesión", True, True, True, False),
     "dinero":             ("pagar o comprar",                     True,  True,  True,  False),
     "ajustes_sistema":    ("ajustes del sistema",                 True,  True,  False, True),
@@ -526,6 +527,13 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
             return medios.categoria(a)
         except Exception:  # noqa: BLE001
             return "descarga"
+    if name == "conector":  # online services by API (conectores/): the service's action decides
+        try:
+            import conectores
+            cat = conectores.categoria(a)
+            return cat if cat in CATEGORIES else "desconocida"
+        except Exception:  # noqa: BLE001
+            return "desconocida"
     if name == "navegador":  # extension bridge (aura_browser.py): the element's label decides send/pay/delete
         try:
             import aura_browser
@@ -609,7 +617,8 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
 # A task from Claude Code (canal.py, source "claude") runs while the user may sleep: text only, nothing that acts,
 # makes sound, costs money or needs the user (no approvals). Only what only looks.
 CLAUDE_OK = {"lectura", "comando_lectura"}
-CLAUDE_DENY = {"ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos"}
+CLAUDE_DENY = {"ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos",
+               "conector"}  # the user's accounts (mail, files) are not for the programmer's channel
 
 
 def claude_allowed(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: str = "") -> bool:
@@ -630,6 +639,8 @@ def rule_key(name: str, args: dict | None, cat: str, label: str = "") -> str:
     if name in ("comando", "terminal_escribir"):
         words = str(a.get("comando") or a.get("texto") or "").split()
         detail = " ".join(words[:2] if words[:1] in (["git"], ["npm"], ["pip"], ["flatpak"]) else words[:1])
+    elif name == "conector":  # «Siempre» for one action of one service (gmail.enviar), never all of them
+        detail = _fold(f"{a.get('servicio') or ''}.{a.get('accion') or ''}")[:40]
     elif label:
         detail = _fold(label)[:40]
     else:

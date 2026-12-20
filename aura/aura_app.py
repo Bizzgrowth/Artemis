@@ -856,6 +856,11 @@ class App:
         except Exception as exc:  # noqa: BLE001
             log_task(f"medios: no se registró: {exc}")
         try:
+            import conectores  # online services by their official APIs (Gmail, GitHub, Notion…)
+            conectores.register(engine.desktop)
+        except Exception as exc:  # noqa: BLE001
+            log_task(f"conectores: no se registró: {exc}")
+        try:
             import cambios  # her own change log (CAMBIOS.md)
             cambios.register(engine.desktop)
         except Exception as exc:  # noqa: BLE001

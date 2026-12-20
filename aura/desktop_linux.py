@@ -65,6 +65,7 @@ DOCS = {Role.DOCUMENT_WEB, Role.DOCUMENT_FRAME}
 PRESS_ACTIONS = ("click", "press", "activate", "jump", "toggle", "open", "select", "switch")
 TEXT_ROLES = {Role.TERMINAL, Role.DOCUMENT_TEXT, Role.TEXT, Role.PARAGRAPH, Role.HEADING, Role.LABEL,
               Role.STATIC, Role.LINK, Role.LIST_ITEM, Role.TABLE_CELL, Role.ENTRY, Role.SECTION}
+NAMED_TEXT = {Role.LABEL, Role.STATIC, Role.HEADING, Role.LINK, Role.LIST_ITEM, Role.TABLE_CELL, Role.PARAGRAPH}
 WALK_DEADLINE = 2.5  # seconds per AT-SPI walk
 STALE_S = 30  # element ids older than this are re-validated before use
 
@@ -186,7 +187,8 @@ def _resolve(a: dict, named_only: bool = False) -> tuple[dict | None, str]:
         if name:
             ws, fuzzy = st.find_windows_ex(name)
             if not ws:
-                return None, f"No encontré la ventana «{name}»; no hice nada. " + snapshot()
+                return None, (f"No hay ninguna ventana «{name}» abierta (si es una app, ábrela con abrir_app); "
+                              "no hice nada. " + snapshot())
             if len(ws) > 1:
                 mine = [w for w in ws if w.get_xid() == _target_xid]
                 if not mine:
@@ -608,6 +610,34 @@ def _name(acc) -> str:
     return re.sub(r"\s+", " ", n)[:80]
 
 
+LABELLED = (Role.COMBO_BOX, Role.ENTRY, Role.TEXT, Role.PASSWORD_TEXT, Role.SPIN_BUTTON, Role.SLIDER)
+
+
+def _labelled_by(acc) -> str:
+    """The name of the visible label tied to a control (LABELLED_BY: a form's «Ciudad» before its box)."""
+    try:
+        for rel in acc.get_relation_set() or []:
+            if rel.get_relation_type() != Atspi.RelationType.LABELLED_BY:
+                continue
+            for k in range(rel.get_n_targets()):
+                t = rel.get_target(k)
+                n = _name(t) if t is not None else ""
+                if n:
+                    return n.rstrip(":").strip()
+    except GLib.Error:
+        pass
+    return ""
+
+
+def _label(acc, role) -> str:
+    """The name to show for an element. A drop-down (Qt on Linux names it after its current text: «Bogotá») or a
+    field without a name takes the label tied to it («Ciudad»); its value is shown apart (_value)."""
+    name = _name(acc)
+    if role not in LABELLED or (name and role != Role.COMBO_BOX):
+        return name
+    return _labelled_by(acc) or name
+
+
 def _text(acc, limit: int = 1500) -> str:
     try:
         if "Text" not in acc.get_interfaces():
@@ -619,11 +649,18 @@ def _text(acc, limit: int = 1500) -> str:
 
 
 def _value(acc, role) -> str:
-    if role not in (Role.ENTRY, Role.PASSWORD_TEXT, Role.COMBO_BOX, Role.SPIN_BUTTON, Role.EDITBAR):
+    if role == Role.TEXT:  # Qt's line edits are TEXT: their value when editable, like an ENTRY
+        s = _states(acc)
+        if s is None or not s.contains(Atspi.StateType.EDITABLE):
+            return ""
+    elif role not in (Role.ENTRY, Role.PASSWORD_TEXT, Role.COMBO_BOX, Role.SPIN_BUTTON, Role.EDITBAR):
         return ""
     if role == Role.PASSWORD_TEXT:
         return "••••"
-    return _text(acc, 60).replace("\ufffc", "").strip()
+    v = _text(acc, 60).replace("\ufffc", "").strip()
+    if not v and role == Role.COMBO_BOX:  # its current choice is its accessible name (Qt, GTK)
+        v = _name(acc) if _label(acc, role) != _name(acc) else ""
+    return v
 
 
 def _role(acc):
@@ -675,7 +712,7 @@ def _valid(rec: dict):
                 and (s.contains(Atspi.StateType.SHOWING) or rec["browser"]))  # web: off-screen is fine
     except GLib.Error:
         good = False
-    if good and (time.monotonic() - rec["t"] < STALE_S or _name(acc) == rec["name"]):
+    if good and (time.monotonic() - rec["t"] < STALE_S or _label(acc, rec["role"]) == rec["name"]):
         return acc
     app = _app_of(rec["pid"])
     frame = _frame_of(app, rec) if app is not None else None
@@ -693,7 +730,7 @@ def _valid(rec: dict):
         if not s.contains(Atspi.StateType.SHOWING) and role not in (Role.FRAME, Role.APPLICATION) \
                 and not rec["browser"]:
             continue
-        if role == rec["role"] and _name(node) == rec["name"]:
+        if role == rec["role"] and _label(node, role) == rec["name"]:
             rec["acc"], rec["t"] = node, time.monotonic()
             return node
         stack.extend(reversed(_children(node)))
@@ -721,7 +758,7 @@ def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs
         if role in INTERACTIVE or role in CONTEXT:
             x, y, ew, eh = _ext(node)
             visible = ew > 0 and eh > 0 and x + ew > wx and y + eh > wy and x < wx + ww and y < wy + wh
-            name = _name(node)
+            name = _label(node, role)
             if visible and (name or role in (Role.ENTRY, Role.TERMINAL, Role.DOCUMENT_TEXT, Role.TEXT,
                                              Role.PASSWORD_TEXT)):
                 hay = st.norm(f"{name} {ROLE_ES.get(role, '')}")
@@ -869,9 +906,79 @@ def _caption_button(acc) -> bool:
         return False
 
 
+# A press is not done when the action returns: Qt answers it with animateClick (the click lands ~100 ms later,
+# the button shows PRESSED meanwhile), other toolkits queue it. pulsar waits until the press shows: the button is
+# released, or the window changed, or SETTLE_S when nothing visible changes; so the next press counts on its own
+# and a read right after sees the new value (banco 20/12: calc_multiplicar, form_contador).
+SETTLE_S = 0.15
+SIG_SLOW_S = 0.12  # a window whose state takes longer than this to read is not watched (settle only)
+PRESSED_MAX_S = 1.0
+FRAME_ROLES = (Role.FRAME, Role.WINDOW, Role.DIALOG)
+
+
+def _top_of(rec: dict, acc):
+    """AT-SPI thread: the element's top-level window (frame/dialog), remembered in its record."""
+    top = rec.get("top")
+    if top is not None:
+        return top
+    node = acc
+    for _ in range(60):
+        try:
+            parent = node.get_parent()
+        except GLib.Error:
+            return None
+        if parent is None or _role(parent) == Role.APPLICATION:
+            break
+        node = parent
+        if _role(node) in FRAME_ROLES:
+            break
+    rec["top"] = node
+    return node
+
+
+def _sig(top):
+    """AT-SPI thread: what a window shows now (names, texts, checked/selected/enabled states), to see a press land;
+    None if it cannot be read quickly."""
+    t0, out, stack = time.monotonic(), [], [top]
+    while stack:
+        if len(out) > 800 or time.monotonic() - t0 > SIG_SLOW_S:
+            return None
+        node = stack.pop()
+        s = _states(node)
+        role = _role(node)
+        if s is None or (not s.contains(Atspi.StateType.SHOWING) and node is not top):
+            continue
+        text = _text(node, 200) if role in (Role.TEXT, Role.ENTRY, Role.LABEL, Role.SPIN_BUTTON) else ""
+        out.append((role, _name(node), text, s.contains(Atspi.StateType.CHECKED),
+                    s.contains(Atspi.StateType.SELECTED), s.contains(Atspi.StateType.ENABLED)))
+        stack.extend(_children(node, 200))
+    return hash(tuple(out))
+
+
+def _settle(acc, top, before, t0: float) -> None:
+    """AT-SPI thread: after a press that returned at t0, wait until it shows (see SETTLE_S)."""
+    s = _states(acc)
+    if s is not None and s.contains(Atspi.StateType.PRESSED):  # Qt: down until its click lands
+        while time.monotonic() - t0 < PRESSED_MAX_S:
+            time.sleep(0.015)
+            s = _states(acc)
+            if s is None or not s.contains(Atspi.StateType.PRESSED):
+                return
+        return
+    while True:
+        left = SETTLE_S - (time.monotonic() - t0)
+        if before is None or top is None:
+            if left > 0:
+                time.sleep(left)
+            return
+        time.sleep(min(0.015, max(left, 0)))
+        if _sig(top) != before or time.monotonic() - t0 >= SETTLE_S:
+            return
+
+
 def pulsar(a: dict) -> dict:
     """Press/click an element by id: its accessibility action if it has one (no mouse), else a real click at
-    its exact centre (web elements are scrolled into view first)."""
+    its exact centre (web elements are scrolled into view first). Returns once the press shows (see SETTLE_S)."""
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -881,9 +988,11 @@ def pulsar(a: dict) -> dict:
         acc = _valid(rec)
         if acc is None:
             return {"stale": True}
-        name = _name(acc) or rec["name"]
+        name = _label(acc, rec["role"]) or rec["name"]
         if not _yes(a.get("ventana_entera")) and _caption_button(acc):
             return {"caption": True, "name": name}
+        top = None if rec["browser"] else _top_of(rec, acc)
+        before = _sig(top) if top is not None else None
         if not double and not rec["browser"]:
             try:
                 ai = acc.get_action_iface()
@@ -891,6 +1000,7 @@ def pulsar(a: dict) -> dict:
                 for want in PRESS_ACTIONS:
                     if want in names:
                         if ai.do_action(names.index(want)):
+                            _settle(acc, top, before, time.monotonic())
                             x, y, w, h = _ext(acc)
                             return {"done": True, "name": name, "pt": (x + w // 2, y + h // 2) if w else None}
                         break
@@ -903,7 +1013,7 @@ def pulsar(a: dict) -> dict:
             except (GLib.Error, AttributeError):
                 pass
         x, y, w, h = _ext(acc)
-        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None}
+        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None, "before": before}
 
     r = atspi(ax)
     if r.get("caption"):
@@ -927,6 +1037,9 @@ def pulsar(a: dict) -> dict:
     if not st.activate_verified(rec["xid"]):
         return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
     ok = _click(*pt, double=double)
+    if ok and not rec["browser"]:
+        t0 = time.monotonic()
+        atspi(lambda: _settle(rec["acc"], rec.get("top"), r.get("before"), t0))
     return R(f"Clic en «{r['name']}»." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
 
 
@@ -1384,13 +1497,20 @@ def _leer_ax(info: dict | None, rec: dict | None) -> dict:
                 size += min(len(t), 6000)
                 tail = True
             continue
-        if role in TEXT_ROLES:
-            t = re.sub(r"[ \t]+", " ", _text(node, 1500).replace("\ufffc", " ")).strip()
+        if role in TEXT_ROLES or role == Role.COMBO_BOX:
+            if role == Role.COMBO_BOX:
+                t = _value(node, role)
+            else:
+                t = re.sub(r"[ \t]+", " ", _text(node, 1500).replace("\ufffc", " ")).strip()
+                if not t and role in NAMED_TEXT:  # Qt labels and list rows have no text interface: their name
+                    t = _name(node)
             if t and (not chunks or chunks[-1] != t):
                 chunks.append(t)
                 size += len(t)
-            if role in (Role.PARAGRAPH, Role.LINK, Role.HEADING):
+            if role in (Role.PARAGRAPH, Role.LINK, Role.HEADING, Role.LABEL, Role.LIST_ITEM):
                 continue
+            if role == Role.COMBO_BOX and not s.contains(Atspi.StateType.EDITABLE):
+                continue  # its list of choices is not what it shows
         stack.extend(reversed(_children(node, 400)))
     return {"text": "\n".join(chunks), "tail": tail}
 

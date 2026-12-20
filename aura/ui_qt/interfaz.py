@@ -23,7 +23,7 @@ from .piezas import Etiqueta, Interruptor, Numero
 import bucle  # noqa: E402
 
 APP = None  # the app, set by register()
-SECURE_SECTIONS = ("SEGURIDAD",)
+SECURE_SECTIONS = ("SEGURIDAD", "CONECTORES")
 _LAST: dict[str, dict] = {}
 _LOCK = threading.Lock()
 YES = ("si", "sí", "true", "1", "on", "activar", "activado", "encender", "yes")

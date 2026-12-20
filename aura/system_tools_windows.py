@@ -42,7 +42,7 @@ from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
 
 from system_tools_comun import (  # noqa: F401  (re-exported: st.norm, st.site_of, st.EXACT_MIN...)
     ALIASES, BROWSERS, EXACT_MIN, FILLER, FUZZY_MIN, SITES, STOP, SUFFIXES, TERMINALS, Msg, _domain, _host,
-    _index_of, _tok_hit, _yes, fail, is_url, norm, site_of, sounds_like)
+    _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like)
 from system_tools_comun import strip_browser as _strip_common
 
 # ------------------------------------------------------------------ DLLs and prototypes
@@ -493,9 +493,19 @@ def total_memory() -> int:
     return int(m.ullTotalPhys) or 1
 
 
-def kill_tree(pid: int) -> None:
+def filetime_now() -> int:
+    """Now on the clock process creation times are stamped with (the system time's coarse tick, 100 ns units),
+    comparable with process_times()[0]: a process started after this call has a creation time >= it."""
+    ft = wt.FILETIME()
+    kernel32.GetSystemTimeAsFileTime(byref(ft))
+    return _ft(ft)
+
+
+def kill_tree(pid: int, since: int | None = None) -> None:
     """Stop a process and everything it started: its descendants (by parent pid, younger than their parent) go
-    into a Job Object that is terminated at once; taskkill /T /F as the last resort."""
+    into a Job Object that is terminated at once; taskkill as the last resort. since (filetime_now() when a
+    command began): only the descendants started from then on, so what a long-lived shell opened before (an app
+    the user still uses) is left alone; pid itself always goes."""
     table = process_table()
     kids: dict[int, list[int]] = {}
     for p in table:
@@ -511,6 +521,8 @@ def kill_tree(pid: int) -> None:
         born[cur] = t[0] if t else 0
         for k in kids.get(cur, []):
             kt = process_times(k)
+            if since is not None and (kt is None or kt[0] < since):
+                continue  # started before this command: not its doing
             if kt is None or not born[cur] or kt[0] >= born[cur]:  # a reused pid is older than its "parent"
                 todo.append(k)
     job = kernel32.CreateJobObjectW(None, None)
@@ -531,12 +543,15 @@ def kill_tree(pid: int) -> None:
         if job:
             kernel32.CloseHandle(job)
     time.sleep(0.2)
-    if any(process_times(p) for p in tree):
-        try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, timeout=5,
-                           creationflags=0x08000000)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+    left = [p for p in tree if process_times(p)]
+    if left:
+        # /T would also take what the shell started before `since`: then each one of ours on its own
+        targets = [["/T", "/PID", str(pid)]] if since is None else [["/PID", str(p)] for p in left]
+        for t in targets:
+            try:
+                subprocess.run(["taskkill", "/F", *t], capture_output=True, timeout=5, creationflags=0x08000000)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
 
 
 # ------------------------------------------------------------------ windows
@@ -866,7 +881,14 @@ def find_windows_ex(query: str) -> tuple[list[Win], float]:
     if not q:
         return [], 0.0
     wins = windows()
-    scored = [(*_score(w, q), w) for w in wins]
+    titles = [norm(w.get_name()) for w in wins]
+    scored = []
+    for k, w in enumerate(wins):
+        s, c = _score(w, q)
+        if s and c < 1 and not partial_ok(q, norm(f"{window_app(w)} {proc_name(w.get_pid())}"), titles[k],
+                                          titles[:k] + titles[k + 1:]):
+            s = 0  # only words other windows share matched («de prueba»): not this window
+        scored.append((s, c, w))
     best = max((s for s, _c, _w in scored), default=0)
     if best > 0:
         top = [(c, w) for s, c, w in scored if s == best]

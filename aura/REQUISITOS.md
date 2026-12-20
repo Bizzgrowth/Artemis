@@ -93,8 +93,30 @@ canal del sistema (UAC en Windows, pkexec en Linux) y lo aprueba él, nunca salt
 (nunca compactar); igualar o superar a Skydive en velocidad, tokens, memoria y contexto, medido con números;
 mejoras que se aplican solas y solo avisan cuando ya están hechas; orquestar varias tareas y agentes y estar
 siempre disponible; identidad y comportamiento firmes; aprender de cada error.
-1. [ ] Banco de pruebas propio (~30 tareas cotidianas en apps de prueba, Windows y Linux): mide tiempo hasta
+1. [x] Banco de pruebas propio (~30 tareas cotidianas en apps de prueba, Windows y Linux): mide tiempo hasta
        terminar, llamadas al modelo, tokens, capturas y aciertos. Es la vara de todo y para compararse con Skydive.
+       Línea base 20/12 (real, Windows, DeepSeek, 8 tareas): 7/8 bien, mediana 4,5 s, 5,6 llamadas al modelo por
+       tarea, 0 en una sola llamada, 0 capturas, 93 % de tokens en caché, 0,014 USD. Skydive (prensa): ~2 min por
+       tarea larga de OSWorld; sin datos publicados de tokens ni llamadas. Frenos que encontró (en corrección, 20/12):
+       - [~] Una sola acción por llamada al modelo: el motor ya ejecuta varias por respuesta y la calculadora escribe
+             «12+30» de una vez (ya no falla), pero DeepSeek sigue mandando una herramienta por respuesta (pendiente).
+       - [ ] Una llamada extra para releer lo que la herramienta ya confirmó.
+       - [ ] PowerShell tarda ~1,5 s en arrancar por cada comando (dejar uno siempre listo).
+       - [ ] Apps Qt: el clic llega ~100 ms tarde; tres pulsaciones rápidas cuentan como una.
+       - [ ] Windows: no selecciona bien los elementos de una lista.
+       - [ ] Windows: lee mal textos UTF-8 con PowerShell.
+       - [ ] Confunde ventanas con nombres parecidos («Calculadora de prueba» / «Formulario de prueba»).
+       - [ ] Linux: al leer una ventana Qt pierde las etiquetas de los campos (y el nombre de un desplegable).
+       - [x] La primera tarea tras arrancar esperaba ~2,6 s antes de llamar al modelo (ahora 0,19 s).
+       - [x] Al arrancar metía la propia petición en el historial como si hubiera quedado sin responder.
+       - [x] Dos tareas a la vez hacían más lentas las llamadas al modelo (ahora ~0,8 s cada una, a la vez).
+       Corrida real tras el motor (20/12 16:07): 8/8 bien, 4,4 llamadas por tarea (antes 5,6), 42,6 s en total (antes
+       65,4 s), 0,011 USD (antes 0,014). Falta: que el modelo agrupe acciones y responda junto con la herramienta.
+       - [ ] Motor: empujar a agrupar acciones desde los resultados de las herramientas (pistas cortas, pulsar varios
+             ids), y terminar sin otra llamada cuando el resultado ya responde lo pedido.
+       - [ ] Proveedor: comparar con el banco (mismas 8 tareas, corrida real) los modelos con clave disponible
+             (DeepSeek, Gemini Flash, GPT mini, Claude Haiku…): aciertos, llamadas, tiempo y costo; elegir el de
+             serie o una mezcla (rápido y barato para lo simple, más capaz si falla). Costo de la comparación < 0,20 USD.
 2. [~] Memoria que acelera (memory.py + store.py v3; pruebas test_memoria_lugares/recetas/lecciones con modelo
        falso y sin el modelo e5, que no está descargado: falta verlo en su escritorio real y con embeddings):
        - [~] Rutas y lugares (carpetas, archivos, apps, webs, ventanas): los guarda; si ya no están, busca; si no
@@ -117,3 +139,22 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
        (comando admin=si; probado sin abrir el aviso real; falta una prueba real con su aprobación)
 6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
        último recurso, contada en el banco de pruebas.
+
+## Conectores (20/12) — conectar en 1 a 3 clics
+Lo que pidió: que Aura use los servicios por su API, no por el navegador (revisar Gmail por el navegador es lento y
+torpe): Google (Gmail, Calendar, Drive, Contactos, Tasks, Docs/Sheets…), Outlook/Microsoft 365, GitHub, Azure,
+Vercel, Render, Notion, Obsidian y muchos más; los mismos que tiene Claude (Gmail, Calendar, Drive, Notion, Canva,
+Figma, Miro, Lucid, Shopify, Typeform, Vercel, Hostinger, Stripe, Atlassian, Slack, Linear, Microsoft 365…). El
+usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista completa con calificación de cada uno
+(probado, clics, qué puede hacer) y validar todos. Decirle a Jonathan qué debe hacer con sus cuentas de empresa
+(registrar apps OAuth, verificaciones) para que a ningún usuario se le complique.
+- [~] Catálogo completo y calificado (servicio, vía: MCP remoto con OAuth / API con OAuth / clave / local, clics).
+      (conectores/catalogo.json + CATALOGO.md: 49 servicios, sondas sin cuenta del 20/12)
+- [~] Núcleo: OAuth 2.1 con PKCE y vuelta a 127.0.0.1 (sin secretos en el repo), registro dinámico para MCP
+      remotos, tokens cifrados en el almacén del sistema (Credential Manager / Secret Service), renovación sola.
+      (test_conectores con servidores falsos en Windows y Linux; Secret Service sin probar: WSL no tiene llavero)
+- [~] Una herramienta compacta para el motor (no 100 herramientas en el prompt): descubrir y usar acciones bajo
+      demanda; las acciones de riesgo (enviar, borrar, pagar) pasan por los 3 modos.
+      (`conector`, 330 caracteres; falta registrarla en aura_app)
+- [~] Ajustes → Conectores: un botón por servicio, estado, desconectar. (test_conectores_ajustes, Qt sin pantalla)
+- [ ] Probar cada conector con una cuenta real cuando Jonathan conecte la suya; sin eso queda [~].

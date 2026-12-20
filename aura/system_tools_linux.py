@@ -40,7 +40,7 @@ from gi.repository import Atspi, Gdk, GdkX11, Gio, GLib, Gtk, Wnck  # noqa: E402
 # st.site_of, st.EXACT_MIN... keep working.
 from system_tools_comun import (  # noqa: E402,F401
     ALIASES, BROWSERS, EXACT_MIN, FILLER, FUZZY_MIN, SITES, STOP, SUFFIXES, TERMINALS, Msg, _domain, _host,
-    _index_of, _tok_hit, _yes, fail, is_url, norm, site_of, sounds_like, strip_browser)
+    _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like, strip_browser)
 
 
 def proc_name(pid: int) -> str:
@@ -317,7 +317,14 @@ def find_windows_ex(query: str) -> tuple[list[Wnck.Window], float]:
     if not q:
         return [], 0.0
     wins = windows()
-    scored = [(*_score(w, q), w) for w in wins]
+    titles = [norm(w.get_name()) for w in wins]
+    scored = []
+    for k, w in enumerate(wins):
+        s, c = _score(w, q)
+        app = f"{window_app(w)} {proc_name(w.get_pid())} {w.get_class_group_name() or ''}" if s and c < 1 else ""
+        if app and not partial_ok(q, norm(app), titles[k], titles[:k] + titles[k + 1:]):
+            s = 0  # only words other windows share matched («de prueba»): not this window
+        scored.append((s, c, w))
     best = max((s for s, _c, _w in scored), default=0)
     if best > 0:
         top = [(c, w) for s, c, w in scored if s == best]

@@ -205,6 +205,11 @@ class Ajustes(QWidget):
         self.lay.addWidget(self.rules_box)
         self.fill_rules()
         self._mic()
+        try:  # online services by API (conectores/): never breaks Ajustes
+            from conectores import ajustes_qt
+            ajustes_qt.seccion(self)
+        except Exception as exc:  # noqa: BLE001
+            print(f"ajustes: conectores no disponibles: {exc}", file=sys.stderr)
         self.section("CLAVES")
         bb, bl = box(False, 0, (0, 4, 0, 4))
         bl.addWidget(piezas.boton("Cambiar claves (.env)", "ff-secondary", self._open_env))
