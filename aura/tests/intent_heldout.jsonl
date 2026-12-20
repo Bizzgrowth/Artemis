@@ -1,0 +1,255 @@
+{"t": "ya no sigas con nada", "l": "cancel_all", "lang": "es"}
+{"t": "déjalo todo, por favor", "l": "cancel_all", "lang": "es"}
+{"t": "suspende todo lo que estás haciendo", "l": "cancel_all", "lang": "es"}
+{"t": "alto, no continúes", "l": "cancel_all", "lang": "es"}
+{"t": "cancela absolutamente todo", "l": "cancel_all", "lang": "es"}
+{"t": "oye, párale a todo eso", "l": "cancel_all", "lang": "es"}
+{"t": "stop all of it right now", "l": "cancel_all", "lang": "en"}
+{"t": "please cancel everything you're doing", "l": "cancel_all", "lang": "en"}
+{"t": "that's it, stop", "l": "cancel_all", "lang": "en"}
+{"t": "forget all of that, stop", "l": "cancel_all", "lang": "en"}
+{"t": "kill all the tasks", "l": "cancel_all", "lang": "en"}
+{"t": "pare tudo agora", "l": "cancel_all", "lang": "pt"}
+{"t": "cancela tudo isso", "l": "cancel_all", "lang": "pt"}
+{"t": "lo del Excel, cancélalo", "l": "cancel_one", "lang": "es"}
+{"t": "olvídate de la búsqueda de vuelos", "l": "cancel_one", "lang": "es"}
+{"t": "ya no quiero lo de la descarga", "l": "cancel_one", "lang": "es"}
+{"t": "quita solamente lo del correo", "l": "cancel_one", "lang": "es"}
+{"t": "cancel the spreadsheet one", "l": "cancel_one", "lang": "en"}
+{"t": "forget about the flight search", "l": "cancel_one", "lang": "en"}
+{"t": "I don't want the download anymore", "l": "cancel_one", "lang": "en"}
+{"t": "just drop the email task", "l": "cancel_one", "lang": "en"}
+{"t": "espérame tantito", "l": "pause", "lang": "es"}
+{"t": "aguanta un segundito", "l": "pause", "lang": "es"}
+{"t": "no sigas por ahora, espera", "l": "pause", "lang": "es"}
+{"t": "para un instante", "l": "pause", "lang": "es"}
+{"t": "wait a moment please", "l": "pause", "lang": "en"}
+{"t": "hold that thought for a second", "l": "pause", "lang": "en"}
+{"t": "just a sec, pause", "l": "pause", "lang": "en"}
+{"t": "hang on", "l": "pause", "lang": "en"}
+{"t": "espera um instante", "l": "pause", "lang": "pt"}
+{"t": "pausa um segundo", "l": "pause", "lang": "pt"}
+{"t": "ahora sí, continúa", "l": "resume", "lang": "es"}
+{"t": "ya puedes retomarlo", "l": "resume", "lang": "es"}
+{"t": "venga, sigue con lo tuyo", "l": "resume", "lang": "es"}
+{"t": "ya está, prosigue", "l": "resume", "lang": "es"}
+{"t": "okay you can continue now", "l": "resume", "lang": "en"}
+{"t": "please keep going", "l": "resume", "lang": "en"}
+{"t": "go back to what you were doing", "l": "resume", "lang": "en"}
+{"t": "alright, carry on", "l": "resume", "lang": "en"}
+{"t": "já pode continuar", "l": "resume", "lang": "pt"}
+{"t": "prossegue", "l": "resume", "lang": "pt"}
+{"t": "no, mejor en Chrome", "l": "modify", "lang": "es"}
+{"t": "espera, quería la otra ventana", "l": "modify", "lang": "es"}
+{"t": "no eso no, el archivo de abajo", "l": "modify", "lang": "es"}
+{"t": "cámbialo, que sea verde", "l": "modify", "lang": "es"}
+{"t": "no, use Chrome instead", "l": "modify", "lang": "en"}
+{"t": "wait, I meant the other window", "l": "modify", "lang": "en"}
+{"t": "not that, the file below", "l": "modify", "lang": "en"}
+{"t": "change it so it's green", "l": "modify", "lang": "en"}
+{"t": "não, melhor no Chrome", "l": "modify", "lang": "pt"}
+{"t": "mudei de ideia, quero o outro", "l": "modify", "lang": "pt"}
+{"t": "y cuando acabes, envíamelo", "l": "add_step", "lang": "es"}
+{"t": "después también cierra la ventana", "l": "add_step", "lang": "es"}
+{"t": "de paso apunta la hora", "l": "add_step", "lang": "es"}
+{"t": "y luego súbelo a la nube", "l": "add_step", "lang": "es"}
+{"t": "and when you finish, send it to me", "l": "add_step", "lang": "en"}
+{"t": "afterwards also close the window", "l": "add_step", "lang": "en"}
+{"t": "while you're there, note the time", "l": "add_step", "lang": "en"}
+{"t": "then upload it to the cloud", "l": "add_step", "lang": "en"}
+{"t": "e depois me manda", "l": "add_step", "lang": "pt"}
+{"t": "quando acabar, fecha tudo", "l": "add_step", "lang": "pt"}
+{"t": "ábreme la calculadora", "l": "new_task", "lang": "es"}
+{"t": "búscame un hotel barato en Cartagena", "l": "new_task", "lang": "es"}
+{"t": "envíale un correo a mi jefe diciendo que llego tarde", "l": "new_task", "lang": "es"}
+{"t": "pon la canción de Shakira", "l": "new_task", "lang": "es"}
+{"t": "¿qué hay abierto en mi escritorio?", "l": "new_task", "lang": "es"}
+{"t": "mira qué dice esta página", "l": "new_task", "lang": "es"}
+{"t": "¿me haces el favor de abrir Spotify?", "l": "new_task", "lang": "es"}
+{"t": "necesito que cierres todas las ventanas", "l": "new_task", "lang": "es"}
+{"t": "me gustaría que me leyeras este texto", "l": "new_task", "lang": "es"}
+{"t": "¿qué tiempo va a hacer mañana en Madrid?", "l": "new_task", "lang": "es"}
+{"t": "¿cuánto cuesta un vuelo a París?", "l": "new_task", "lang": "es"}
+{"t": "cuéntame algo interesante", "l": "new_task", "lang": "es"}
+{"t": "Aura, ¿estás ahí?", "l": "new_task", "lang": "es"}
+{"t": "abre el gestor de archivos", "l": "new_task", "lang": "es"}
+{"t": "open the calculator for me", "l": "new_task", "lang": "en"}
+{"t": "find me a cheap hotel in Lisbon", "l": "new_task", "lang": "en"}
+{"t": "send my boss an email saying I'll be late", "l": "new_task", "lang": "en"}
+{"t": "play that Shakira song", "l": "new_task", "lang": "en"}
+{"t": "what's open on my desktop?", "l": "new_task", "lang": "en"}
+{"t": "what does this page say?", "l": "new_task", "lang": "en"}
+{"t": "would you mind opening Spotify?", "l": "new_task", "lang": "en"}
+{"t": "I need you to close all the windows", "l": "new_task", "lang": "en"}
+{"t": "how much is a flight to Paris?", "l": "new_task", "lang": "en"}
+{"t": "tell me something interesting", "l": "new_task", "lang": "en"}
+{"t": "Aura, are you there?", "l": "new_task", "lang": "en"}
+{"t": "launch the file manager", "l": "new_task", "lang": "en"}
+{"t": "abre a calculadora pra mim", "l": "new_task", "lang": "pt"}
+{"t": "procura um hotel barato em Lisboa", "l": "new_task", "lang": "pt"}
+{"t": "você pode abrir o Spotify?", "l": "new_task", "lang": "pt"}
+{"t": "¿me puedes decir la hora?", "l": "time_q", "lang": "es"}
+{"t": "¿qué hora marca ahora?", "l": "time_q", "lang": "es"}
+{"t": "dime qué hora es", "l": "time_q", "lang": "es"}
+{"t": "¿tienes hora?", "l": "time_q", "lang": "es"}
+{"t": "could you tell me the time?", "l": "time_q", "lang": "en"}
+{"t": "what time is it now?", "l": "time_q", "lang": "en"}
+{"t": "do you have the time?", "l": "time_q", "lang": "en"}
+{"t": "você pode dizer as horas?", "l": "time_q", "lang": "pt"}
+{"t": "que horas são agora?", "l": "time_q", "lang": "pt"}
+{"t": "¿qué día de la semana es hoy?", "l": "date_q", "lang": "es"}
+{"t": "¿cuál es la fecha de hoy?", "l": "date_q", "lang": "es"}
+{"t": "¿en qué fecha estamos?", "l": "date_q", "lang": "es"}
+{"t": "what's today's date?", "l": "date_q", "lang": "en"}
+{"t": "which day of the week is it today?", "l": "date_q", "lang": "en"}
+{"t": "what's the date?", "l": "date_q", "lang": "en"}
+{"t": "qual é a data hoje?", "l": "date_q", "lang": "pt"}
+{"t": "que dia da semana é hoje?", "l": "date_q", "lang": "pt"}
+{"t": "¿cómo te va con eso?", "l": "status", "lang": "es"}
+{"t": "¿qué estás haciendo en este momento?", "l": "status", "lang": "es"}
+{"t": "¿ya casi terminas?", "l": "status", "lang": "es"}
+{"t": "¿en qué estado va la tarea?", "l": "status", "lang": "es"}
+{"t": "¿todavía estás en eso?", "l": "status", "lang": "es"}
+{"t": "how is it coming along?", "l": "status", "lang": "en"}
+{"t": "what are you working on right now?", "l": "status", "lang": "en"}
+{"t": "are you almost finished?", "l": "status", "lang": "en"}
+{"t": "what's the status of the task?", "l": "status", "lang": "en"}
+{"t": "em que pé está isso?", "l": "status", "lang": "pt"}
+{"t": "já acabou?", "l": "status", "lang": "pt"}
+{"t": "te lo agradezco mucho", "l": "thanks", "lang": "es"}
+{"t": "gracias por todo", "l": "thanks", "lang": "es"}
+{"t": "muchísimas gracias", "l": "thanks", "lang": "es"}
+{"t": "thanks so much", "l": "thanks", "lang": "en"}
+{"t": "thank you very much", "l": "thanks", "lang": "en"}
+{"t": "much appreciated", "l": "thanks", "lang": "en"}
+{"t": "muito obrigada", "l": "thanks", "lang": "pt"}
+{"t": "obrigado por tudo", "l": "thanks", "lang": "pt"}
+{"t": "qué buen trabajo hiciste", "l": "praise", "lang": "es"}
+{"t": "eres increíble", "l": "praise", "lang": "es"}
+{"t": "lo hiciste perfecto", "l": "praise", "lang": "es"}
+{"t": "that was excellent work", "l": "praise", "lang": "en"}
+{"t": "you're amazing", "l": "praise", "lang": "en"}
+{"t": "you did great", "l": "praise", "lang": "en"}
+{"t": "você foi incrível", "l": "praise", "lang": "pt"}
+{"t": "ficou perfeito", "l": "praise", "lang": "pt"}
+{"t": "bien", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "ya", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "okey", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "entiendo", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "ah ya", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "claro, ya veo", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "bueno", "l": "ack", "lang": "es", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "fine", "l": "ack", "lang": "en", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "I understand", "l": "ack", "lang": "en", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "yeah okay", "l": "ack", "lang": "en", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "right", "l": "ack", "lang": "en", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "oh okay", "l": "ack", "lang": "en", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "entendo", "l": "ack", "lang": "pt", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "tudo bem", "l": "ack", "lang": "pt", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "ah tá", "l": "ack", "lang": "pt", "ctx": {"confirm": 0, "asked": 0}}
+{"t": "sí, claro", "l": "yes", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "sí, ejecútalo", "l": "yes", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "por favor, hazlo", "l": "yes", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "adelante, dale", "l": "yes", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "sí, procede", "l": "yes", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "yes, go for it", "l": "yes", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "yeah, do that", "l": "yes", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "please do", "l": "yes", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "sure, go ahead", "l": "yes", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "sim, pode ir", "l": "yes", "lang": "pt", "ctx": {"confirm": 1}}
+{"t": "faz isso, sim", "l": "yes", "lang": "pt", "ctx": {"confirm": 1}}
+{"t": "sí, eso es", "l": "yes", "lang": "es", "ctx": {"asked": 1}}
+{"t": "vale, de acuerdo", "l": "yes", "lang": "es", "ctx": {"asked": 1}}
+{"t": "yes, exactly", "l": "yes", "lang": "en", "ctx": {"asked": 1}}
+{"t": "yep that's it", "l": "yes", "lang": "en", "ctx": {"asked": 1}}
+{"t": "no, mejor no lo hagas", "l": "no", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "no gracias, déjalo", "l": "no", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "prefiero que no", "l": "no", "lang": "es", "ctx": {"confirm": 1}}
+{"t": "no, don't do that", "l": "no", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "no, leave it", "l": "no", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "I'd rather you didn't", "l": "no", "lang": "en", "ctx": {"confirm": 1}}
+{"t": "não, deixa pra lá", "l": "no", "lang": "pt", "ctx": {"confirm": 1}}
+{"t": "não faz isso", "l": "no", "lang": "pt", "ctx": {"confirm": 1}}
+{"t": "no, eso no", "l": "no", "lang": "es", "ctx": {"asked": 1}}
+{"t": "no, not that one", "l": "no", "lang": "en", "ctx": {"asked": 1}}
+{"t": "nope, none", "l": "no", "lang": "en", "ctx": {"asked": 1}}
+{"t": "Lucía, ven a ayudarme con los platos", "l": "not_for_aura", "lang": "es"}
+{"t": "Oye Dayanne, ¿puedes bajar el volumen de la tele?", "l": "not_for_aura", "lang": "es"}
+{"t": "cariño, ¿qué hacemos hoy de cena?", "l": "not_for_aura", "lang": "es"}
+{"t": "¿viste lo que pasó anoche en el partido?", "l": "not_for_aura", "lang": "es"}
+{"t": "echa agua en el balde, rápido", "l": "not_for_aura", "lang": "es"}
+{"t": "trae la toalla del baño por favor", "l": "not_for_aura", "lang": "es"}
+{"t": "y entonces el mago levantó su bastón y la sala se llenó de luz", "l": "not_for_aura", "lang": "es"}
+{"t": "en nuestra próxima edición hablaremos de las elecciones", "l": "not_for_aura", "lang": "es"}
+{"t": "oferta imperdible, llama ya al número que aparece en pantalla", "l": "not_for_aura", "lang": "es"}
+{"t": "no puedo creer que hayas hecho eso, estoy furiosa contigo", "l": "not_for_aura", "lang": "es"}
+{"t": "jajaja qué bueno, cuéntame más", "l": "not_for_aura", "lang": "es"}
+{"t": "¿te acuerdas de la casa de la abuela?", "l": "not_for_aura", "lang": "es"}
+{"t": "Mike, can you come help me with the dishes?", "l": "not_for_aura", "lang": "en"}
+{"t": "hey Sarah, can you turn down the TV?", "l": "not_for_aura", "lang": "en"}
+{"t": "sweetheart, what do we do for dinner?", "l": "not_for_aura", "lang": "en"}
+{"t": "did you see what happened in the game last night?", "l": "not_for_aura", "lang": "en"}
+{"t": "pour the water in the bucket, quick", "l": "not_for_aura", "lang": "en"}
+{"t": "bring me the towel from the bathroom please", "l": "not_for_aura", "lang": "en"}
+{"t": "and then the wizard raised his staff and the hall filled with light", "l": "not_for_aura", "lang": "en"}
+{"t": "coming up next, our report on the elections", "l": "not_for_aura", "lang": "en"}
+{"t": "call now, this offer won't last", "l": "not_for_aura", "lang": "en"}
+{"t": "I can't believe you did that, I'm furious with you", "l": "not_for_aura", "lang": "en"}
+{"t": "hahaha that's great, tell me more", "l": "not_for_aura", "lang": "en"}
+{"t": "Maria, vem me ajudar com a louça", "l": "not_for_aura", "lang": "pt"}
+{"t": "amor, o que a gente faz de janta?", "l": "not_for_aura", "lang": "pt"}
+{"t": "e então o mago levantou o cajado", "l": "not_for_aura", "lang": "pt"}
+{"t": "liga agora e aproveite essa oferta", "l": "not_for_aura", "lang": "pt"}
+{"t": "¿puedes decirlo otra vez?", "l": "repeat", "lang": "es"}
+{"t": "no alcancé a oírte", "l": "repeat", "lang": "es"}
+{"t": "¿cómo dijiste?", "l": "repeat", "lang": "es"}
+{"t": "perdona, ¿qué?", "l": "repeat", "lang": "es"}
+{"t": "can you say that once more?", "l": "repeat", "lang": "en"}
+{"t": "I missed that", "l": "repeat", "lang": "en"}
+{"t": "pardon me?", "l": "repeat", "lang": "en"}
+{"t": "what was that?", "l": "repeat", "lang": "en"}
+{"t": "pode repetir?", "l": "repeat", "lang": "pt"}
+{"t": "não entendi o que você disse", "l": "repeat", "lang": "pt"}
+{"t": "quédate en silencio", "l": "speech_hush", "lang": "es"}
+{"t": "ya no hables más", "l": "speech_hush", "lang": "es"}
+{"t": "cállate ya", "l": "speech_hush", "lang": "es"}
+{"t": "please be quiet", "l": "speech_hush", "lang": "en"}
+{"t": "don't say anything else", "l": "speech_hush", "lang": "en"}
+{"t": "stop speaking", "l": "speech_hush", "lang": "en"}
+{"t": "fica em silêncio", "l": "speech_hush", "lang": "pt"}
+{"t": "no te escucho bien, habla más fuerte", "l": "speech_louder", "lang": "es"}
+{"t": "súbele a tu voz", "l": "speech_louder", "lang": "es"}
+{"t": "I can barely hear you, speak louder", "l": "speech_louder", "lang": "en"}
+{"t": "raise the volume of your voice", "l": "speech_louder", "lang": "en"}
+{"t": "estás hablando muy alto, más suave", "l": "speech_softer", "lang": "es"}
+{"t": "bájale a tu voz", "l": "speech_softer", "lang": "es"}
+{"t": "you're too loud, lower it", "l": "speech_softer", "lang": "en"}
+{"t": "a bit softer please", "l": "speech_softer", "lang": "en"}
+{"t": "habla con más calma", "l": "speech_slower", "lang": "es"}
+{"t": "más pausado, por favor", "l": "speech_slower", "lang": "es"}
+{"t": "talk more slowly please", "l": "speech_slower", "lang": "en"}
+{"t": "slow down a bit", "l": "speech_slower", "lang": "en"}
+{"t": "habla un poco más ágil", "l": "speech_faster", "lang": "es"}
+{"t": "más rápido, por favor", "l": "speech_faster", "lang": "es"}
+{"t": "speak a bit quicker", "l": "speech_faster", "lang": "en"}
+{"t": "faster please", "l": "speech_faster", "lang": "en"}
+{"t": "no, eso no era, vuélvelo a como estaba", "l": "undo", "lang": "es"}
+{"t": "anula lo que hiciste", "l": "undo", "lang": "es"}
+{"t": "deshaz el último cambio", "l": "undo", "lang": "es"}
+{"t": "that wasn't right, put it back as it was", "l": "undo", "lang": "en"}
+{"t": "undo the last change", "l": "undo", "lang": "en"}
+{"t": "reverse what you just did", "l": "undo", "lang": "en"}
+{"t": "quiero que me consultes antes de cada acción", "l": "mode_manual", "lang": "es"}
+{"t": "pasa a manual", "l": "mode_manual", "lang": "es"}
+{"t": "check with me before each action", "l": "mode_manual", "lang": "en"}
+{"t": "set it to manual", "l": "mode_manual", "lang": "en"}
+{"t": "vuelve a lo normal", "l": "mode_normal", "lang": "es"}
+{"t": "ponte en normal", "l": "mode_normal", "lang": "es"}
+{"t": "back to the normal setting", "l": "mode_normal", "lang": "en"}
+{"t": "normal, please", "l": "mode_normal", "lang": "en"}
+{"t": "no hace falta que me preguntes nada", "l": "mode_auto", "lang": "es"}
+{"t": "ponte en automático", "l": "mode_auto", "lang": "es"}
+{"t": "actúa por tu cuenta sin consultarme", "l": "mode_auto", "lang": "es"}
+{"t": "you don't need to ask me anything", "l": "mode_auto", "lang": "en"}
+{"t": "go automatic", "l": "mode_auto", "lang": "en"}
+{"t": "act on your own without checking with me", "l": "mode_auto", "lang": "en"}

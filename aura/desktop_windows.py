@@ -1,0 +1,2454 @@
+"""Aura's hands and eyes on Windows: the desktop through the OS's own APIs, screenshots only as a last resort.
+
+- windows: Win32 (EnumWindows, DWM, SetForegroundWindow verified, ShowWindow, SetWindowPos on the monitor's work
+  area, WM_CLOSE); virtual desktops through IVirtualDesktopManager and the standard Win+Ctrl+arrow keys
+- apps: the Start menu's list (shell:AppsFolder), launched with ShellExecuteW
+- taskbar: UI Automation on the taskbar (Shell_TrayWnd): its buttons with their exact screen positions
+- buttons, fields, tabs, page links, terminal text: UI Automation on one dedicated thread, with exact screen
+  positions; acting through the element's own patterns (Invoke, Toggle, SelectionItem, ExpandCollapse, Value,
+  LegacyIAccessible) when the app allows it, else SendInput at the element's centre (pointer put back)
+- media: the media keys (SendInput) and Core Audio sessions (who is sounding); volume: IAudioEndpointVolume
+- processes (Toolhelp32), files (the user's folders), clipboard (CF_UNICODETEXT), shell commands (PowerShell,
+  stopped with everything they started through a Job Object)
+- ver_pantalla: one downscaled screenshot (GDI) to a vision model, capped per task (last resort)
+- dibujar: shapes on the overlay (overlay.py), on the interface thread
+
+Same tools, arguments and result texts as desktop_linux (desktop_comun.SPECS); where Windows has no way to do
+something the tool says so instead of pretending. Every tool may run off the interface thread (THREAD_SAFE).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import threading
+import time
+
+import comtypes
+
+import system_tools as st
+import desktop_comun as comun
+from desktop_comun import ENV, R, ask_vision, gemini_key, vision_budget  # noqa: F401  (ENV: desktop.ENV)
+
+uia = st.uia
+
+# ------------------------------------------------------------------ roles (UI Automation control types)
+CT = {50000: "button", 50002: "checkbox", 50003: "combo", 50004: "edit", 50005: "link", 50006: "image",
+      50007: "listitem", 50008: "list", 50009: "menu", 50011: "menuitem", 50013: "radio", 50015: "slider",
+      50016: "spinner", 50017: "status", 50018: "tablist", 50019: "tab", 50020: "text", 50023: "tree",
+      50024: "treeitem", 50025: "custom", 50026: "group", 50028: "table", 50029: "cell", 50030: "document",
+      50031: "button", 50032: "window", 50033: "pane", 50034: "header", 50035: "cell", 50036: "table",
+      50037: "titlebar", 50021: "toolbar", 50010: "menubar", 50038: "separator", 50014: "scrollbar"}
+INTERACTIVE = {"button", "toggle", "checkbox", "radio", "menuitem", "link", "edit", "password", "combo", "listitem",
+               "tab", "slider", "spinner", "cell", "treeitem", "terminal", "document"}
+CONTEXT = {"heading", "dialog", "alert", "status"}
+LEAFY = {"button", "toggle", "link", "edit", "password", "menuitem", "tab", "terminal", "combo", "listitem",
+         "treeitem"}  # a list row's children are its own columns (Explorer: Nombre, Fecha...)
+ROLE_ES = {
+    "button": "botón", "toggle": "interruptor", "checkbox": "casilla", "radio": "opción", "menuitem": "menú",
+    "menu": "menú", "link": "enlace", "edit": "campo", "password": "contraseña", "text": "texto",
+    "combo": "desplegable", "listitem": "elemento", "tab": "pestaña", "slider": "deslizador", "heading": "título",
+    "cell": "celda", "treeitem": "elemento", "image": "icono", "terminal": "terminal", "document": "documento",
+    "dialog": "diálogo", "alert": "alerta", "spinner": "número", "status": "estado",
+}
+BLOCK_ARIA = {"paragraph", "region", "article", "section", "list", "listitem", "table", "row", "form", "blockquote",
+              "banner", "contentinfo", "navigation", "main", "complementary", "dialog", "figure", "group",
+              "definition", "term", "caption", "header", "footer"}
+BLOCK_CT = {"list", "listitem", "table", "header", "document", "toolbar", "menubar", "tree"}
+TEXT_KINDS = {"text", "link", "listitem", "cell", "treeitem", "heading", "edit", "status"}
+WALK_DEADLINE = 2.5  # seconds per UIA walk
+STALE_S = 30  # element ids older than this are re-validated before use
+
+# ------------------------------------------------------------------ state
+_lock = threading.RLock()
+_elements: dict[int, dict] = {}  # id -> {el, role, ct, name, raw, aid, xid, pid, geom, browser, terminal, t}
+_next_id = 1
+_target_xid = 0  # the window the conversation is about
+_window_fs: set[int] = set()  # windows WE put in window fullscreen (F11), not video fullscreen
+_boxes: dict[int, tuple] = {}  # ver_pantalla boxes: n -> (x, y, w, h, label)
+
+
+def _yes(v) -> bool:
+    return str(v or "").strip().lower() in ("1", "true", "si", "sí", "yes")
+
+
+# ------------------------------------------------------------------ windows
+def set_target(w) -> None:
+    """The window being worked on (a window object or an xid/HWND)."""
+    global _target_xid
+    if w is None:
+        return
+    _target_xid = w if isinstance(w, int) else w.get_xid()
+
+
+def target():
+    """The window being worked on: the last one a tool touched, else the one in front (not Aura's own)."""
+    if _target_xid:
+        w = st.by_xid(_target_xid)
+        if w is not None:
+            return w
+    w = st._screen().get_active_window()
+    return w if w is not None and w.get_pid() != os.getpid() and st.by_xid(w.get_xid()) is not None else None
+
+
+def wdesc(w) -> str:
+    """Says what KIND of window it is: a browser (and its active tab), a terminal or a desktop app, so a web page
+    about X is never mistaken for the app X."""
+    flags = []
+    if w.is_minimized():
+        flags.append("minimizada")
+    if w.is_fullscreen():
+        flags.append("pantalla completa")
+    elif w.is_maximized():
+        flags.append("maximizada")
+    if getattr(w, "other_desktop", False):
+        flags.append("en otro escritorio virtual")
+    pid, title = w.get_pid(), w.get_name() or ""
+    proc = st.proc_name(pid)
+    ids = f"[{proc} pid {pid}, xid {w.get_xid():#x}]"
+    if st.is_browser_proc(pid):
+        head = f"navegador {st.window_app(w) or proc} con la pestaña web «{st.strip_browser(title)}» {ids}"
+    elif st.is_terminal(w):
+        head = f"terminal «{title}» {ids}"
+    else:
+        app = st.window_app(w)
+        if not app or app == title:
+            app = proc
+        head = f"app de escritorio {app} «{title}» {ids}"
+    return head + (f" ({', '.join(flags)})" if flags else "")
+
+
+def _info(w) -> dict:
+    """Everything the tools need from a window, as plain data."""
+    return {"xid": w.get_xid(), "pid": w.get_pid(), "title": w.get_name() or "", "desc": wdesc(w),
+            "geom": tuple(w.get_geometry()), "client": tuple(w.get_client_window_geometry()),
+            "fs": w.is_fullscreen(), "max": w.is_maximized(), "min": w.is_minimized(),
+            "browser": st.is_browser_proc(w.get_pid()), "terminal": st.is_terminal(w)}
+
+
+def snapshot() -> str:
+    """What is on the desktop right now, in a few lines, for every turn (any thread)."""
+    act = st._screen().get_active_window()
+    lines = ["Ventanas abiertas (la primera es la de delante):"]
+    wins = sorted(st.windows(), key=lambda w: 0 if act is not None and w.get_xid() == act.get_xid() else 1)
+    for i, w in enumerate(wins[:14], 1):
+        lines.append(f"{i}. {wdesc(w)}")
+    t = target()
+    if t is not None and (act is None or t.get_xid() != act.get_xid()):
+        lines.append(f"Ventana en la que estábamos trabajando: {wdesc(t)}")
+    return "\n".join(lines)
+
+
+def _parse_xid(v) -> int:
+    s = str(v or "").strip().lower()
+    try:
+        return int(s, 16) if s.startswith("0x") else int(s) if s.isdigit() else 0
+    except ValueError:
+        return 0
+
+
+def _resolve(a: dict, named_only: bool = False) -> tuple[dict | None, str]:
+    """The window a tool is about: xid > ventana/nombre (never a guess when several match) > the working one."""
+    xid = _parse_xid(a.get("xid"))
+    v = str(a.get("ventana") or "").strip().lower()
+    if not xid and re.fullmatch(r"(xid\s*)?0x[0-9a-f]+", v):
+        xid = _parse_xid(v.replace("xid", "").strip())
+    if xid:
+        w = st.by_xid(xid)
+        return (_info(w), "") if w else (None, f"No existe la ventana xid {xid:#x}. " + snapshot())
+    name = str(a.get("ventana") or a.get("nombre") or "").strip()
+    if name:
+        ws, fuzzy = st.find_windows_ex(name)
+        if not ws:
+            return None, f"No encontré la ventana «{name}»; no hice nada. " + snapshot()
+        if len(ws) > 1:
+            mine = [w for w in ws if w.get_xid() == _target_xid]
+            if not mine:
+                rows = "\n".join(f"{i}) {wdesc(w)}" for i, w in enumerate(ws[:8], 1))
+                return None, f"Hay {len(ws)} ventanas que encajan con «{name}»; no hice nada. Repite con xid:\n{rows}"
+            ws = mine
+        info = _info(ws[0])
+        info["sure"] = fuzzy
+        return info, ""
+    if named_only:
+        return None, "Dime en qué ventana (ventana=nombre o xid)."
+    w = target()
+    return (_info(w), "") if w else (None, "No hay ventana de trabajo. " + snapshot())
+
+
+def _alive(xid: int) -> dict | None:
+    w = st.by_xid(xid)
+    return _info(w) if w else None
+
+
+def _wait_state(xid: int, pred, timeout: float = 1.0) -> dict | None:
+    """Poll the window until pred(info) holds; returns the last info."""
+    t0, info = time.monotonic(), None
+    while True:
+        info = _alive(xid)
+        if info is None or pred(info) or time.monotonic() - t0 > timeout:
+            return info
+        time.sleep(0.06)
+
+
+def ventanas(_a: dict) -> dict:
+    return R(snapshot())
+
+
+def enfocar(a: dict) -> dict:
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    ok = st.activate_verified(info["xid"])
+    set_target(info["xid"])
+    cx, cy, cw, ch = info["client"]
+    return R(f"Delante: {info['desc']}" if ok else f"No pude poner delante {info['desc']}.", ok,
+             point=(cx + cw // 2, cy + ch // 2))
+
+
+def _monitor_rect(info: dict | None, n=None) -> tuple:
+    """Work area of monitor n (1-based) or of the monitor the window is on (the taskbar left out)."""
+    mons = st.monitors()
+    if n:
+        try:
+            return mons[max(0, min(int(n) - 1, len(mons) - 1))]["work"]
+        except (ValueError, TypeError):
+            pass
+    if info is not None:
+        return st.monitor_of(info["xid"])["work"]
+    return (mons[0] if mons else {"work": (0, 0, 1280, 720)})["work"]
+
+
+def _press_in(xid: int, *keys: str) -> bool:
+    return st.send_keys(xid, *keys)
+
+
+def ventana(a: dict) -> dict:
+    """The WINDOW: maximizar, minimizar, restaurar, pantalla_completa (window, F11), salir_pantalla_completa,
+    cerrar, mitad_izquierda, mitad_derecha, siempre_encima."""
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    act = (a.get("accion") or "").lower().strip().replace(" ", "_")
+    xid = info["xid"]
+    set_target(xid)
+    if act in ("maximizar", "maximize"):
+        if info["max"] and not info["min"]:
+            return R(f"Ya estaba maximizada: {info['desc']}")
+        st.show_window(xid, "max")
+        got = _wait_state(xid, lambda i: i["max"])
+        ok = bool(got and got["max"])
+    elif act in ("minimizar", "minimize"):
+        st.show_window(xid, "min")
+        got = _wait_state(xid, lambda i: i["min"])
+        ok = bool(got and got["min"])
+    elif act in ("restaurar", "restore"):
+        if info["fs"] and xid in _window_fs:
+            _press_in(xid, "F11")
+            _wait_state(xid, lambda i: not i["fs"], 1.2)
+        _window_fs.discard(xid)
+        st.show_window(xid, "restore")
+        got = _wait_state(xid, lambda i: not i["min"] and not i["max"])
+        ok = bool(got and not got["min"] and not got["max"]) and st.activate_verified(xid)
+    elif act in ("pantalla_completa", "fullscreen"):
+        if info["fs"]:
+            return R(f"Ya estaba a pantalla completa (no la conmuté): {info['desc']}")
+        if not _press_in(xid, "F11"):
+            return R(f"No pude poner delante {info['desc']}; no pulsé nada.", False)
+        got = _wait_state(xid, lambda i: i["fs"], 1.5)
+        ok = bool(got and got["fs"])
+        if ok:
+            _window_fs.add(xid)
+        else:
+            return R(f"Pulsé F11 una vez, pero {info['desc']} no se puso a pantalla completa: Windows no tiene una "
+                     "orden general de pantalla completa y esta app no la hace con F11. No lo repito a ciegas.",
+                     False)
+    elif act in ("salir_pantalla_completa", "salir"):
+        if not info["fs"]:
+            return R(f"No estaba a pantalla completa: {info['desc']}")
+        _press_in(xid, "F11" if xid in _window_fs else "Escape")
+        got = _wait_state(xid, lambda i: not i["fs"], 1.2)
+        if got and got["fs"] and xid not in _window_fs:
+            _press_in(xid, "F11")
+            got = _wait_state(xid, lambda i: not i["fs"], 1.2)
+        ok = bool(got and not got["fs"])
+        _window_fs.discard(xid)
+    elif act in ("cerrar", "close"):
+        if info.get("sure", 1.0) < st.EXACT_MIN:
+            return R(f"Ninguna ventana se llama exactamente «{a.get('ventana') or a.get('nombre')}»; la más parecida es "
+                     f"{info['desc']}. No la cerré: confírmalo con su nombre exacto o xid.", False)
+        st.close_window(xid)
+        gone = _wait_state(xid, lambda i: False, 0.8) is None
+        return R(f"Cerrada: {info['desc']}." if gone else
+                 f"Pedí cerrar {info['desc']}; sigue abierta (quizá pregunta si guardar).", True)
+    elif act in ("mitad_izquierda", "mitad_derecha"):
+        mx, my, mw, mh = _monitor_rect(info)
+        x = mx if act == "mitad_izquierda" else mx + mw // 2
+        ok = st.place(xid, (x, my, mw // 2, mh))
+        got = _alive(xid)
+    elif act in ("siempre_encima",):
+        st.set_topmost(xid, True)
+        got = _alive(xid)
+        w = st.by_xid(xid)
+        ok = bool(w and w.is_above())
+    else:
+        return R(f"Acción de ventana desconocida: {act}", False)
+    desc = (got or info)["desc"]
+    return R(f"Hecho ({act}): {desc}" if ok else f"Lo pedí ({act}) pero no se aplicó: {desc}", ok)
+
+
+def monitores(_a: dict) -> dict:
+    rows = []
+    for i, m in enumerate(st.monitors(), 1):
+        x, y, w, h = m["rect"]
+        wx, wy, ww, wh = m["work"]
+        rows.append(f"{i}. {m['device'].lstrip(chr(92)).lstrip('.').lstrip(chr(92))}: {w}x{h} en ({x},{y}), escala "
+                    f"{m['scale']:g}, área útil {ww}x{wh} en ({wx},{wy})" + (" (principal)" if m["primary"] else ""))
+    return R("Monitores:\n" + "\n".join(rows))
+
+
+def _size(v, total: int) -> int | None:
+    s = str(v or "").strip().replace(" ", "")
+    if not s:
+        return None
+    try:
+        return int(total * float(s[:-1]) / 100) if s.endswith("%") else int(float(s))
+    except ValueError:
+        return None
+
+
+def mover_ventana(a: dict) -> dict:
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    mx, my, mw, mh = _monitor_rect(info, a.get("monitor"))
+    pos = st.norm(a.get("posicion") or "centro")
+    w = _size(a.get("ancho"), mw)
+    h = _size(a.get("alto"), mh)
+    if pos.startswith("izq"):
+        rect = (mx, my, w or mw // 2, h or mh)
+    elif pos.startswith("der"):
+        rect = (mx + mw - (w or mw // 2), my, w or mw // 2, h or mh)
+    elif pos.startswith("arr"):
+        rect = (mx, my, w or mw, h or mh // 2)
+    elif pos.startswith("abaj"):
+        rect = (mx, my + mh - (h or mh // 2), w or mw, h or mh // 2)
+    elif pos.startswith(("compl", "todo", "llen")):
+        rect = (mx, my, mw, mh)
+    else:  # centro
+        w, h = w or int(mw * 0.6), h or int(mh * 0.7)
+        rect = (mx + (mw - w) // 2, my + (mh - h) // 2, w, h)
+    set_target(info["xid"])
+    ok = st.place(info["xid"], rect)
+    got = _alive(info["xid"]) or info
+    return R(f"Moví {got['desc']} a {pos} ({rect[2]}x{rect[3]} en {rect[0]},{rect[1]})." if ok else
+             f"Pedí mover {got['desc']}, pero no quedó donde debía.", ok)
+
+
+# ------------------------------------------------------------------ virtual desktops
+def escritorios(_a: dict) -> dict:
+    ids, cur = st.desktops()
+    n = len(ids)
+    per: dict[int, list[str]] = {}
+    for w in st.windows():
+        gid = st.window_desktop(w.get_xid()) if n > 1 else ""
+        k = (ids.index(gid) + 1) if gid in ids else (cur if not w.other_desktop else 0)
+        if k:
+            per.setdefault(k, []).append(f"{w.get_name()[:50]} [{w.get_xid():#x}]")
+    rows = [f"{i}{' (actual)' if i == cur else ''} «{st.desktop_name(ids[i - 1], i) if ids[i - 1] else 'Escritorio 1'}»: "
+            + ("; ".join(per.get(i, [])[:6]) or "vacío") for i in range(1, n + 1)]
+    return R(f"Escritorios virtuales: {n}, estás en el {cur}.\n" + "\n".join(rows))
+
+
+def _desk_n(a: dict) -> int | None:
+    try:
+        return int(str(a.get("escritorio") or a.get("monitor") or "").strip())
+    except ValueError:
+        return None
+
+
+def ir_escritorio(a: dict) -> dict:
+    ids, cur = st.desktops()
+    n = len(ids)
+    k = _desk_n(a)
+    if k is None and str(a.get("posicion") or "") in ("derecha", "izquierda"):
+        k = cur + (1 if a["posicion"] == "derecha" else -1)
+    if k is None or not 1 <= k <= n:
+        return R(f"Dime el escritorio (1 a {n}).", False)
+    if k == cur:
+        return R(f"Ya estás en el escritorio {k}.")
+    # Windows has no public call to switch desktops: the standard Win+Ctrl+arrow keys, one step at a time.
+    key = "super+ctrl+Right" if k > cur else "super+ctrl+Left"
+    for _ in range(abs(k - cur)):
+        st.key_combo(key)
+        time.sleep(0.3)
+    t0 = time.monotonic()
+    now = cur
+    while time.monotonic() - t0 < 1.5:
+        now = st.desktops()[1]
+        if now == k:
+            break
+        time.sleep(0.1)
+    return R(f"Ahora estás en el escritorio {now}." if now == k else f"No pude cambiar al escritorio {k} (sigues en el "
+             f"{now}).", now == k)
+
+
+def mover_escritorio(a: dict) -> dict:
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    ids, _cur = st.desktops()
+    n = len(ids)
+    k = _desk_n(a)
+    if k is None or not 1 <= k <= n or not ids[k - 1]:
+        return R(f"Dime a qué escritorio (1 a {n}).", False)
+    ok, why = st.move_to_desktop(info["xid"], ids[k - 1])
+    if ok and st.window_desktop(info["xid"]) == ids[k - 1]:
+        return R(f"Moví {info['desc']} al escritorio {k}.")
+    return R(f"No pude mover {info['desc']} al escritorio {k}: Windows solo deja mover así las ventanas de la propia "
+             f"app ({why or 'no cambió'}). Se hace con Win+Tab, arrastrando la ventana.", False)
+
+
+# ------------------------------------------------------------------ taskbar (UI Automation on Shell_TrayWnd)
+def _ax_taskbar() -> list[dict]:
+    auto, U = st.UIA()
+    tray = st.user32.FindWindowW("Shell_TrayWnd", None)
+    if not tray:
+        return []
+    cr = auto.CreateCacheRequest()
+    for p in (U.UIA_NamePropertyId, U.UIA_AutomationIdPropertyId, U.UIA_BoundingRectanglePropertyId,
+              U.UIA_ClassNamePropertyId, U.UIA_ControlTypePropertyId):
+        cr.AddProperty(p)
+    root = auto.ElementFromHandle(tray)
+    items = root.FindAllBuildCache(U.TreeScope_Descendants, auto.CreatePropertyCondition(
+        U.UIA_ClassNamePropertyId, "Taskbar.TaskListButtonAutomationPeer"), cr)
+    if not items or not items.Length:  # Windows 10: the classic task list's buttons
+        lst = next((c for c in st.child_windows(tray) if st.class_name(c) == "MSTaskListWClass"), 0)
+        if lst:
+            items = auto.ElementFromHandle(lst).FindAllBuildCache(U.TreeScope_Descendants, auto.CreatePropertyCondition(
+                U.UIA_ControlTypePropertyId, U.UIA_ButtonControlTypeId), cr)
+    out = []
+    for k in range(items.Length if items else 0):
+        e = items.GetElement(k)
+        r = e.CachedBoundingRectangle
+        out.append({"raw": e.CachedName or "", "aid": e.CachedAutomationId or "",
+                    "x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top})
+    return out
+
+
+PINNED_RE = re.compile(r"\s*\b(anclad[oa]|pinned)\s*$", re.I)
+COUNT_RE = re.compile(r"^(.*?)\s+-\s+(\d+)\s+\S.*$")
+
+
+def _taskbar() -> list[dict] | None:
+    """The taskbar's app buttons, left to right: {id, name, x, y, w, h, pinned, windows: [titles]} (None if the
+    taskbar cannot be read)."""
+    try:
+        raw = uia(_ax_taskbar, timeout=6)
+    except Exception:  # noqa: BLE001
+        return None
+    if raw is None:
+        return None
+    wins = [(w, st.proc_aumid(w.get_pid()), st.norm(st.window_app(w)), st.norm(st.proc_name(w.get_pid())))
+            for w in st.windows()]
+    out = []
+    for it in sorted(raw, key=lambda r: (r["y"], r["x"])):
+        name = it["raw"].strip()
+        pinned = bool(PINNED_RE.search(name))
+        base = PINNED_RE.sub("", name).strip()
+        m = COUNT_RE.match(base)
+        app = re.sub(r"\s*\(\d+\)$", "", m.group(1) if m else base).strip()
+        appid = it["aid"].removeprefix("Appid: ").strip()
+        an = st.norm(app)
+        titles = [w.get_name() for w, aum, wa, pn in wins
+                  if (appid and aum and aum == appid) or (an and (an == wa or an in wa or wa in an or an == pn))]
+        out.append({"id": appid or app, "name": app, "x": it["x"], "y": it["y"], "w": it["w"], "h": it["h"],
+                    "pinned": pinned, "windows": titles, "count": int(m.group(2)) if m else len(titles)})
+    return out
+
+
+def barra_tareas(_a: dict) -> dict:
+    items = _taskbar()
+    if items is None:
+        return R("No pude leer la barra de tareas.", False)
+    if not items:
+        return R("La barra de tareas no muestra ningún botón de app (o está oculta).", False)
+    rows = []
+    for i, it in enumerate(items, 1):
+        state = "anclada" if it["pinned"] else "no anclada"
+        n = it["count"]
+        wins = (f", {n} ventana(s)" + (": " + "; ".join(f"«{t}»" for t in it["windows"][:3]) if it["windows"]
+                                       else "")) if n else ", cerrada"
+        rows.append(f"{i}. {it['name']} ({state}{wins})")
+    return R("Barra de tareas, de izquierda a derecha:\n" + "\n".join(rows))
+
+
+def _taskbar_item(name: str, sim_min: float = st.FUZZY_MIN):
+    """(item, items, similarity): similarity is None for a literal match, else how much it sounds alike."""
+    q = st.norm(name)
+    items = _taskbar() or []
+    best = None
+    for it in items:
+        n = st.norm(it["name"])
+        hay = st.norm(f"{it['name']} {it['id']}")
+        exact = q == n
+        if q and (exact or (len(q) >= 3 and (q in hay or n.startswith(q)))):
+            if best is None or exact:
+                best = it
+    if best is None and q:
+        words = set(re.findall(r"\w{4,}", q))
+        count: dict = {}
+        for it in items:
+            for w in set(re.findall(r"\w{4,}", st.norm(it["name"]))):
+                count[w] = count.get(w, 0) + 1
+        scored = []
+        for it in items:
+            own = {w for w in re.findall(r"\w{4,}", st.norm(it["name"])) if count.get(w) == 1}
+            hit = len(own & words)
+            if hit:
+                scored.append((hit, len(st.norm(it["name"])), it))
+        if scored:
+            scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            if len(scored) == 1 or scored[0][0] > scored[1][0]:
+                best = scored[0][2]
+    if best is not None or not q:
+        return best, items, None
+    sims = [(st.sounds_like(name, [it["name"]]), it) for it in items]
+    top = max(sims, key=lambda x: x[0], default=(0.0, None))
+    return (top[1], items, top[0]) if top[0] >= sim_min else (None, items, None)
+
+
+NO_PIN = ("Windows no ofrece a las apps ninguna forma de {0} iconos de la barra de tareas (solo el propio usuario, "
+          "con clic derecho sobre el icono). No hice nada{1}.")
+
+
+def anclar(a: dict) -> dict:
+    app = st.find_app(a.get("app", ""))
+    if app is None:
+        return R(f"No encontré la app «{a.get('app', '')}».", False)
+    it, _, _sim = _taskbar_item(app.get_name())
+    if it is not None and it["pinned"]:
+        return R(f"{app.get_name()} ya está anclada en la barra de tareas.")
+    return R(NO_PIN.format("anclar", f": dile que haga clic derecho en {app.get_name()} (menú Inicio) > Anclar a la "
+                           "barra de tareas"), False)
+
+
+def desanclar(a: dict) -> dict:
+    it, _, _sim = _taskbar_item(a.get("app", ""), st.EXACT_MIN)
+    if it is None or not it["pinned"]:
+        return R(f"«{a.get('app', '')}» no está anclada en la barra de tareas.", False)
+    return R(NO_PIN.format("desanclar", f": clic derecho en {it['name']} > Desanclar de la barra de tareas"), False)
+
+
+def mover_icono(a: dict) -> dict:
+    it, _items, _sim = _taskbar_item(a.get("app", ""))
+    if it is None or not it["pinned"]:
+        return R(f"«{a.get('app', '')}» no está anclada en la barra de tareas.", False)
+    return R(NO_PIN.format("reordenar", f": se arrastra {it['name']} con el ratón"), False)
+
+
+# ------------------------------------------------------------------ UI Automation (all of this runs on st.uia's thread)
+def _U():
+    return st.UIA()
+
+
+def _cr(scope: str = "subtree"):
+    """UIA thread: the cache request (properties fetched in one trip), per scope."""
+    state = st._UIA.state
+    key = "cr_" + scope
+    if key not in state:
+        auto, U = _U()
+        cr = auto.CreateCacheRequest()
+        for name in ("Name", "ControlType", "BoundingRectangle", "IsEnabled", "HasKeyboardFocus", "IsOffscreen",
+                     "AutomationId", "ClassName", "IsPassword", "HelpText", "AriaRole", "ValueValue",
+                     "ToggleToggleState", "SelectionItemIsSelected", "IsTogglePatternAvailable",
+                     "IsTextPatternAvailable", "IsValuePatternAvailable", "HeadingLevel", "IsDialog",
+                     "LocalizedControlType", "ExpandCollapseExpandCollapseState"):
+            pid = getattr(U, f"UIA_{name}PropertyId", None)
+            if pid is not None:
+                try:
+                    cr.AddProperty(pid)
+                except comtypes.COMError:
+                    pass
+        cr.TreeScope = U.TreeScope_Subtree if scope == "subtree" else U.TreeScope_Element
+        cr.TreeFilter = auto.ControlViewCondition
+        state[key] = cr
+    return state[key]
+
+
+def _cv(e, name: str, default=None):
+    """A cached property by name (None/default if missing)."""
+    _auto, U = _U()
+    pid = getattr(U, f"UIA_{name}PropertyId", None)
+    if pid is None:
+        return default
+    try:
+        v = e.GetCachedPropertyValue(pid)
+    except (comtypes.COMError, ValueError, TypeError):
+        return default
+    return default if v is None else v
+
+
+def _kids(e) -> list:
+    try:
+        arr = e.GetCachedChildren()
+    except comtypes.COMError:
+        return []
+    if not arr:
+        return []
+    return [arr.GetElement(k) for k in range(min(arr.Length, 600))]
+
+
+def _rect_of(e, cached: bool = True) -> tuple[int, int, int, int]:
+    try:
+        r = e.CachedBoundingRectangle if cached else e.CurrentBoundingRectangle
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+    except (comtypes.COMError, ValueError):
+        return 0, 0, 0, 0
+
+
+def _clean(s) -> str:
+    return re.sub(r"\s+", " ", str(s or "")).strip()
+
+
+def _name_of(e, cached: bool = True) -> str:
+    try:
+        n = e.CachedName if cached else e.CurrentName
+        if not _clean(n):
+            n = _cv(e, "HelpText", "") if cached else e.CurrentHelpText
+    except (comtypes.COMError, ValueError):
+        n = ""
+    return _clean(n)[:80]
+
+
+def _heading_level(e) -> int:
+    v = _cv(e, "HeadingLevel", 0) or 0
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return v - 80050 if 80051 <= v <= 80059 else 0
+
+
+def _kind(e, info: dict) -> str:
+    """The element's role word (keys of ROLE_ES) from its control type, ARIA role and patterns (cached)."""
+    try:
+        ct = int(e.CachedControlType)
+    except (comtypes.COMError, ValueError):
+        return ""
+    aria = str(_cv(e, "AriaRole", "") or "").lower()
+    if aria == "heading" or _heading_level(e):
+        return "heading"
+    if aria in ("alert", "alertdialog"):
+        return "alert"
+    kind = CT.get(ct, "")
+    if kind == "button" and _cv(e, "IsTogglePatternAvailable", False):
+        return "toggle"
+    if kind == "edit" and _cv(e, "IsPassword", False):
+        return "password"
+    if kind == "window" and (_cv(e, "IsDialog", False) or aria == "dialog"):
+        return "dialog"
+    if info.get("terminal") and kind in ("text", "document", "edit", "pane", "custom") and \
+            (_cv(e, "ClassName", "") in ("TermControl", "TermControl2") or _cv(e, "IsTextPatternAvailable", False)):
+        return "terminal"
+    if kind == "document" and info.get("browser"):
+        return "webdoc"
+    return kind
+
+
+def _value_of(e, kind: str) -> str:
+    if kind not in ("edit", "password", "combo", "spinner"):
+        return ""
+    if kind == "password":
+        return "••••"
+    return _clean(_cv(e, "ValueValue", ""))[:60]
+
+
+def _register(e, kind: str, name: str, info: dict, extra: dict | None = None) -> int:
+    """UIA thread: give an element an id for pulsar/escribir/leer..."""
+    global _next_id
+    try:
+        ct = int(e.CachedControlType)
+        raw = e.CachedName or ""
+        aid = e.CachedAutomationId or ""
+    except (comtypes.COMError, ValueError):
+        ct, raw, aid = 0, name, ""
+    with _lock:
+        n = _next_id
+        _next_id += 1
+        _elements[n] = {"el": e, "role": kind, "ct": ct, "name": name, "raw": raw, "aid": aid, "xid": info["xid"],
+                        "pid": info["pid"], "geom": info["geom"], "client": info["client"], "title": info["title"],
+                        "browser": info["browser"], "terminal": info["terminal"], "t": time.monotonic(),
+                        **(extra or {})}
+        for k in [k for k in _elements if k < n - 1500]:
+            del _elements[k]
+    return n
+
+
+def _element(a: dict, key: str = "id") -> tuple[int, dict | None, str]:
+    try:
+        n = int(str(a.get(key, "")).strip("[]# "))
+    except ValueError:
+        return 0, None, f"«{a.get(key)}» no es un id de elemento."
+    with _lock:
+        rec = _elements.get(n)
+    if rec is None:
+        return n, None, f"El id [{n}] no existe: vuelve a llamar a elementos."
+    return n, rec, ""
+
+
+def _valid(rec: dict):
+    """UIA thread: the element if it is still there (and on screen, except web pages); else re-found by control
+    type + name (+ automation id) in its window; else None."""
+    auto, U = _U()
+    el = rec["el"]
+    try:
+        good = int(el.CurrentControlType) == rec["ct"] and (rec["browser"] or not el.CurrentIsOffscreen)
+        if good and (time.monotonic() - rec["t"] < STALE_S or _clean(el.CurrentName)[:80] == rec["name"]):
+            return el
+    except (comtypes.COMError, ValueError):
+        pass
+    if not st.user32.IsWindow(rec["xid"]) or not (rec["raw"] or rec["aid"]):
+        return None
+    try:
+        root = auto.ElementFromHandle(rec["xid"])
+        conds = [auto.CreatePropertyCondition(U.UIA_ControlTypePropertyId, rec["ct"])]
+        if rec["raw"]:
+            conds.append(auto.CreatePropertyCondition(U.UIA_NamePropertyId, rec["raw"]))
+        if rec["aid"]:
+            conds.append(auto.CreatePropertyCondition(U.UIA_AutomationIdPropertyId, rec["aid"]))
+        cond = conds[0]
+        for c in conds[1:]:
+            cond = auto.CreateAndCondition(cond, c)
+        found = root.FindFirst(U.TreeScope_Descendants, cond)
+    except (comtypes.COMError, ValueError):
+        return None
+    if not found:
+        return None
+    rec["el"], rec["t"] = found, time.monotonic()
+    return found
+
+
+def _pattern(el, which: str):
+    """UIA thread: the element's pattern interface by short name (Invoke, Toggle, Value...), or None."""
+    _auto, U = _U()
+    try:
+        p = el.GetCurrentPattern(getattr(U, f"UIA_{which}PatternId"))
+        if not p:
+            return None
+        return p.QueryInterface(getattr(U, f"IUIAutomation{which}Pattern"))
+    except (comtypes.COMError, ValueError, AttributeError):
+        return None
+
+
+def _visible(rect, win) -> bool:
+    x, y, w, h = rect
+    wx, wy, ww, wh = win
+    return w > 0 and h > 0 and x + w > wx and y + h > wy and x < wx + ww and y < wy + wh
+
+
+def _is_caption(kind: str, rect, info: dict, chain: tuple, in_doc: bool, cls: str = "", aid: str = "") -> bool:
+    """A window's own caption button (close / minimise / maximise), told by STRUCTURE, not by its name in any
+    language: in the title bar, or a button outside any web page in the top strip of its window within its
+    rightmost or leftmost edge (scaled to the monitor). 20/12: «ciérralo» meant an update notice and Aura
+    pressed the browser window's close."""
+    if kind not in ("button", "toggle") or in_doc:
+        return False
+    if "titlebar" in chain or cls == "WindowsCaptionButton" or aid in ("Close", "Minimize", "Maximize", "Restore"):
+        return True
+    fx, fy, fw, fh = info["geom"]
+    x, y, w, h = rect
+    if fw <= 0 or w <= 0:
+        return False
+    s = info.get("scale") or 1.0
+    top = y - fy <= 48 * s and h <= 60 * s
+    edge = (fx + fw) - (x + w) <= 160 * s or x - fx <= 160 * s
+    return top and edge
+
+
+def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs: bool, docs: list,
+                chain0: tuple = (), in_doc: bool = False) -> list:
+    """UIA thread: interactive/context elements under a cached root that are on screen inside the window."""
+    out = []
+    stack = [(root, chain0)]
+    seen = 0
+    win = info["geom"]
+    while stack and len(out) < limit and seen < 8000 and time.monotonic() < deadline:
+        node, chain = stack.pop()
+        seen += 1
+        kind = _kind(node, info)
+        if kind == "webdoc":
+            if skip_docs:
+                if _rect_of(node)[2] > 0:
+                    docs.append(node)
+                continue
+            kind = "document_web"
+        offscreen = bool(_cv(node, "IsOffscreen", False))
+        if offscreen and not (info["browser"] and in_doc) and kind not in ("window", "pane"):
+            continue
+        if kind == "titlebar":
+            continue  # the system's own frame (system menu, minimise, maximise, close): not the app's controls
+        if kind in INTERACTIVE or kind in CONTEXT:
+            rect = _rect_of(node)
+            name = _name_of(node)
+            if _visible(rect, win) and (name or kind in ("edit", "password", "terminal", "document")):
+                hay = st.norm(f"{name} {ROLE_ES.get(kind, '')}")
+                if not q or all(t in hay for t in q.split()):
+                    extra = []
+                    v = _value_of(node, kind)
+                    if v:
+                        extra.append(f"valor «{v}»")
+                    if _cv(node, "HasKeyboardFocus", False):
+                        extra.append("enfocado")
+                    if _cv(node, "SelectionItemIsSelected", False) or _cv(node, "ToggleToggleState", 0) == 1:
+                        extra.append("marcado")
+                    if not _cv(node, "IsEnabled", True) and kind != "heading":
+                        extra.append("desactivado")
+                    cap = _is_caption(kind, rect, info, chain, in_doc, _cv(node, "ClassName", ""),
+                                      _cv(node, "AutomationId", ""))
+                    out.append((node, kind, name, extra, cap))
+            if kind in LEAFY:
+                continue
+        sub = chain + (CT.get(int(_cv(node, "ControlType", 0) or 0), ""),)
+        stack.extend((k, sub) for k in reversed(_kids(node)))
+    return out
+
+
+def _root_cached(xid: int):
+    auto, _U2 = _U()
+    return auto.ElementFromHandleBuildCache(xid, _cr("subtree"))
+
+
+def _find_docs(xid: int, poke: bool = False) -> list:
+    """UIA thread: the web page documents shown in a browser window (largest first). poke: when none is exposed,
+    touch the page's window the way a screen reader does (Chromium then builds its page accessibility)."""
+    auto, U = _U()
+
+    def find():
+        try:
+            root = auto.ElementFromHandle(xid)
+            arr = root.FindAllBuildCache(U.TreeScope_Descendants, auto.CreatePropertyCondition(
+                U.UIA_ControlTypePropertyId, U.UIA_DocumentControlTypeId), _cr("element"))
+        except comtypes.COMError:
+            return []
+        docs = []
+        for k in range(arr.Length if arr else 0):
+            d = arr.GetElement(k)
+            r = _rect_of(d)
+            if r[2] > 0 and r[3] > 0 and not _cv(d, "IsOffscreen", False):
+                docs.append((r[2] * r[3], d))
+        docs.sort(key=lambda x: -x[0])
+        return [d for _a, d in docs]
+
+    docs = find()
+    if docs or not poke:
+        return docs
+    _poke(xid)
+    time.sleep(0.6)
+    return find()
+
+
+def _poke(xid: int) -> None:
+    """Ask a browser's page windows for their accessible object (WM_GETOBJECT): Chromium turns its page
+    accessibility on for assistive clients that do this."""
+    auto, _U2 = _U()
+    for c in st.child_windows(xid):
+        if st.class_name(c).startswith("Chrome_RenderWidgetHost") and st.user32.IsWindowVisible(c):
+            st.accessible_object(c)
+            try:
+                auto.ElementFromHandle(c)
+            except comtypes.COMError:
+                pass
+
+
+def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
+    try:
+        root = _root_cached(info["xid"])
+    except comtypes.COMError:
+        return {"error": "noframe"}
+    t0 = time.monotonic()
+    docs: list = []
+    cap = limit if not info["browser"] else max(limit, 60)
+    chrome = _walk_items(root, info, q, cap, t0 + (1.0 if info["browser"] else WALK_DEADLINE), True, docs)
+    if info["browser"] and not docs:
+        docs = _find_docs(info["xid"], poke=True)
+    page = []
+    if docs and zona != "ventana":
+        try:
+            doc = docs[0].BuildUpdatedCache(_cr("subtree"))
+            page = _walk_items(doc, info, q, limit, t0 + WALK_DEADLINE, False, [], ("document",), True)
+        except comtypes.COMError:
+            page = []
+        chrome = [] if zona == "pagina" else chrome[:30]
+    elif zona == "pagina":
+        chrome = []
+    else:
+        chrome = chrome[:limit]
+
+    def fmt(items):
+        rows = []
+        for node, kind, name, extra, capb in items:
+            n = _register(node, kind, name, info, {"caption": capb})
+            rows.append(f"[{n}] {ROLE_ES.get(kind, kind)} «{name}»" + (f" ({', '.join(extra)})" if extra else ""))
+        return rows
+
+    return {"page": fmt(page), "chrome": fmt(chrome), "docs": len(docs),
+            "late": time.monotonic() - t0 >= WALK_DEADLINE}
+
+
+def _with_scale(info: dict) -> dict:
+    try:
+        info["scale"] = st.monitor_of(info["xid"])["scale"]
+    except Exception:  # noqa: BLE001
+        info["scale"] = 1.0
+    return info
+
+
+def elementos(a: dict) -> dict:
+    """List the buttons, fields, links, tabs... of a window with ids for pulsar/escribir."""
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    set_target(info["xid"])
+    _with_scale(info)
+    q = st.norm(a.get("filtro", ""))
+    zona = st.norm(a.get("zona", ""))
+    zona = "pagina" if zona.startswith("pag") else "ventana" if zona.startswith("vent") else ""
+    try:
+        limit = max(5, min(int(a.get("max") or 80), 200))
+    except ValueError:
+        limit = 80
+    r = uia(_elements_ax, info, q, zona, limit, timeout=15)
+    if r.get("error"):
+        return R(f"{info['desc']} no expone sus elementos por accesibilidad. Usa teclas o ver_pantalla.", False)
+    rows = []
+    if r["page"]:
+        rows += ["Página:", *r["page"]]
+    if r["chrome"]:
+        rows += (["Ventana (barra del navegador):"] if r["page"] else []) + r["chrome"]
+    if not rows and q:
+        r2 = uia(_elements_ax, info, "", "pagina" if r.get("docs") else zona, 50, timeout=15)
+        alt = (r2.get("page") or r2.get("chrome") or []) if not r2.get("error") else []
+        if alt:
+            return R(f"Nada coincide con «{a.get('filtro')}» en {info['desc']}. Sus controles reales (elige por su "
+                     "nombre tal como aparece, en el idioma que sea):\n" + "\n".join(alt))
+    if not rows:
+        hint = ""
+        if info["browser"] and not r["docs"]:
+            hint = (" El navegador no expone la página por accesibilidad (Chrome solo lo hace con la ventana visible); "
+                    "prueba leer más tarde o ver_pantalla como último recurso.")
+        return R(f"{info['desc']}: no encontré elementos{' con ese filtro' if q else ''}.{hint}", False)
+    more = " (hay más: usa filtro o zona)" if (len(r["page"]) >= limit or len(r["chrome"]) >= limit or r["late"]) \
+        else ""
+    return R(f"Elementos de {info['desc']}{more}:\n" + "\n".join(rows))
+
+
+# ------------------------------------------------------------------ pointer and keyboard
+def _click(x: int, y: int, button: str = "1", double: bool = False) -> bool:
+    """A real click at (x, y); the user's pointer is put back where it was."""
+    return st.click(x, y, button, double)
+
+
+def _inside(pt, rect) -> bool:
+    x, y, w, h = rect
+    return x <= pt[0] < x + w and y <= pt[1] < y + h
+
+
+def pulsar(a: dict) -> dict:
+    """Press/click an element by id: its own UI Automation pattern if it has one (no mouse), else a real click at
+    its exact centre (web elements are scrolled into view first)."""
+    n, rec, err = _element(a)
+    if rec is None:
+        return R(err, False)
+    double = _yes(a.get("doble"))
+
+    def ax():
+        el = _valid(rec)
+        if el is None:
+            return {"stale": True}
+        name = _name_of(el, cached=False) or rec["name"]
+        if not _yes(a.get("ventana_entera")) and rec.get("caption"):
+            return {"caption": True, "name": name}
+        if not double and not rec["browser"]:
+            done = False
+            p = _pattern(el, "Invoke")
+            if p is not None:
+                try:
+                    p.Invoke()
+                    done = True
+                except comtypes.COMError:
+                    pass
+            if not done and (p := _pattern(el, "Toggle")) is not None:
+                try:
+                    p.Toggle()
+                    done = True
+                except comtypes.COMError:
+                    pass
+            if not done and (p := _pattern(el, "SelectionItem")) is not None:
+                try:
+                    p.Select()
+                    done = True
+                except comtypes.COMError:
+                    pass
+            if not done and (p := _pattern(el, "ExpandCollapse")) is not None:
+                try:
+                    if p.CurrentExpandCollapseState == 0:  # collapsed
+                        p.Expand()
+                    else:
+                        p.Collapse()
+                    done = True
+                except comtypes.COMError:
+                    pass
+            if not done and (p := _pattern(el, "LegacyIAccessible")) is not None:
+                try:
+                    if p.CurrentDefaultAction:
+                        p.DoDefaultAction()
+                        done = True
+                except comtypes.COMError:
+                    pass
+            if done:
+                x, y, w, h = _rect_of(el, cached=False)
+                return {"done": True, "name": name, "pt": (x + w // 2, y + h // 2) if w else None}
+        if rec["browser"] and (p := _pattern(el, "ScrollItem")) is not None:
+            try:
+                p.ScrollIntoView()
+                time.sleep(0.15)
+            except comtypes.COMError:
+                pass
+        x, y, w, h = _rect_of(el, cached=False)
+        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None}
+
+    r = uia(ax)
+    if r.get("caption"):
+        return R(f"No pulsé «{r['name']}»: es un botón de la barra de la propia ventana (cerrarla, minimizarla o "
+                 "maximizarla), no del aviso o panel que buscas. Busca el botón dentro del aviso (elementos con otro "
+                 "filtro) o usa teclas (Escape). Solo si él pidió cerrar/minimizar la VENTANA: ventana_entera=si.",
+                 False)
+    if r.get("stale"):
+        return R(f"El elemento [{n}] ya no existe (la ventana o la página cambió). Vuelve a llamar a elementos.",
+                 False)
+    if r.get("done"):
+        return R(f"Pulsé «{r['name']}».", point=r["pt"])
+    pt = r["pt"]
+    if pt is None:
+        return R(f"«{r['name']}» no tiene posición en pantalla (está oculto).", False)
+    info = _alive(rec["xid"])
+    if info is None:
+        return R("Su ventana ya no existe. Vuelve a llamar a elementos.", False)
+    if not _inside(pt, info["client"]) and not _inside(pt, info["geom"]):
+        return R(f"«{r['name']}» está fuera de la parte visible de la ventana; usa desplazar con su id.", False)
+    if not st.activate_verified(rec["xid"]):
+        return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
+    ok = _click(*pt, double=double)
+    return R(f"Clic en «{r['name']}»." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
+
+
+def _window_at(x: int, y: int) -> dict | None:
+    """The topmost app window under a screen point."""
+    for w in st.windows():
+        if w.is_minimized():
+            continue
+        if _inside((x, y), w.get_geometry()):
+            return _info(w)
+    return None
+
+
+def clic(a: dict) -> dict:
+    """Click at screen coordinates (from ver_pantalla), or with the right button."""
+    try:
+        x, y = int(float(a["x"])), int(float(a["y"]))
+    except (KeyError, ValueError, TypeError):
+        return R("Faltan x e y.", False)
+    if a.get("ventana") or a.get("xid"):
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+        if not _inside((x, y), info["geom"]):
+            return R(f"({x}, {y}) está fuera de {info['desc']}; no hice clic.", False)
+    else:
+        info = _window_at(x, y)
+    if info is not None and not st.activate_verified(info["xid"]):
+        return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
+    ok = _click(x, y, "3" if str(a.get("boton", "")).lower().startswith(("der", "right")) else "1",
+                _yes(a.get("doble")))
+    where = f" en {info['desc']}" if info else ""
+    return R(f"Clic en ({x}, {y}){where}." if ok else f"No pude hacer clic en ({x}, {y}).", ok, point=(x, y))
+
+
+def _needs_paste(text: str) -> bool:
+    return "\n" in text or len(text) > 300
+
+
+def _type_text(text: str, terminal: bool = False) -> bool:
+    """Type into the focused window: Unicode key events (any language); long or multi-line text is pasted
+    through the clipboard (kept out of its history, the previous text put back)."""
+    if not text:
+        return True
+    if not _needs_paste(text):
+        return st.type_text(text)
+    old = st.clipboard_get()
+    if old is None and st.clipboard_formats():
+        return st.type_text(text)  # the clipboard holds something that is not text (an image...): do not lose it
+    if not st.clipboard_set(text, history=False):
+        return st.type_text(text)
+    ok = st.key_combo("ctrl+v")
+    time.sleep(0.35)
+    if old is not None:
+        st.clipboard_set(old, history=False)
+    return ok
+
+
+def _focus_ax(rec: dict) -> dict:
+    """UIA thread: give the element keyboard focus."""
+    el = _valid(rec)
+    if el is None:
+        return {"stale": True}
+    try:
+        if el.CurrentHasKeyboardFocus:
+            return {"focused": True}
+        el.SetFocus()
+    except comtypes.COMError:
+        pass
+    time.sleep(0.08)
+    try:
+        focused = bool(el.CurrentHasKeyboardFocus)
+    except comtypes.COMError:
+        focused = False
+    x, y, w, h = _rect_of(el, cached=False)
+    return {"focused": focused, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None}
+
+
+def _text_of(el, limit: int = 2000) -> str | None:
+    """UIA thread: an element's text: its Value, else its TextPattern."""
+    p = _pattern(el, "Value")
+    if p is not None:
+        try:
+            return str(p.CurrentValue or "")
+        except comtypes.COMError:
+            pass
+    p = _pattern(el, "Text")
+    if p is not None:
+        try:
+            return str(p.DocumentRange.GetText(limit) or "")
+        except comtypes.COMError:
+            pass
+    return None
+
+
+def _readback_ax(rec: dict) -> str | None:
+    el = _valid(rec)
+    return None if el is None else _text_of(el)
+
+
+def escribir(a: dict) -> dict:
+    """Type text: into a field by id (replacing or appending), or where the cursor is."""
+    text = str(a.get("texto", ""))
+    replace = str(a.get("reemplazar", "si")).lower() not in ("no", "false", "0")
+    enter = _yes(a.get("enter"))
+    if a.get("id") in (None, ""):
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+        if info["terminal"]:
+            return R("Eso es una terminal: no escribí. Una orden que el usuario pidió teclear va con "
+                     "terminal_escribir; a quien te programa se le pide con canal (tipo=capacidad, en tu voz).",
+                     False)
+        if not st.activate_verified(info["xid"]):
+            return R(f"No pude poner delante {info['desc']}; no escribí nada.", False)
+        ok = _type_text(text, info["terminal"])
+        if ok and enter:
+            time.sleep(0.05)
+            ok = st.key_combo("Return")
+        return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else ".") if ok else
+                 "No pude escribir.", ok)
+    n, rec, err = _element(a)
+    if rec is None:
+        return R(err, False)
+    if not rec["browser"] and not enter and rec["role"] != "password":
+        def ax_set():
+            el = _valid(rec)
+            if el is None:
+                return "stale"
+            p = _pattern(el, "Value")
+            if p is None:
+                return None
+            try:
+                if p.CurrentIsReadOnly:
+                    return None
+                p.SetValue(text if replace else (p.CurrentValue or "") + text)
+                time.sleep(0.05)
+                return str(p.CurrentValue or "")
+            except comtypes.COMError:
+                return None
+
+        got = uia(ax_set)
+        if got == "stale":
+            return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
+        if got is not None and ((replace and got == text) or (not replace and got.endswith(text))):
+            return R(f"Escribí «{text[:60]}» en «{rec['name']}» (sin teclado). Ahora dice «{got[:80]}».")
+    if not st.activate_verified(rec["xid"]):
+        return R("No pude poner delante su ventana; no escribí nada.", False)
+    f = uia(_focus_ax, rec)
+    if f.get("stale"):
+        return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
+    if not f.get("focused") and f.get("pt"):
+        info = _alive(rec["xid"])
+        if info and _inside(f["pt"], info["geom"]):
+            _click(*f["pt"])
+            time.sleep(0.1)
+            f = uia(_focus_ax, rec)
+    if not f.get("focused"):
+        return R(f"No pude poner el cursor en «{rec['name']}»; no escribí nada.", False)
+    ok = True
+    if replace:
+        ok = st.key_combo("ctrl+a")
+    ok = ok and _type_text(text, rec["terminal"])
+    if ok and enter:
+        time.sleep(0.05)
+        ok = st.key_combo("Return")
+    if not ok:
+        return R("No pude escribir.", False)
+    time.sleep(0.15)
+    got = uia(_readback_ax, rec)
+    if got is None or rec["role"] == "password":
+        return R(f"Escribí «{text[:60]}» en «{rec['name']}»" + (" y pulsé Intro." if enter else "."))
+    if enter:
+        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo dice ahora «{got[:80]}»).")
+    good = text in got
+    return R((f"Escribí en «{rec['name']}»; ahora dice «{got[:120]}»." if good else
+              f"Escribí, pero «{rec['name']}» dice «{got[:120]}», no lo esperado."), good)
+
+
+VIDEO_KEYS = {"f", "F11", "shift+F11"}
+
+
+def teclas(a: dict) -> dict:
+    """Key combos in the window being worked on: 'ctrl+t', 'F11', 'Return', 'ctrl+shift+n'..."""
+    combo = (a.get("teclas") or "").strip()
+    if not combo:
+        return R("Faltan las teclas.", False)
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    keys = [k.strip() for k in re.split(r"[ ,]+", combo) if k.strip()]
+    if info["browser"] and len(keys) == 1 and keys[0] in VIDEO_KEYS:
+        return R("Para pantalla completa no uso teclas: pantalla_completa_video (el vídeo) o ventana "
+                 "pantalla_completa (la ventana). No pulsé nada.", False)
+    bad = [k for k in keys if st.parse_combo(k) is None]
+    if bad:
+        return R(f"No conozco la tecla «{bad[0]}» (usa nombres como ctrl+t, Return, Escape, F11, Page_Down). "
+                 "No pulsé nada.", False)
+    if not st.activate_verified(info["xid"]):
+        return R(f"No pude poner delante {info['desc']}; no pulsé nada.", False)
+    set_target(info["xid"])
+    ok = st.key_combo(*keys)
+    return R(f"Pulsé {combo} en {info['desc']}." if ok else f"No pude pulsar {combo}.", ok)
+
+
+def _ax_scroll(xid: int, down: bool, n: int) -> bool | None:
+    """UIA thread: scroll the window's main scrollable area through its Scroll pattern (no mouse). None = it has
+    none; else whether the position changed."""
+    auto, U = _U()
+    try:
+        root = auto.ElementFromHandle(xid)
+        el = root.FindFirst(U.TreeScope_Subtree, auto.CreatePropertyCondition(
+            U.UIA_ScrollVerticallyScrollablePropertyId, True))
+    except comtypes.COMError:
+        return None
+    if not el:
+        return None
+    p = _pattern(el, "Scroll")
+    if p is None:
+        return None
+    try:
+        before = p.CurrentVerticalScrollPercent
+        for _ in range(n):
+            p.Scroll(2, 4 if down else 1)  # NoAmount horizontally; SmallIncrement / SmallDecrement
+        time.sleep(0.05)
+        return p.CurrentVerticalScrollPercent != before
+    except comtypes.COMError:
+        return None
+
+
+def desplazar(a: dict) -> dict:
+    down = not str(a.get("direccion", "abajo")).lower().startswith(("arr", "up"))
+    if a.get("id") not in (None, ""):
+        n, rec, err = _element(a)
+        if rec is None:
+            return R(err, False)
+
+        def ax():
+            el = _valid(rec)
+            if el is None:
+                return None
+            p = _pattern(el, "ScrollItem")
+            if p is None:
+                return False
+            try:
+                p.ScrollIntoView()
+                return True
+            except comtypes.COMError:
+                return False
+
+        r = uia(ax)
+        if r is None:
+            return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
+        if r:
+            return R(f"Llevé «{rec['name']}» a la vista.")
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    try:
+        n = max(1, min(int(a.get("cantidad") or 5), 30))
+    except ValueError:
+        n = 5
+    r = uia(_ax_scroll, info["xid"], down, n * 3)
+    if r:
+        return R(f"Desplacé {'abajo' if down else 'arriba'} ({n}) en {info['desc']}.")
+    if r is False:
+        return R(f"No se movió: {info['desc']} ya está al {'final' if down else 'principio'}.", False)
+    if not st.activate_verified(info["xid"]):
+        return R(f"No pude poner delante {info['desc']}; no desplacé.", False)
+    cx, cy, cw, ch = info["client"]
+    mx, my, mw, mh = _monitor_rect(info)
+    x = max(mx + 5, min(cx + cw // 2, mx + mw - 5))
+    y = max(my + 5, min(cy + ch // 2, my + mh - 5))
+    ok = st.wheel(x, y, n, down)
+    return R(f"Desplacé {'abajo' if down else 'arriba'} ({n}) en {info['desc']}." if ok else "No pude desplazar.", ok)
+
+
+# ------------------------------------------------------------------ reading
+def _clean_terminal(txt: str) -> str:
+    lines, out, blank = txt.replace("\ufffc", "").splitlines(), [], 0
+    for ln in lines:
+        ln = ln.rstrip()
+        blank = blank + 1 if not ln else 0
+        if blank <= 1:
+            out.append(ln)
+    return "\n".join(out).strip()
+
+
+def _terminal_text(el) -> str:
+    """UIA thread: a terminal's text: what is on screen (its visible ranges), else the end of its buffer."""
+    p = _pattern(el, "Text")
+    if p is None:
+        return ""
+    try:
+        ranges = p.GetVisibleRanges()
+        parts = [ranges.GetElement(k).GetText(-1) for k in range(ranges.Length if ranges else 0)]
+        txt = "\n".join(x for x in parts if x)
+        if txt.strip():
+            return _clean_terminal(txt)
+        return _clean_terminal((p.DocumentRange.GetText(-1) or "")[-30000:])
+    except comtypes.COMError:
+        return ""
+
+
+def _flatten_page(doc, info: dict, limit: int, deadline: float, ids: bool) -> tuple[str, bool]:
+    """UIA thread: a web page (cached Document subtree) as structured text: headings, paragraphs, list items,
+    [enlace N] / [botón N] / [campo N] with ids when ids=True."""
+    lines: list[str] = []
+    cur: list[str] = []
+    size = [0]
+    cut = [False]
+
+    def flush():
+        s = re.sub(r"\s+", " ", " ".join(x for x in cur if x)).strip()
+        s = re.sub(r"^(•\s*)+", "• ", s).strip()
+        cur.clear()
+        if s and s != "•" and (not lines or lines[-1] != s):
+            lines.append(s)
+            size[0] += len(s) + 1
+
+    def tag(kind_es, node, kind, name):
+        if not ids:
+            return name
+        return f"[{kind_es} {_register(node, kind, name, info)}] {name}"
+
+    def plain(node, depth=0) -> str:
+        n = _clean(node.CachedName)
+        if n or depth > 3:
+            return n
+        return " ".join(plain(k, depth + 1) for k in _kids(node)[:20]).strip()
+
+    def visit(node, depth):
+        if size[0] > limit or depth > 120 or time.monotonic() > deadline:
+            cut[0] = True
+            return
+        kind = _kind(node, info)
+        ct = CT.get(int(_cv(node, "ControlType", 0) or 0), "")
+        name = _clean(node.CachedName)
+        if kind == "heading":
+            flush()
+            lvl = _heading_level(node)
+            txt = name or plain(node)
+            if txt:
+                lines.append(f"[h{lvl or ''}] {txt}")
+                size[0] += len(txt) + 6
+            return
+        if kind == "link":
+            nm = name or plain(node)
+            if nm:
+                cur.append(tag("enlace", node, kind, nm[:100]))
+            return
+        if kind in ("button", "toggle"):
+            nm = name or plain(node)
+            if nm:
+                cur.append(tag("botón", node, kind, nm[:80]))
+            return
+        if kind in ("edit", "password", "combo", "spinner", "checkbox", "radio"):
+            v = _value_of(node, kind)
+            ks = "casilla" if kind in ("checkbox", "radio") else "campo"
+            cur.append(tag(ks, node, kind, (name or "sin nombre")[:80]) + (f" = «{v}»" if v else ""))
+            return
+        if kind == "image":
+            if name:
+                cur.append(f"[imagen: {name[:80]}]")
+            return
+        kids = _kids(node)
+        aria = str(_cv(node, "AriaRole", "") or "").lower()
+        block = ct in BLOCK_CT or aria in BLOCK_ARIA
+        if block:
+            flush()
+            if ct == "listitem" or aria == "listitem":
+                cur.append("•")
+        if kids:
+            for k in kids:
+                visit(k, depth + 1)
+        elif name and ct not in ("pane", "window", "separator", "scrollbar"):
+            cur.append(name)  # a text leaf, or an item whose text is its own name (a list item without children)
+        if block:
+            flush()
+
+    visit(doc, 0)
+    flush()
+    return "\n".join(lines), cut[0]
+
+
+def _leer_ax(info: dict | None, rec: dict | None) -> dict:
+    """UIA thread: the text of an element, or of a window (a browser's page, a terminal's screen...)."""
+    deadline = time.monotonic() + WALK_DEADLINE
+    if rec is not None:
+        el = _valid(rec)
+        if el is None:
+            return {"error": "stale"}
+        if rec["role"] == "terminal":
+            return {"text": _terminal_text(el)[-6000:], "tail": True}
+        t = _text_of(el, 6000)
+        if t:
+            return {"text": t}
+        try:
+            node = el.BuildUpdatedCache(_cr("subtree"))
+        except comtypes.COMError:
+            return {"text": _clean(el.CurrentName)}
+        nodes = [node]
+        info = {**rec, "geom": rec["geom"]}
+    else:
+        if info["browser"]:
+            docs = _find_docs(info["xid"], poke=True)
+            if docs:
+                try:
+                    text, _cut = _flatten_page(docs[0].BuildUpdatedCache(_cr("subtree")), info, 6000, deadline, False)
+                    return {"text": text}
+                except comtypes.COMError:
+                    pass
+        try:
+            nodes = [_root_cached(info["xid"])]
+        except comtypes.COMError:
+            return {"error": "noframe"}
+    chunks, stack, seen, size, tail = [], list(nodes), 0, 0, False
+    while stack and seen < 5000 and size < 6000 and time.monotonic() < deadline:
+        node = stack.pop()
+        seen += 1
+        kind = _kind(node, info)
+        if _cv(node, "IsOffscreen", False) and node not in nodes and kind not in ("window", "pane"):
+            continue
+        if kind == "terminal":
+            try:
+                t = _terminal_text(node)
+            except comtypes.COMError:
+                t = ""
+            if t:
+                chunks.append(t[-6000:])
+                size += min(len(t), 6000)
+                tail = True
+            continue
+        if kind in ("document",):
+            t = _clean_terminal(_text_of(node, 6000) or "")
+            if t:
+                chunks.append(t)
+                size += len(t)
+                continue
+        if kind in TEXT_KINDS:
+            t = _value_of(node, kind) if kind == "edit" else _clean(node.CachedName)
+            if t and (not chunks or chunks[-1] != t):
+                chunks.append(t)
+                size += len(t)
+            if kind in ("link", "heading", "text"):
+                continue
+        stack.extend(reversed(_kids(node)))
+    return {"text": "\n".join(chunks), "tail": tail}
+
+
+def leer(a: dict) -> dict:
+    """The text of an element (by id) or of the window: a document or page from the top, a terminal's end."""
+    if a.get("id") not in (None, ""):
+        n, rec, err = _element(a)
+        if rec is None:
+            return R(err, False)
+        r = uia(_leer_ax, None, rec, timeout=15)
+        where = f"«{rec['name']}»"
+    else:
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+        r = uia(_leer_ax, info, None, timeout=15)
+        where = info["desc"]
+    if r.get("error") == "stale":
+        return R("Ese elemento ya no existe. Vuelve a llamar a elementos.", False)
+    if r.get("error"):
+        return R(f"{where} no expone su texto por accesibilidad.", False)
+    text = r.get("text") or ""
+    if not text:
+        return R(f"No encontré texto legible en {where}.", False)
+    if r.get("tail"):
+        return R(f"(final de {where})\n" + text[-6000:])
+    return R(text[:6000] + ("\n(sigue…)" if len(text) > 6000 else ""))
+
+
+def leer_pagina(a: dict) -> dict:
+    """The page shown in a browser window, structured: headings, text, [enlace N]/[botón N]/[campo N] ids."""
+    info, err = _resolve(a)
+    if info is None:
+        return R(err, False)
+    try:
+        limit = max(500, min(int(a.get("max") or 4000), 12000))
+        start = max(0, int(a.get("desde") or 0))
+    except ValueError:
+        limit, start = 4000, 0
+
+    def ax():
+        deadline = time.monotonic() + WALK_DEADLINE + 1.0
+        docs = _find_docs(info["xid"], poke=True)
+        if not docs:
+            return None
+        try:
+            doc = docs[0].BuildUpdatedCache(_cr("subtree"))
+        except comtypes.COMError:
+            return None
+        text, cut = _flatten_page(doc, info, start + limit, deadline, True)
+        return {"title": _clean(doc.CachedName), "text": text, "cut": cut}
+
+    r = uia(ax, timeout=15)
+    if r is None:
+        return R(f"{info['desc']} no expone la página por accesibilidad (o no es un navegador). Prueba leer, o "
+                 "ver_pantalla como último recurso.", False)
+    set_target(info["xid"])
+    body = r["text"][start:start + limit]
+    more = len(r["text"]) > start + limit or r["cut"]
+    return R(f"Página «{r['title'] or st.strip_browser(info['title'])}» ({info['desc']}):\n{body}"
+             + (f"\n(sigue: leer_pagina desde={start + limit})" if more else ""))
+
+
+def _mark(rect, label: str, small: bool) -> bool:
+    """Draw the pointing mark on the overlay (id "senal" replaces the previous one)."""
+    x, y, w, h = [int(v) for v in rect]
+    pad = 8 if small else 4
+    cmd = {"forma": "circulo" if small else "rect", "x": x - pad, "y": y - pad, "w": w + 2 * pad, "h": h + 2 * pad,
+           "texto": label[:40], "id": "senal", "segundos": 7}
+    try:
+        st.on_main(lambda: _overlay().draw([cmd]))
+        return True
+    except Exception:  # noqa: BLE001  (overlay missing: the Drop still flies to the point)
+        return False
+
+
+def _pointed(text: str, rect, label: str, small: bool) -> dict:
+    x, y, w, h = rect
+    drawn = _mark(rect, label, small)
+    return R(text + (" Lo marqué en pantalla." if drawn else " (no pude dibujar la marca)."),
+             point=(x + w // 2, y + h // 2), rect=tuple(rect), label=label)
+
+
+def senalar(a: dict) -> dict:
+    """Point at something and mark it on screen: an element id, a taskbar icon, a window or an app."""
+    if a.get("id") not in (None, ""):
+        n, rec, err = _element(a)
+        if rec is None:
+            return R(err, False)
+        e = uia(lambda: (lambda el: _rect_of(el, cached=False) if el is not None else None)(_valid(rec)))
+        if not e or e[2] <= 0:
+            return R(f"El elemento [{n}] ya no está en pantalla.", False)
+        return _pointed(f"Señalé «{rec['name']}».", e, rec["name"], e[2] * e[3] < 200 * 200)
+    what = str(a.get("que") or "").strip()
+    if not what:
+        return R("Dime qué señalar (que=...) o un id.", False)
+    it, _, sim = _taskbar_item(what)
+    if it is not None:
+        heard = f" (entendí «{what}»)" if sim is not None else ""
+        return _pointed(f"«{it['name']}» está en la barra de tareas{heard}.", (it["x"], it["y"], it["w"], it["h"]),
+                        it["name"], True)
+    info, _err = _resolve({"ventana": what})
+    if info is not None:
+        return _pointed(f"Es la ventana {info['desc']}.", info["geom"], st.strip_browser(info["title"])[:40], False)
+    app = st.find_app(what)
+    if app is not None:
+        it, _, _sim = _taskbar_item(app.get_name() or "")
+        if it is not None:
+            return _pointed(f"«{it['name']}» está en la barra de tareas.", (it["x"], it["y"], it["w"], it["h"]),
+                            it["name"], True)
+        w = st.app_running(app)
+        if w is not None:
+            wi = _info(w)
+            return _pointed(f"{app.get_name()} está abierta: {wi['desc']}.", wi["geom"], app.get_name(), False)
+        return R(f"{app.get_name()} está instalada pero no está en la barra ni abierta. Puedo abrirla.")
+    return R(f"No encontré «{what}» en pantalla.", False)
+
+
+# ------------------------------------------------------------------ waiting
+def esperar(a: dict) -> dict:
+    """Wait (polling every 150 ms) until a window, an element or a text shows up."""
+    que = st.norm(a.get("que") or "ventana")
+    val = st.norm(a.get("valor") or "")
+    if not val:
+        return R("Falta valor (qué esperar).", False)
+    try:
+        timeout = max(0.5, min(float(a.get("timeout") or 10), 30))
+    except ValueError:
+        timeout = 10.0
+    t0 = time.monotonic()
+    info = None
+    if not que.startswith("vent"):
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+        _with_scale(info)
+
+    def win_check():
+        for w in st.windows():
+            if val in st.norm(f"{st.window_app(w)} {w.get_name()}"):
+                return _info(w)
+        return None
+
+    def el_check():
+        try:
+            root = _root_cached(info["xid"])
+        except comtypes.COMError:
+            return None
+        items = _walk_items(root, info, val, 1, time.monotonic() + 0.8, False, [])
+        if items:
+            node, kind, name, _extra, capb = items[0]
+            return f"[{_register(node, kind, name, info, {'caption': capb})}] {ROLE_ES.get(kind, kind)} «{name}»"
+        return None
+
+    def text_check():
+        r = _leer_ax(info, None)
+        return val in st.norm(r.get("text") or "")
+
+    while True:
+        if que.startswith("vent"):
+            got = win_check()
+            if got:
+                set_target(got["xid"])
+                return R(f"Apareció {got['desc']} ({time.monotonic() - t0:.1f} s).")
+        elif que.startswith("elem"):
+            got = uia(el_check)
+            if got:
+                return R(f"Apareció {got} ({time.monotonic() - t0:.1f} s).")
+        else:
+            title = (_alive(info["xid"]) or {}).get("title", "")
+            if val in st.norm(title) or uia(text_check):
+                return R(f"Apareció «{a.get('valor')}» en {info['desc']} ({time.monotonic() - t0:.1f} s).")
+        if time.monotonic() - t0 > timeout:
+            return R(f"Esperé {timeout:.0f} s y «{a.get('valor')}» no apareció.", False)
+        time.sleep(0.15)
+
+
+# ------------------------------------------------------------------ media (media keys + Core Audio), video fullscreen
+SOUNDING = 0.001  # an audio session's peak above this = it is making sound now
+
+
+def _audio_owner(pid: int, parents: dict) -> tuple[str, object | None]:
+    """(app name, its window or None) for an audio session's process: browsers play from a child process, so
+    walk up to the first ancestor that has a window."""
+    wins = st.windows()
+    by_pid: dict = {}
+    for w in wins:
+        by_pid.setdefault(w.get_pid(), w)
+    cur, hops = pid, 0
+    while cur and hops < 6:
+        if cur in by_pid:
+            w = by_pid[cur]
+            return st.window_app(w) or st.proc_name(cur), w
+        cur = parents.get(cur, 0)
+        hops += 1
+    return st.file_description(st.proc_path(pid)) or st.proc_name(pid) or f"pid {pid}", None
+
+
+def _players() -> list[dict]:
+    """The apps with an audio session: {pid, name, window, title, sounding, state}."""
+    sess = st.audio_sessions()
+    if not sess:
+        return []
+    parents = {p["pid"]: p["ppid"] for p in st.process_table()}
+    out, seen = [], {}
+    for s in sess:
+        if s["pid"] not in parents:
+            continue  # a session left behind by a process that has ended
+        name, w = _audio_owner(s["pid"], parents)
+        key = w.get_xid() if w is not None else name
+        rec = seen.get(key)
+        if rec is None:
+            rec = {"pid": s["pid"], "name": name, "window": w, "title": w.get_name() if w is not None else "",
+                   "sounding": False, "state": s["state"]}
+            seen[key] = rec
+            out.append(rec)
+        rec["sounding"] = rec["sounding"] or s["peak"] > SOUNDING
+        if s["state"] == "activa":
+            rec["state"] = "activa"
+    return out
+
+
+def _pdesc(p: dict) -> str:
+    what = f"«{st.strip_browser(p['title'])}»" if p["title"] else "(sin ventana)"
+    status = "suena" if p["sounding"] else ("en pausa o en silencio" if p["state"] == "activa" else "parado")
+    win = f", ventana xid {p['window'].get_xid():#x}" if p["window"] is not None else ""
+    return f"{p['name']}: {what} ({status}{win})"
+
+
+def reproduciendo(_a: dict) -> dict:
+    ps = _players()
+    if not ps:
+        return R("No hay ningún reproductor con sesión de audio (nada suena ni está en pausa).")
+    return R("Reproductores:\n" + "\n".join(f"{i}. {_pdesc(p)}" for i, p in enumerate(ps, 1)))
+
+
+def _sounding(app_q: str = "") -> list[dict]:
+    return [p for p in _players() if p["sounding"] and (not app_q or app_q in st.norm(f"{p['name']} {p['title']}"))]
+
+
+def _wait_sound(want: bool, timeout: float, app_q: str = "") -> bool:
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < timeout:
+        time.sleep(0.15)
+        if bool(_sounding(app_q)) == want:
+            return True
+    return False
+
+
+def _site_key(tab_title: str, url: str) -> str:
+    h = st._host(url) if url else ""
+    if "youtube" in h or "youtube" in st.norm(tab_title):
+        return "k"
+    return "space"
+
+
+def _browser_media(q: str, acc: str) -> dict | None:
+    """Browser tabs through Aura's extension (see desktop_linux). None = no extension or nothing matches."""
+    try:
+        import aura_browser as ab
+        if not ab.available():
+            return None
+        rows = []
+        for h in ab.hosts():
+            r = ab.call("tabs", sock=h["sock"])
+            rows += [{**t, "_tab": f"{h['label']}:{t['id']}"} for t in (r.get("data") or []) if r.get("ok")]
+    except Exception:  # noqa: BLE001
+        return None
+    hit = (lambda t: _match_title(q, t.get("title") or "") or st.norm(q) in st.norm(t.get("url") or "")) if q \
+        else (lambda t: True)
+    ts = [t for t in rows if q and hit(t)][:1] if acc == "play" else [t for t in rows if t.get("audible") and hit(t)]
+    if not ts:
+        return None
+    op = "play" if acc == "play" else "pause"
+    out = [str(ab.navegador({"accion": "media", "op": op, "tab": t["_tab"]}).get("text") or "") for t in ts]
+    return R(f"{len(ts)} pestaña(s): " + " / ".join(out), True)
+
+
+def _match_title(a: str, b: str) -> bool:
+    a, b = st.norm(a), st.norm(st.strip_browser(b))
+    if not a or not b:
+        return False
+    return a == b or (len(a) >= 4 and a in b) or (len(b) >= 4 and b in a)
+
+
+def _focus_page(xid: int) -> bool:
+    """Keyboard focus on the web page (not the address bar), through UI Automation."""
+    def ax():
+        docs = _find_docs(xid)
+        if not docs:
+            return False
+        try:
+            docs[0].SetFocus()
+            return True
+        except comtypes.COMError:
+            return False
+
+    try:
+        return bool(uia(ax, timeout=3))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _media_keys_tab(q: str, acc: str) -> dict:
+    """A tab named by the user: go to it, focus the page and press the site's play key; verify by its sound."""
+    hit = st._find_tab(q)
+    if hit is None or hit[2] is None:
+        return R(f"No encontré ningún reproductor ni pestaña «{q}».", False)
+    _s, _browser, w, tabs, active, i = hit
+    title = tabs[i]["title"]
+    bname = st.norm(st.window_app(st.Win(w["xid"])))
+    sounding = _sounding(bname)
+    if acc in ("pause", "stop") and not sounding:
+        return R(f"En la pestaña «{title[:60]}» no suena nada.")
+    if acc == "play" and sounding:
+        return R(f"Ya suena algo en {sounding[0]['name']}: {_pdesc(sounding[0])}")
+    if acc not in ("play", "pause", "stop", "toggle"):
+        return R(f"Con la pestaña «{title[:60]}» solo puedo reproducir o pausar (tecla del sitio).", False)
+    if not st._goto_tab(w, tabs, active, i):
+        return R(f"No pude ponerme en la pestaña «{title[:60]}»; no pulsé nada.", False)
+    focused = _focus_page(w["xid"])
+    key = _site_key(title, tabs[i].get("url") or "")
+    if not st.send_keys(w["xid"], key):
+        return R("No pude pulsar la tecla del reproductor.", False)
+    want = acc in ("play",) or (acc == "toggle" and not sounding)
+    kname = "espacio" if key == "space" else key
+    if _wait_sound(want, 2.0, bname):
+        return R(f"Pulsé {kname} en la pestaña «{title[:60]}» y ya " + ("suena." if want else "no suena."))
+    return R(f"Pulsé {kname} una vez en la pestaña «{title[:60]}», pero no veo que " + ("suene" if want else "pare")
+             + ("" if focused else " (no pude comprobar que la página tuviera el foco)") + ". No lo repito a ciegas.",
+             False)
+
+
+def media(a: dict) -> dict:
+    acc = st.norm(a.get("accion") or "estado")
+    acc = {"reproducir": "play", "play": "play", "pausa": "pause", "pausar": "pause", "pause": "pause",
+           "alternar": "toggle", "toggle": "toggle", "siguiente": "next", "next": "next", "anterior": "prev",
+           "prev": "prev", "previous": "prev", "adelantar": "seek", "atrasar": "seek", "seek": "seek",
+           "estado": "status", "status": "status", "parar": "stop", "stop": "stop"}.get(acc.split(" ")[0], acc)
+    if acc == "status":
+        return reproduciendo(a)
+    q = a.get("pestana") or a.get("titulo") or ""
+    app_q = st.norm(a.get("app") or a.get("navegador") or "")
+    if acc in ("pause", "play", "stop"):
+        done = _browser_media(q, acc)
+        if done is not None:
+            return done
+    if acc == "seek":
+        return R("Windows no deja adelantar o atrasar la reproducción desde fuera de la app (no hay tecla ni API "
+                 "general para eso). Puedo poner delante la ventana del reproductor.", False)
+    if acc not in ("play", "pause", "toggle", "next", "prev", "stop"):
+        return R("accion: estado, play, pause, toggle, next, prev o stop.", False)
+    if q:
+        return _media_keys_tab(q, acc)
+    before = _sounding(app_q)
+    if acc == "pause" and not before:
+        return R("Ya estaba en pausa: no suena nada." if not app_q else f"«{a.get('app')}» no está sonando.")
+    if acc == "play" and _sounding():
+        return R("Ya se estaba reproduciendo: " + "; ".join(_pdesc(p) for p in _sounding()))
+    # The media keys go to the app Windows is showing in its media controls (the last one that played).
+    key = {"play": "play_pause", "pause": "play_pause", "toggle": "play_pause", "next": "next", "prev": "prev",
+           "stop": "stop"}[acc]
+    if not st.media_key(key):
+        return R("No pude pulsar la tecla multimedia.", False)
+    if acc in ("pause", "stop") or (acc == "toggle" and before):
+        ok = _wait_sound(False, 1.5)
+        left = _sounding()
+        return R("Hecho: ya no suena nada." if ok else "Pulsé la tecla de pausa una vez, pero sigue sonando: "
+                 + "; ".join(_pdesc(p) for p in left), ok)
+    if acc in ("play", "toggle"):
+        ok = _wait_sound(True, 2.0)
+        now = _sounding()
+        return R(("Hecho: " + "; ".join(_pdesc(p) for p in now)) if ok else
+                 "Pulsé reproducir una vez, pero no oigo nada todavía (quizá no había nada en pausa). No lo repito a "
+                 "ciegas.", ok)
+    time.sleep(1.0)
+    now = _sounding()
+    what = "siguiente" if acc == "next" else "anterior"
+    return R(f"Pulsé la tecla de pista {what}. " + ("Ahora: " + "; ".join(_pdesc(p) for p in now) if now else
+                                                    "No suena nada ahora mismo."))
+
+
+def pantalla_completa_video(a: dict) -> dict:
+    """The VIDEO in a web page to fullscreen (key f once, verified: the window covers its monitor), or out of it
+    (salir=si: Escape once)."""
+    salir = _yes(a.get("salir"))
+    q = a.get("pestana") or a.get("titulo") or ""
+    if q:
+        hit = st._find_tab(q)
+        if hit is None or hit[2] is None:
+            return R(f"No encontré la pestaña «{q}».", False)
+        _s, _b, w, tabs, active, i = hit
+        if not st._goto_tab(w, tabs, active, i):
+            return R(f"No pude ponerme en la pestaña «{tabs[i]['title'][:60]}»; no pulsé nada.", False)
+        info = _alive(w["xid"])
+    else:
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+    if info is None:
+        return R("La ventana desapareció.", False)
+    xid = info["xid"]
+    set_target(xid)
+    if salir:
+        if not info["fs"]:
+            return R(f"No estaba a pantalla completa: {info['desc']}")
+        if not st.send_keys(xid, "Escape"):
+            return R("No pude pulsar Escape.", False)
+        got = _wait_state(xid, lambda i: not i["fs"], 1.2)
+        if got and got["fs"] and xid in _window_fs:
+            st.send_keys(xid, "F11")
+            got = _wait_state(xid, lambda i: not i["fs"], 1.0)
+        ok = bool(got and not got["fs"])
+        if ok:
+            _window_fs.discard(xid)
+        return R("Salí de pantalla completa." if ok else "Pulsé Escape una vez pero sigue a pantalla completa.", ok)
+    if info["fs"]:
+        if xid not in _window_fs:
+            return R(f"Ya está a pantalla completa ({info['desc']}); no pulsé nada para no quitarla. Si lo que está "
+                     "así es la ventana y no el vídeo, usa primero salir=si.")
+        st.send_keys(xid, "F11")  # we made the WINDOW fullscreen
+        got = _wait_state(xid, lambda i: not i["fs"], 1.2)
+        if not got or got["fs"]:
+            return R("La ventana estaba a pantalla completa y no pude quitarla; no pulsé f.", False)
+        _window_fs.discard(xid)
+        time.sleep(0.2)
+    if not st.activate_verified(xid):
+        return R(f"No pude poner delante {info['desc']}; no pulsé nada.", False)
+    if info["browser"]:
+        _focus_page(xid)
+    key = str(a.get("tecla") or "f")
+    if not st.send_keys(xid, key):
+        return R(f"No pude pulsar {key}.", False)
+    got = _wait_state(xid, lambda i: i["fs"], 1.5)
+    if got and got["fs"]:
+        return R(f"El vídeo está a pantalla completa ({got['desc']}).")
+    return R(f"Pulsé {key} una vez pero no se puso a pantalla completa (quizá la página no tenía el foco o no hay "
+             "vídeo). No lo repito a ciegas.", False)
+
+
+# ------------------------------------------------------------------ volume, notifications
+def volumen(a: dict) -> dict:
+    acc = st.norm(a.get("accion") or "estado")
+    cur, muted = st.volume_get()
+    if cur is None:
+        return R("No pude leer el volumen (no hay altavoces o salida de audio activa).", False)
+    try:
+        val = int(float(str(a.get("valor") or "").replace("%", "").replace(",", ".") or 0))
+    except ValueError:
+        val = 0
+    if acc.startswith(("est", "como", "cuanto")):
+        return R(f"Volumen {cur}%" + (" (silenciado)" if muted else "") + ".")
+    if acc.startswith("silen"):
+        ok = st.volume_set(mute=True)
+    elif acc.startswith(("activ", "quitar", "desilen", "unmute")):
+        ok = st.volume_set(mute=False)
+    elif acc.startswith(("sub", "baj", "fij", "pon")):
+        if acc.startswith("sub"):
+            new = min(cur + (val or 10), 100)
+        elif acc.startswith("baj"):
+            new = max(0, cur - (val or 10))
+        else:
+            new = max(0, min(val, 100))
+        ok = st.volume_set(percent=new, mute=False if muted and not acc.startswith("baj") else None)
+    else:
+        return R("accion: estado, subir, bajar, fijar, silenciar o activar.", False)
+    now, muted2 = st.volume_get()
+    return R(f"Volumen {now}%" + (" (silenciado)" if muted2 else "") + "." if ok else
+             "Windows no aceptó el cambio de volumen.", ok)
+
+
+def notificar(a: dict) -> dict:
+    title = str(a.get("titulo") or "Aura").strip()
+    body = str(a.get("texto") or "").strip()
+    urgent = st.norm(a.get("urgencia") or "") in ("alta", "critica", "critical")
+    try:
+        ok = st.notify(title, body, urgent)
+    except Exception:  # noqa: BLE001
+        ok = False
+    return R(f"Notificación mostrada: «{title}»." if ok else "No pude mostrar la notificación.", ok)
+
+
+# ------------------------------------------------------------------ vision (last resort)
+def _grab(rect) -> tuple[bytes, tuple]:
+    """One JPEG of a screen rectangle, at most 1280 px wide (GDI capture, encoded with Qt)."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt  # noqa: PLC0415
+    from PySide6.QtGui import QImage  # noqa: PLC0415
+
+    x, y, w, h = [int(v) for v in rect]
+    raw = st.grab_bgra((x, y, w, h))
+    img = QImage(raw, w, h, w * 4, QImage.Format.Format_RGB32).copy()
+    if w > 1280:
+        img = img.scaledToWidth(1280, Qt.TransformationMode.SmoothTransformation)
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not img.save(buf, "JPG", 70):
+        raise RuntimeError("no pude codificar la captura")
+    buf.close()
+    return bytes(data.data()), (x, y, w, h)
+
+
+def ver_pantalla(a: dict, task=None) -> dict:
+    """Last resort: one downscaled screenshot to a vision model; boxes come back in screen pixels."""
+    question = str(a.get("pregunta") or "¿Qué hay en pantalla y dónde están los controles?").strip()
+    key = gemini_key()
+    if not key:
+        return R("No hay clave de Gemini para mirar la pantalla.", False)
+    if a.get("ventana") or a.get("xid"):
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+        rect = info["geom"]
+    else:
+        info = None
+        mons = st.monitors()
+        rect = mons[0]["rect"] if mons else (0, 0, st.user32.GetSystemMetrics(0), st.user32.GetSystemMetrics(1))
+    why = vision_budget(task)
+    if why:
+        return R(why + " Usa elementos/leer o pregunta al usuario.", False)
+    try:
+        jpeg, (rx, ry, rw, rh) = _grab(rect)
+        out = ask_vision(jpeg, question, key, system="Windows")
+    except Exception as exc:  # noqa: BLE001
+        return R(f"No pude mirar la pantalla: {type(exc).__name__}: {str(exc)[:200]}", False)
+    with _lock:
+        rows = comun.vision_rows(out, (rx, ry, rw, rh), _boxes)
+    where = info["desc"] if info else "la pantalla"
+    return R(f"Vi {where}: {out.get('respuesta', '')}" + ("\n" + "\n".join(rows) if rows else "")
+             + "\n(Coordenadas de pantalla: clic x,y o dibujar con caja=N.)")
+
+
+# ------------------------------------------------------------------ drawing (overlay.py)
+SHAPES = ("circulo", "rect", "resaltar", "flecha", "etiqueta", "paso", "nota", "linea")
+
+
+def _overlay():
+    from ui_qt import dibujo  # noqa: PLC0415  (the Qt drawing layer: transparent, click-through)
+
+    return dibujo.get()
+
+
+def dibujar(a: dict) -> dict:
+    formas = a.get("formas")
+    if isinstance(formas, str):
+        try:
+            formas = json.loads(formas)
+        except ValueError:
+            return R("formas debe ser una lista JSON.", False)
+    if isinstance(formas, dict):
+        formas = [formas]
+    if not formas and a.get("forma"):
+        formas = [{k: v for k, v in a.items() if k != "formas"}]
+    if not isinstance(formas, list) or not formas:
+        return R("Faltan formas.", False)
+    cmds, notes = [], []
+    for f in formas[:24]:
+        if not isinstance(f, dict):
+            continue
+        c = {k: v for k, v in f.items() if k in ("forma", "x", "y", "w", "h", "desde", "hasta", "texto", "color",
+                                                  "id", "fijo", "segundos", "n")}
+        c["forma"] = st.norm(c.get("forma") or "rect").replace(" ", "_")
+        if c["forma"] not in SHAPES:
+            notes.append(f"forma desconocida «{c['forma']}»")
+            continue
+        rect = None
+        if f.get("elemento") not in (None, ""):
+            n, rec, err = _element({"id": f["elemento"]})
+            if rec is None:
+                notes.append(err)
+                continue
+            e = uia(lambda: (lambda el: _rect_of(el, cached=False) if el is not None else None)(_valid(rec)))
+            if not e or e[2] <= 0:
+                notes.append(f"el elemento [{n}] ya no está en pantalla")
+                continue
+            rect = e
+        elif f.get("caja") not in (None, ""):
+            try:
+                b = _boxes.get(int(f["caja"]))
+            except ValueError:
+                b = None
+            if b is None:
+                notes.append(f"no hay caja {f['caja']}")
+                continue
+            rect = b[:4]
+        elif f.get("ventana") or f.get("xid"):
+            info, err = _resolve({"ventana": f.get("ventana"), "xid": f.get("xid")})
+            if info is None:
+                notes.append(err.split("\n")[0])
+                continue
+            rect = info["geom"]
+        if rect is not None:
+            x, y, w, h = rect
+            pad = 6 if c["forma"] in ("circulo", "rect", "resaltar") else 0
+            c.update(x=x - pad, y=y - pad, w=w + 2 * pad, h=h + 2 * pad)
+            if c["forma"] in ("flecha", "linea") and "hasta" not in c:
+                c["hasta"] = [x + w // 2, y + h // 2]
+                c.setdefault("desde", [x + w // 2 - 160, y + h // 2 - 120])
+        for k in ("x", "y", "w", "h", "n"):
+            if k in c:
+                try:
+                    c[k] = int(float(c[k]))
+                except (TypeError, ValueError):
+                    c.pop(k)
+        if "fijo" in c:
+            c["fijo"] = _yes(c["fijo"]) if not isinstance(c["fijo"], bool) else c["fijo"]
+        if "segundos" in c:
+            try:
+                c["segundos"] = float(c["segundos"])
+            except (TypeError, ValueError):
+                c.pop("segundos")
+        cmds.append(c)
+    if not cmds:
+        return R("No dibujé nada: " + "; ".join(notes), False)
+    try:
+        rid = st.on_main(lambda: _overlay().draw(cmds))
+    except Exception as exc:  # noqa: BLE001  (no overlay on this system yet, or the interface did not answer)
+        return R(f"Dibujo no disponible ({type(exc).__name__}).", False)
+    first = cmds[0]
+    pt = (first["x"] + first.get("w", 0) // 2, first["y"] + first.get("h", 0) // 2) if "x" in first else None
+    rid = str(rid or "")
+    msg = rid if " " in rid else f"Dibujé {len(cmds)} forma(s) (id {rid})."
+    return R(msg + (f" Avisos: {'; '.join(notes)}" if notes else ""), point=pt)
+
+
+def borrar_dibujos(a: dict) -> dict:
+    try:
+        st.on_main(lambda: _overlay().clear(a.get("id") or None))
+    except Exception as exc:  # noqa: BLE001
+        return R(f"Dibujo no disponible ({type(exc).__name__}).", False)
+    return R("Borré " + (f"el dibujo {a['id']}." if a.get("id") else "los dibujos."))
+
+
+# ------------------------------------------------------------------ apps, web, tabs (wrappers)
+FAIL_RE = comun.FAIL_RE
+_wrap = comun.wrap
+
+
+def portapapeles(a: dict) -> dict:
+    if a.get("texto"):
+        ok = st.clipboard_set(str(a["texto"]))
+        return R("Copiado al portapapeles." if ok else "No pude abrir el portapapeles (otra app lo tiene ocupado).",
+                 ok)
+    t = st.clipboard_get()
+    if t is None and st.clipboard_formats():
+        return R("El portapapeles tiene algo que no es texto (una imagen o archivos).")
+    return R(f"Portapapeles: «{t[:2000]}»" if t else "El portapapeles está vacío.")
+
+
+# ------------------------------------------------------------------ shell (PowerShell)
+# Commands that run without asking: every piece of a pipeline must be a read-only cmdlet or program from these
+# closed lists, with nothing that runs code (no $, ;, &, (), {}, [], @, %, backquote, redirection), and nothing
+# in DENY (secrets, browser profiles, history, the environment, the registry, remote machines, writing flags).
+SAFE_SOURCES = {
+    "get-childitem", "gci", "ls", "dir", "get-location", "gl", "pwd", "get-content", "gc", "cat", "type",
+    "select-string", "sls", "get-process", "gps", "ps", "get-date", "get-volume", "get-psdrive", "gdr", "get-disk",
+    "get-partition", "get-physicaldisk", "get-netipaddress", "get-netadapter", "get-netipconfiguration",
+    "get-service", "gsv", "get-uptime", "get-computerinfo", "get-ciminstance", "get-command", "gcm", "get-host",
+    "get-culture", "get-timezone", "get-hotfix", "get-item", "gi", "test-path", "resolve-path", "rvpa",
+    "split-path", "get-filehash", "measure-object", "measure", "whoami", "hostname", "ipconfig", "systeminfo",
+    "tasklist", "netstat", "where.exe", "echo", "write-output", "write", "git", "get-winsystemlocale", "nproc",
+    "get-psprovider", "get-module", "get-printer",
+}
+SAFE_FILTERS = {
+    "select-object", "select", "sort-object", "sort", "measure-object", "measure", "format-table", "ft",
+    "format-list", "fl", "format-wide", "fw", "out-string", "select-string", "sls", "where-object", "where",
+    "group-object", "group", "convertto-json", "convertto-csv", "get-unique", "findstr",
+}
+SAFE = re.compile(r"^\s*(" + "|".join(re.escape(x) for x in sorted(SAFE_SOURCES | SAFE_FILTERS, key=len, reverse=True))
+                  + r")(\.exe)?(\s|$)", re.I)
+CIM_OK = re.compile(r"^win32_(operatingsystem|computersystem|processor|logicaldisk|videocontroller|battery|"
+                    r"physicalmemory|bios|baseboard|diskdrive|networkadapter|sounddevice|desktopmonitor)$", re.I)
+BANNED = re.compile(r"[;&<>$`(){}\[\]@%\r\n]|::|\|\|")
+DENY = re.compile(
+    # secrets and credentials
+    r"\.env\b|\.ssh|id_rsa|id_ed25519|id_ecdsa|credential|secret|token|passw|\.netrc|\.pgpass|keyring|\.gnupg|"
+    r"\.aws\b|\.kube\b|\.docker|\.git-credentials|\.pypirc|\.npmrc|wallet|\.kdbx|\\protect\\|\\vault\\|"
+    # private data: shell histories (PSReadLine's ConsoleHost_history), browser profiles (cookies, logins...)
+    r"histor|consolehost|cookie|login ?data|logins\.json|key[34]\.db|web ?data|places\.sqlite|user ?data|"
+    r"mozilla|bravesoftware|google.chrome|microsoft.edge|vivaldi|opera software|librewolf|"
+    # Aura's own data, the environment, the registry, certificates, remote machines (UNC paths)
+    r"appdata.(roaming|local).aura\b|\benv:|variable:|function:|hk(lm|cu|cr|u|cc):|registry::|cert:|wsman:|"
+    r"\\\\|"
+    # flags that write, run code, reach other machines or other credentials
+    r"-(outfile|filepath|encodedcommand|enc|command|computername|cimsession|credential|session|asjob|query|"
+    r"verb|argumentlist)\b|--output|--ext-diff|--exec\b|--pre\b|--textconv|"
+    r"/release|/renew|/flushdns|/registerdns|/setclassid|(^|\s)/[spu](\s|$)", re.I)
+SECRET = DENY  # old name
+
+
+def _split_args(seg: str) -> list[str]:
+    return re.findall(r"'[^']*'|\"[^\"]*\"|\S+", seg)
+
+
+def _args_ok(head: str, args: list[str]) -> bool:
+    low = [x.lower().strip("'\"") for x in args]
+    if head == "git":
+        if not low:
+            return False
+        sub, rest = low[0], low[1:]
+        if sub == "remote":
+            return rest == ["-v"]
+        if sub == "branch":
+            return all(x in ("-a", "-v", "-vv", "--list") for x in rest)
+        return sub in ("status", "log", "diff", "show")
+    if head == "ipconfig":
+        return all(x == "/all" for x in low)
+    if head == "netstat":
+        return all(re.fullmatch(r"-[anobrsep]+", x) for x in low)
+    if head == "get-ciminstance":
+        names = [x for x in low if not x.startswith("-")]
+        return bool(names) and all(CIM_OK.match(x) for x in names) and \
+            all(x in ("-classname", "-class") for x in low if x.startswith("-"))
+    return True
+
+
+def is_safe(cmd: str) -> bool:
+    """True if the PowerShell command only reads: run without asking. Anything else asks the user first."""
+    cmd = (cmd or "").strip()
+    if not cmd or len(cmd) > 500 or BANNED.search(cmd) or DENY.search(cmd):
+        return False
+    for k, seg in enumerate(cmd.split("|")):
+        toks = _split_args(seg)
+        if not toks:
+            return False
+        head = toks[0].lower()
+        if head.endswith(".exe") and head != "where.exe":
+            head = head[:-4]
+        if "\\" in head or "/" in head:
+            return False
+        allowed = SAFE_SOURCES if k == 0 else SAFE_FILTERS
+        if head not in allowed and not (k == 0 and head in SAFE_FILTERS and head in ("measure-object", "measure")):
+            return False
+        if not _args_ok(head, toks[1:]):
+            return False
+    return True
+
+
+PS_PRELUDE = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+
+
+def _kill(p) -> None:
+    st.kill_tree(p.pid)
+
+
+def comando(a: dict, confirm=None) -> dict:
+    cmd = (a.get("comando") or "").strip()
+    if not cmd:
+        return R("Falta el comando.", False)
+    if not is_safe(cmd):
+        if confirm is None or not confirm(f"Ejecutar: {cmd[:80]}"):
+            return R("El usuario no confirmó el comando; no lo ejecuté.", False)
+    cwd = os.path.expandvars(os.path.expanduser(a.get("carpeta") or "~"))
+    try:
+        timeout = max(1, min(int(a.get("timeout") or 30), 600))
+    except ValueError:
+        timeout = 30
+    # Streamed: _progress(seconds, last output line) every 2 s; _cancel() stops it and everything it started.
+    argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", PS_PRELUDE + cmd]
+    return comun.run_streamed(argv, cwd, timeout, a.get("_cancel"), a.get("_progress"), _kill,
+                              creationflags=0x08000000)  # CREATE_NO_WINDOW
+
+
+def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict | None:
+    """A message for the agent who programs Aura is not typed into a terminal. None = go ahead and type."""
+    try:
+        import canal
+    except Exception:  # noqa: BLE001
+        if str(texto).lstrip().lower().startswith("(aura)"):
+            return R("No escribí: eso es para quien te programa y el canal no está disponible.", False)
+        return None
+    via = canal.destino_terminal(texto, dicho, titulo)
+    if via == "teclear":
+        return None
+    if via == "no":
+        return R("No escribí: esa terminal es de un agente y el usuario no pidió teclear ahí. "
+                 "Si te falta una capacidad, canal(accion=escribir, tipo=capacidad, texto=lo que TÚ necesitas). "
+                 "Una orden (/resume, /clear, /compact, /model, /cost) sí se teclea.", False)
+    texto2, tipo = canal.preparar(texto, "capacidad" if canal.es_pedido_capacidad(texto) else "info")
+    try:
+        _m, status = canal.escribir(texto2, tipo, evento=task)
+    except Exception as exc:  # noqa: BLE001
+        return R(f"No escribí en la terminal y el canal falló ({exc}).", False)
+    return R("No escribí en la terminal: se lo pedí a quien me programa por el canal, en mi voz "
+             "(no como recado del usuario). " + status + " No leas la terminal para esperarlo: el canal avisa. "
+             + texto2[:280], True, via="canal")
+
+
+def terminal_escribir(a: dict) -> dict:
+    """Type a line the user asked for in a terminal he named (Windows Terminal, PowerShell, cmd...). Messages to
+    the programming agent go through canal."""
+    dicho = str(a.pop("_dicho", "") or "")
+    task = a.pop("_task", None)
+    text = str(a.get("texto", ""))
+    if text:
+        early = _canal_en_vez_de_teclear(text, dicho, "", task)
+        if early is not None:
+            return early
+    if not (a.get("ventana") or a.get("xid")):
+        return R("Dime en qué terminal (ventana = parte de su título, o xid). Para empezar un agente usa "
+                 "agente_terminal, que abre una terminal nueva.", False)
+    info, err = _resolve(a, named_only=True)
+    if info is None:
+        return R(err, False)
+    if not info["terminal"]:
+        return R(f"{info['desc']} no es una terminal; no escribí nada.", False)
+    if info.get("sure", 1.0) < st.EXACT_MIN:
+        return R(f"Ninguna terminal se llama exactamente «{a.get('ventana')}»; la más parecida es {info['desc']}. No "
+                 "escribí: confírmalo con su nombre exacto o xid.", False)
+    redirected = _canal_en_vez_de_teclear(text, dicho, info.get("title") or "", task)
+    if redirected is not None:
+        return redirected
+    if not st.activate_verified(info["xid"]):
+        return R(f"No pude poner delante {info['desc']}; no escribí nada.", False)
+    set_target(info["xid"])
+    ok = _type_text(text, terminal=True)
+    if ok and str(a.get("enter", "si")).lower() not in ("no", "false", "0"):
+        time.sleep(0.15)
+        ok = st.key_combo("Return")
+    return R(f"Escribí en la terminal {info['desc']}. Usa leer para ver la respuesta." if ok else
+             "No pude escribir en la terminal.", ok)
+
+
+# ------------------------------------------------------------------ accessibility switch
+def enable_a11y(on: bool = True) -> dict:  # noqa: ARG001
+    """Windows has UI Automation always on: nothing to switch. Starts the UIA thread now (the first call pays
+    for loading it) and touches the open browsers' pages, so Chromium builds their accessibility."""
+    status = {"IsEnabled": True, "sistema": "Windows (UI Automation siempre activa)"}
+    try:
+        uia(lambda: bool(st.UIA()), timeout=20)
+        for w in st.browser_windows():
+            uia(_poke, w["xid"], timeout=5)
+        status["uia"] = True
+    except Exception as exc:  # noqa: BLE001
+        status["uia"] = False
+        status["error"] = f"{type(exc).__name__}: {exc}"
+    return status
+
+
+# ------------------------------------------------------------------ window watcher (for rutinas)
+def window_hook(pattern: str, on_match):
+    """Call on_match(title) whenever a window comes to match `pattern` (regex, case-insensitive; plain text if it
+    is not a valid regex): a new window with that title, or a title changing to it. Edge-triggered: windows that
+    already match when the hook starts do not fire until they stop matching and match again. A light poll (0.4 s)
+    on its own thread. Returns cancel() (idempotent, any thread). Contract: rutinas.init(window_hook=...)."""
+    try:
+        rx = re.compile(pattern, re.I)
+    except (re.error, TypeError):
+        rx = re.compile(re.escape(str(pattern)), re.I)
+    stop = threading.Event()
+
+    def loop():
+        state: dict[int, bool] = {}
+        first = True
+        while not stop.is_set():
+            try:
+                seen = {}
+                for w in st.windows():
+                    title = w.get_name() or ""
+                    now = bool(rx.search(title))
+                    seen[w.get_xid()] = now
+                    if now and not state.get(w.get_xid(), False) and not first:
+                        try:
+                            on_match(title)
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"window_hook: on_match falló: {exc}", file=sys.stderr)
+                state = seen
+                first = False
+            except Exception:  # noqa: BLE001
+                pass
+            stop.wait(0.4)
+
+    threading.Thread(target=loop, name="aura-window-hook", daemon=True).start()
+    return stop.set
+
+
+# ------------------------------------------------------------------ merged tools (fewer specs = cheaper calls)
+def ventana_tool(a: dict) -> dict:
+    act = st.norm(a.get("accion") or "").replace(" ", "_")
+    if act in ("enfocar", "delante", "activar", ""):
+        return enfocar(a)
+    if act in ("mover", "colocar"):
+        return mover_ventana(a)
+    if act.startswith("monitor"):
+        return monitores(a)
+    if act in ("escritorios", "areas", "areas_de_trabajo"):
+        return escritorios(a)
+    if act in ("ir_escritorio", "cambiar_escritorio"):
+        return ir_escritorio(a)
+    if act in ("mover_escritorio", "mover_a_escritorio"):
+        return mover_escritorio(a)
+    return ventana(a)
+
+
+def pestanas_tool(a: dict) -> dict:
+    act = st.norm(a.get("accion") or "listar")
+    q = a.get("titulo") or a.get("filtro") or ""
+    if act.startswith(("camb", "ir", "ve")):
+        return _wrap(st.cambiar_pestana)({"titulo": q})
+    if act.startswith("cerr"):
+        return _wrap(st.cerrar_pestana)({"titulo": q})
+    return _wrap(st.pestanas)({"filtro": q})
+
+
+def barra_tool(a: dict) -> dict:
+    act = st.norm(a.get("accion") or "listar")
+    if act.startswith("ancl"):
+        return anclar(a)
+    if act.startswith("desan"):
+        return desanclar(a)
+    if act.startswith("mov"):
+        return mover_icono(a)
+    return barra_tareas(a)
+
+
+def dibujar_tool(a: dict) -> dict:
+    if st.norm(a.get("accion") or "").startswith("borr"):
+        return borrar_dibujos(a)
+    return dibujar(a)
+
+
+def leer_tool(a: dict) -> dict:
+    """leer: an element by id, else the window; a browser window gives the structured page (with ids)."""
+    if a.get("id") in (None, ""):
+        info, err = _resolve(a)
+        if info is None:
+            return R(err, False)
+        if info["browser"]:
+            r = leer_pagina({**a, "xid": hex(info["xid"])})
+            if r["ok"]:
+                return r
+    return leer(a)
+
+
+def archivos(a: dict) -> dict:
+    if a.get("abrir"):
+        return _wrap(st.abrir_archivo)({"ruta": a["abrir"]})
+    if a.get("buscar"):
+        return _wrap(st.buscar_archivos)({"nombre": a["buscar"]})
+    return R("Da buscar=nombre o abrir=ruta.", False)
+
+
+def _abrir_app(a: dict) -> dict:
+    return _wrap(st.abrir_app)(a)
+
+
+# ------------------------------------------------------------------ registry (shared: desktop_comun.SPECS)
+comun.instalar(globals(), {
+    "ventanas": ventanas, "ventana": ventana_tool, "abrir_app": _abrir_app, "abrir_web": _wrap(st.abrir_web),
+    "pestanas": pestanas_tool, "media": media, "pantalla_completa_video": pantalla_completa_video,
+    "volumen": volumen, "notificar": notificar, "barra_tareas": barra_tool, "elementos": elementos,
+    "pulsar": pulsar, "escribir": escribir, "teclas": teclas, "desplazar": desplazar, "leer": leer_tool,
+    "esperar": esperar, "senalar": senalar, "dibujar": dibujar_tool, "ver_pantalla": ver_pantalla, "clic": clic,
+    "procesos": _wrap(st.procesos), "apps_instaladas": _wrap(st.apps_instaladas), "archivos": archivos,
+    "portapapeles": portapapeles, "comando": comando, "terminal_escribir": terminal_escribir,
+}, {
+    # Older names (and parts of merged tools) still work through run(), outside the specs.
+    "enfocar": enfocar, "mover_ventana": mover_ventana, "monitores": monitores, "reproduciendo": reproduciendo,
+    "cambiar_pestana": _wrap(st.cambiar_pestana), "cerrar_pestana": _wrap(st.cerrar_pestana),
+    "anclar": anclar, "desanclar": desanclar, "mover_icono": mover_icono, "leer_pagina": leer_pagina,
+    "borrar_dibujos": borrar_dibujos,
+    "buscar_archivos": _wrap(st.buscar_archivos), "abrir_archivo": _wrap(st.abrir_archivo),
+}, st.norm, comando, ver_pantalla, overrides={"comando": "Comando de PowerShell; si cambia algo pide confirmación."})

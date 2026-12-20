@@ -1,0 +1,24 @@
+[project]
+name = "aura"
+version = "1.2.0"
+description = "Aura, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.14"
+authors = [{ name = "BizzGrowth" }]
+# The local models (ear, embeddings), the Qt interface and, on Windows, the COM bindings over the system's own
+# DLLs (UI Automation, Core Audio). Exact pins on purpose: bump deliberately.
+dependencies = [
+  "numpy==2.5.5",
+  # 1.23.2 is the last ONNX Runtime with wheels for older x86-64 CPUs.
+  "onnxruntime==1.23.2",
+  # Canary / Parakeet preprocessing and decoding (the ear's on-device speech-to-text).
+  "onnx-asr==0.13.0",
+  # The interface on every system (Linux, Windows, macOS).
+  "pyside6-essentials==6.12.1",
+  # Windows: COM over UIAutomationCore.dll / Core Audio (the official APIs), from Python.
+  "comtypes==1.5.0 ; sys_platform == 'win32'",
+]
+
+[tool.uv]
+package = false

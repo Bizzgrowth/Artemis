@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Aura: layered voice waves rising into an "A" peak, on a light sky tile. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F8FCFF"/>
+      <stop offset="1" stop-color="#D3EBFD"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="128" cy="128" r="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8FD3FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#8FD3FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade" x1="24" y1="0" x2="232" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3AA8F5" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#3AA8F5" stop-opacity="1"/>
+      <stop offset="1" stop-color="#3AA8F5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="70" x2="0" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3AA8F5"/>
+      <stop offset="1" stop-color="#1B7FD6"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#glow)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="55.5" fill="none" stroke="#7CC4FA" stroke-opacity="0.6"/>
+  <!-- outer wave: soft sky -->
+  <path d="M24,160 C58,160 66,150 80,138 C98,120 112,66 128,56 C144,66 158,120 176,138 C190,150 198,160 232,160
+           C198,160 188,168 174,174 C156,182 142,186 128,186 C114,186 100,182 82,174 C68,168 58,160 24,160 Z"
+        fill="#7CC4FA" fill-opacity="0.42"/>
+  <!-- middle wave: light blue, offset rhythm -->
+  <path d="M40,160 C70,160 78,146 92,134 C106,122 116,86 128,78 C140,86 150,122 164,134 C178,146 186,160 216,160
+           C186,160 176,166 162,170 C150,174 138,176 128,176 C118,176 106,174 94,170 C80,166 70,160 40,160 Z"
+        fill="#8FD3FF" fill-opacity="0.75"/>
+  <!-- inner wave: deep core of the "A" -->
+  <path d="M62,160 C86,160 94,150 104,138 C114,126 120,104 128,98 C136,104 142,126 152,138 C162,150 170,160 194,160
+           C170,160 160,164 150,166 C142,168 134,169 128,169 C122,169 114,168 106,166 C96,164 86,160 62,160 Z"
+        fill="url(#core)" fill-opacity="0.92"/>
+  <!-- the crisp edge and the centre line -->
+  <path d="M24,160 C58,160 66,150 80,138 C98,120 112,66 128,56 C144,66 158,120 176,138 C190,150 198,160 232,160"
+        fill="none" stroke="url(#fade)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24,160 L232,160" fill="none" stroke="url(#fade)" stroke-width="2"/>
+  <!-- the "A" crossbar: a small white wave -->
+  <path d="M106,140 C114,134 120,146 128,140 C136,134 142,146 150,140" fill="none" stroke="#FFFFFF"
+        stroke-width="5" stroke-linecap="round"/>
+</svg>

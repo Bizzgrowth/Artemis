@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local data, logs and scratch
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+.scratch/
+.DS_Store
+
+# Aura
+aura/.aura-edit.lock
+aura/browser_ext/dist/
+aura/icons/
+*.aura-restore

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
+  <title>Aura · la asistente de voz que maneja tu computadora por ti</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8FCFF"/>
+      <stop offset="1" stop-color="#D6ECFD"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="260" cy="180" r="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8FD3FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#8FD3FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1280" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3AA8F5" stop-opacity="0"/>
+      <stop offset="0.35" stop-color="#3AA8F5" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3AA8F5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="70" x2="0" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3AA8F5"/>
+      <stop offset="1" stop-color="#1B7FD6"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4F3FE"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="360" rx="28" fill="url(#sky)"/>
+  <rect width="1280" height="360" rx="28" fill="url(#halo)"/>
+
+  <!-- soft voice strands across the banner -->
+  <g fill="none" stroke="url(#line)" stroke-linecap="round" transform="translate(0,58)">
+    <path d="M0,250 C160,250 220,205 330,212 C450,220 520,290 660,284 C800,278 880,214 1010,218 C1120,222 1200,252 1280,252" stroke-width="2.2"/>
+    <path d="M0,262 C180,262 240,232 350,236 C470,240 540,276 680,272 C820,268 900,236 1030,240 C1140,244 1210,262 1280,262" stroke-width="1.4"/>
+    <path d="M0,240 C140,240 210,186 320,190 C440,194 520,300 650,296 C790,292 860,196 990,198 C1110,200 1190,240 1280,240" stroke-width="1"/>
+  </g>
+
+  <!-- the app icon -->
+  <g transform="translate(96,52) scale(1)">
+    <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/>
+    <rect x="8.5" y="8.5" width="239" height="239" rx="55.5" fill="none" stroke="#7CC4FA" stroke-opacity="0.7"/>
+    <path d="M24,160 C58,160 66,150 80,138 C98,120 112,66 128,56 C144,66 158,120 176,138 C190,150 198,160 232,160
+             C198,160 188,168 174,174 C156,182 142,186 128,186 C114,186 100,182 82,174 C68,168 58,160 24,160 Z"
+          fill="#7CC4FA" fill-opacity="0.42"/>
+    <path d="M40,160 C70,160 78,146 92,134 C106,122 116,86 128,78 C140,86 150,122 164,134 C178,146 186,160 216,160
+             C186,160 176,166 162,170 C150,174 138,176 128,176 C118,176 106,174 94,170 C80,166 70,160 40,160 Z"
+          fill="#8FD3FF" fill-opacity="0.75"/>
+    <path d="M62,160 C86,160 94,150 104,138 C114,126 120,104 128,98 C136,104 142,126 152,138 C162,150 170,160 194,160
+             C170,160 160,164 150,166 C142,168 134,169 128,169 C122,169 114,168 106,166 C96,164 86,160 62,160 Z"
+          fill="url(#core)" fill-opacity="0.92"/>
+    <path d="M106,140 C114,134 120,146 128,140 C136,134 142,146 150,140" fill="none" stroke="#FFFFFF"
+          stroke-width="5" stroke-linecap="round"/>
+  </g>
+
+  <!-- wordmark -->
+  <g font-family="'Inter', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+    <text x="410" y="168" font-size="112" font-weight="700" fill="#0E4C86" letter-spacing="-2">Aura</text>
+    <text x="414" y="222" font-size="30" font-weight="500" fill="#1F6FB8">La asistente de voz que maneja tu computadora por ti.</text>
+    <text x="414" y="262" font-size="20" fill="#4E7DA6">Le hablas como a una persona · ella escucha, entiende y lo hace.</text>
+    <text x="1196" y="52" font-size="16" font-weight="600" fill="#5B8DB8" text-anchor="end" letter-spacing="1.5">UN PRODUCTO DE BIZZGROWTH</text>
+  </g>
+</svg>

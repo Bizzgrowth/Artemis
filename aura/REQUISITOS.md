@@ -1,0 +1,114 @@
+# Aura — lo que Jonathan (CTO de BizzGrowth) ha pedido
+
+Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = hecho pero sin probar en uso real.
+
+## Identidad y aspecto
+- [x] Se llama **Aura** (no Nova ni Bizzy). Responde a «Aura» (y a «Ura», como a veces lo transcribe).
+- [x] Sabe que es de BizzGrowth; CEO Dayanne Rojas; CTO Jonathan (quien la programa).
+- [~] Colores azul claro y fríos, tema claro, nada oscuro ni naranja (icono de bandeja y de app incluidos).
+- [x] Habla español, breve y natural.
+
+## Voz y oído
+- [x] Micrófono siempre abierto; nada de atajos de teclado ni palabra obligatoria.
+- [x] Transcripción local y gratis (Canary 180M).
+- [~] Ruido: toses, golpes, teclado no deben cortar ni mandarse (Silero VAD + supresión de ruido WebRTC de PipeWire).
+- [~] Si el usuario habla mientras Aura habla: ella baja el volumen al instante y se apaga con un fundido corto
+      solo si es voz de verdad (no una tos). Nunca se mezcla lo que él dice con lo que ella dice (eco cancelado).
+- [~] Una frase con pausas no se parte: los pedazos se juntan, también si Aura ya había empezado (respaldo del
+      motor: otro pedazo en ≤1,5 s, si ella aún no habló ni actuó, anula lo primero y manda los dos juntos).
+- [~] La respuesta va a la voz en UN bloque (una petición, un acento) si cabe en ~250 caracteres; si es más larga,
+      dos como mucho. Los pasos intermedios solo se ven (una línea de estado si tarda más de 8 s sin decir nada).
+- [~] Lo que dice se ve mientras habla (borrador local, gris y en cursiva, sin coste); si algo largo se descarta
+      poco después de una conversación, se ve «no me dijiste «Aura»». La ventana para seguir sin decir «Aura» son
+      20 s (ajuste followup_s) desde que TERMINA su voz.
+- [~] Cada turno de voz deja un evento «latency» (fin de habla → texto → ruta → primer token → primer audio).
+- [~] Un vídeo o la tele nunca se vuelven tareas: si un reproductor (MPRIS) está en «Playing», solo cuenta lo que
+      lleva su nombre o una orden corta (≤ 8 palabras), también dentro de la ventana de seguimiento. Lo que no es
+      para ella se contesta «[ignorar]» (o «era un vídeo»): sin voz, sin abrir la ventana. La ventana solo se abre
+      tras un intercambio real (nunca por un mensaje de Claude ni por una coincidencia con el vocabulario del PC).
+      Cada «utterance» para ella guarda su motivo («why»), nunca vacío (repetición de 1471–1581 con fakes).
+- [~] Un solo acento (latino neutro) y nunca lee en voz alta la instrucción de estilo: si el audio dura mucho más
+      de lo que pide el texto, ese modelo va sin instrucción el resto del día (probado con servidor falso).
+- [~] Sus palabras aparecen mientras habla (borrador local cada ~2 s, sin nube), también en frases de 30 s;
+      y una frase larga nunca sale vacía (Canary se decodifica por trozos de ≤10 s).
+- [ ] Lo que llega al motor es lo que el usuario dijo: medir la precisión de la transcripción con su voz real.
+- [x] Voz de respuesta configurable (Gemini Zephyr por defecto, OpenAI, o la local).
+- [x] Cuidar el gasto: nunca streaming de pantalla ni de audio continuo a la nube (recargó 15.000 COP).
+
+## Motor
+- [x] Motor configurable aparte de la voz (DeepSeek por defecto; Gemini, OpenAI, Anthropic, OpenRouter).
+- [x] Extremadamente rápido: APIs del sistema, sin capturas en bucle (capturas solo como último recurso).
+- [x] Recuerda la conversación y en qué ventana se trabaja; recibe el estado real del escritorio.
+- [x] Hace solo lo pedido; no curiosea terminales, archivos ni ejecuta comandos no pedidos.
+- [x] Freno contra bucles (la misma acción repetida).
+
+## Escritorio
+- [x] Ventanas: listar, distinguir varios navegadores/terminales, enfocar, maximizar, pantalla completa, cerrar.
+- [x] Barra de tareas: saber qué hay, anclar, desanclar, mover iconos.
+- [x] Señalar dónde está algo (la gota vuela ahí).
+- [~] Abrir webs y buscar (YouTube, Google...), escribir en campos y pulsar botones de páginas.
+- [ ] Pantalla completa de Netflix sin que se quite sola.
+- [~] Si una app no se deja manejar de fondo, puede usar el ratón y teclado del usuario.
+
+## Terminales y agentes
+- [~] Claude Code siempre con `claude --dangerously-skip-permissions`; `-c` para seguir la última; `--resume`
+      para elegir; conoce /resume, /clear, /compact, /model, Escape, Shift+Tab.
+- [~] Nunca escribe en una terminal que el usuario no nombró (una vez escribió en la terminal donde él trabajaba).
+      Un mensaje a quien la programa no se teclea: sale por el canal.
+- [~] Puede depurar proyectos: leer salidas, ejecutar comandos, encargar a Claude Code.
+- [~] Lo que Claude Code le escribe por el canal lo atiende por escrito (nunca en voz, sin sonidos): solo mira y
+      lee, sin manos, comandos que cambien algo, instalaciones ni aprobaciones; su respuesta vuelve por el canal.
+
+## Auto-mejora
+- [~] Aura puede ver sus fallos, errores y su código (aura_diagnostico).
+- [~] Aura puede proponer arreglos y mandarlos a Claude Code (mejora, accion=iniciar), que la edita y la reinicia.
+- [~] Si le falta una capacidad (cualquier entorno, app o página), se la pide a quien la programa por el canal,
+      en su voz y de forma general (no «Jonathan dice», no tecleándolo en una terminal).
+- [ ] Objetivo: en un sistema nuevo (otro OS, otra app, otra web) construir ella misma las herramientas que falten.
+
+## Windows, macOS y publicación (20/12)
+- [~] Un solo código para Linux, Windows y macOS: APIs nativas de cada sistema (Windows: DLLs vía ctypes/comtypes:
+      user32, UI Automation, Core Audio, winmm), nunca capturas salvo último recurso.
+- [~] Windows: manos y ojos (desktop_windows.py), oído y voz (audio_win.py, eco cancelado con el procesador de voz de
+      Windows: aec_win.py), arranque/reinicio (arrancar.py), instalador (install.ps1 -Desinstalar), interfaz Qt.
+- [ ] Windows: probar de verdad con su voz (abrir el micrófono solo con su permiso) y una orden real con sus claves.
+- [ ] Windows: tareas de fondo, mejoras, instalaciones y el puente del navegador (en curso).
+- [ ] macOS: cuando haya una Mac para probar.
+- [x] Interfaz Qt igual en todos los sistemas; los dibujos son transparentes y dejan pasar los clics (probado en pantalla).
+- [x] La gota nunca se pone encima de lo que señala o dibuja; el puntero real solo se mueve para un clic y vuelve.
+- [ ] Publicar en GitHub como `Bizzgrowth/Aura` (con mayúscula), público, UN solo commit nuestro (sin historial ni
+      nada de terceros). El repo viejo `Bizzgrowth/aura` se renombra a `aura-anterior` y queda privado (sus PRs de
+      dependabot guardan el historial viejo y GitHub no deja borrarlos). Solo cuando todo esté integrado y probado.
+- [ ] `main` de `Bizzgrowth/Aura` protegida: solo `ldikay99` y `DayanneRojas` pueden subir cambios; sin force-push ni
+      borrado; la regla también vale para los administradores.
+- [ ] README como página de producto: poco texto, imágenes reales de la interfaz actual (sin datos de prueba).
+- [ ] Migrar su PC con Linux a la versión publicada (script de una vez, fuera del repo: mueve ajustes, memoria y
+      modelos a ~/.config/aura y ~/.local/share/aura/models, deja la carpeta vieja de respaldo).
+- [x] Sin GitHub Actions (no hay saldo; no añadir CI).
+
+## Plan «super asistente» (20/12) — en este orden
+Lo que pidió: manejar cualquier app, terminal, programas de fondo y el navegador con SUS mismos permisos, rápido y
+casi sin capturas; pedir permiso solo por los 3 modos (manual/normal/auto); lo que exige administrador va por el
+canal del sistema (UAC en Windows, pkexec en Linux) y lo aprueba él, nunca saltárselo; recordar todo consultando
+(nunca compactar); igualar o superar a Skydive en velocidad, tokens, memoria y contexto, medido con números;
+mejoras que se aplican solas y solo avisan cuando ya están hechas; orquestar varias tareas y agentes y estar
+siempre disponible; identidad y comportamiento firmes; aprender de cada error.
+1. [ ] Banco de pruebas propio (~30 tareas cotidianas en apps de prueba, Windows y Linux): mide tiempo hasta
+       terminar, llamadas al modelo, tokens, capturas y aciertos. Es la vara de todo y para compararse con Skydive.
+2. [ ] Memoria que acelera:
+       - [ ] Rutas y lugares (carpetas, archivos, apps, webs, ventanas): los guarda; si ya no están, busca; si no
+             encuentra, pregunta.
+       - [ ] Recetas: la secuencia de herramientas que funcionó para un pedido; la próxima vez la repite casi sin
+             pensar (menos pasos de modelo, menos tokens).
+       - [ ] Lecciones: qué falló, por qué y cómo se arregló; se consultan antes de actuar para no repetir el error.
+3. [ ] Mejoras que terminan aplicadas: diagnosticar → corregir → verificar (compila, pruebas, reproducir el fallo)
+       → aplicar → comprobar que la versión en marcha ya lo tiene. Si un intento falla, reintenta con el error a la
+       vista u otro agente. Avisa «hecho y aplicado: …»; solo tras agotar intentos dice la causa concreta y qué
+       hará. El semáforo de cada mejora llega siempre a la conversación (fallas vistas: sin turnos y sin cambios,
+       cambio sin aplicar esperando un momento tranquilo que no llega, «falló» sin causa).
+4. [ ] Orquestación: cada tarea en su propio hilo/proceso; las «manos» solo el instante de teclado/ratón; trabajos
+       largos y sub-agentes en segundo plano con semáforo visible; ninguna espera bloquea la interfaz (hoy hay
+       esperas de hasta 60 s en el hilo de la interfaz); ella siempre responde.
+5. [ ] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
+6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
+       último recurso, contada en el banco de pruebas.

@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "Aura navegador",
+  "version": "1.2.3",
+  "description": "Puente local entre Aura y el navegador (mensajeria nativa). No usa el depurador.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoMhoW85giNaUJ+3YDmtdYkaFXSmvH40aWI8F6gVeAXJB5V9xjVI+3AdGrm3WyOiZ6us1NJ3Ef6Ki7RPmVvW6dsDO8J0PU8USitHLIBSayc1p1O3MlU0C5XA8QgQyxfnOvlV9bf/NnhU+17BkbIbiqfmZLKD7GoJ+O1geHTBKG/cypFD6tcJxoHGZT+xoXxAj4zjOxQHMHC3wSvkoJp/xYP2JYtZ357Cw15dY9+/DM4eGZ6GwrDKZnDUhy5vYoXsdp1pFYLQw3UOdR51GdtEyq7ptymDUOJoMocIoxIBl+DJoAIuVD/ucLbKEzcUg0R1ouaDXnXrVnQpIhsgBhvIu1wIDAQAB",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "nativeMessaging",
+    "alarms",
+    "downloads",
+    "webRequest",
+    "search"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Aura navegador",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/off-16.png",
+      "32": "icons/off-32.png",
+      "48": "icons/off-48.png",
+      "128": "icons/off-128.png"
+    }
+  }
+}
