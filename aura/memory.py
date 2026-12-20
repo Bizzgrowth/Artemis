@@ -75,6 +75,10 @@ LEX_MIN = 0.6  # or this share of the request's content words is in the memory (
 COS_WITH_LEX = 0.78  # ... and the meaning is not unrelated
 LEX_SOME, COS_WITH_SOME = 0.4, 0.85  # or some words + a close meaning
 TASK_COS_MIN = 0.90  # a past task is "the same request"
+# e5 cosines bunch up (0.75-0.90): a paraphrase of the right memory scored 0.86 and was dropped (20/12). The best
+# candidate also counts when it clearly stands out from the rest: at least COS_TOP and COS_GAP above the second.
+COS_TOP = 0.83
+COS_GAP = 0.04
 LOG = lambda *a: print("[memoria]", *a, file=sys.stderr)  # noqa: E731
 
 
@@ -523,6 +527,10 @@ def recall(text: str, k: int = 5, wait: float | None = None, kinds=None, min_sco
             for ref, cos in _INDEX.top("mem", qv, 10 ** 6):
                 if int(ref) in cand and cand[int(ref)] is None:
                     cand[int(ref)] = cos
+    ranked = sorted((c for i, c in cand.items() if c is not None and i in rows), reverse=True)
+    best = ranked[0] if ranked else None
+    top = [c for c in ranked if best - c <= 0.012]  # near-ties at the top (two memories about the same person)
+    second = ranked[len(top)] if len(ranked) > len(top) else ((min(ranked) - 0.1) if ranked else 0.0)
     out = []
     for mid, cos in cand.items():
         r = rows.get(mid)
@@ -532,7 +540,8 @@ def recall(text: str, k: int = 5, wait: float | None = None, kinds=None, min_sco
         if cos is not None:
             score = cos + 0.1 * lex
             ok = (cos >= COS_MIN or (lex >= LEX_MIN and cos >= COS_WITH_LEX)
-                  or (lex >= LEX_SOME and cos >= COS_WITH_SOME))
+                  or (lex >= LEX_SOME and cos >= COS_WITH_SOME)
+                  or (cos in top and best >= COS_TOP and best - second >= COS_GAP))
         else:  # no vector yet (fast path): words decide
             score = 0.75 + 0.1 * lex
             ok = lex >= LEX_MIN
