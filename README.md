@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/aura/escritorio.png" width="760" alt="Aura en el escritorio: ondas de voz, su gota respondiendo «Listo: suena Concentración» y su menú">
+  <img src="docs/aura/promo.webp" width="760" alt="Aura en acción: le pides «Abre Spotify y pon mi lista de concentración» y responde «Listo»; señala dónde escribir y pulsar, y pregunta «¿Lo hago?» antes de enviar un correo">
 </p>
 
 <br>
