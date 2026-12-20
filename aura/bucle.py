@@ -177,3 +177,92 @@ def iterate() -> None:
 
 def nombre() -> str:
     return _b().name
+
+
+def on_main() -> bool:
+    """True on the interface thread (the main thread)."""
+    return threading.current_thread() is threading.main_thread()
+
+
+def llamar(fn: Callable, *args, timeout: float = 60.0):
+    """Run fn(*args) on the interface thread and return its result. Already there: at once (posting to itself and
+    waiting would freeze it until the timeout). No answer in `timeout` s: TimeoutError (never a silent None)."""
+    if on_main() or _b().name == "directo":
+        return fn(*args)
+    box: dict = {}
+    done = threading.Event()
+
+    def call():
+        try:
+            box["v"] = fn(*args)
+        except BaseException as exc:  # noqa: BLE001
+            box["e"] = exc
+        finally:
+            done.set()
+
+    post(call)
+    if not done.wait(timeout):
+        raise TimeoutError(f"la interfaz no respondió en {timeout:.0f} s")
+    if "e" in box:
+        raise box["e"]
+    return box.get("v")
+
+
+class Vigia:
+    """Watchdog of the interface thread: every `cada_ms` it posts a heartbeat; a heartbeat that waits more than
+    `umbral_ms` is a stall. The interface thread's stack is taken while it is stuck (that is the culprit), and when
+    the heartbeat finally runs, on_stall(ms, stack) is called from the watchdog's own thread (never the stuck one).
+    Costs one tiny posted call per `cada_ms` and nothing else."""
+
+    def __init__(self, on_stall: Callable | None = None, umbral_ms: float = 100.0, cada_ms: float = 50.0):
+        self.on_stall = on_stall
+        self.umbral = umbral_ms / 1000.0
+        self.cada = cada_ms / 1000.0
+        self.stalls: list[tuple[float, str]] = []  # (ms, stack), the last 50
+        self.max_ms = 0.0
+        self.beats = 0
+        self._stop = threading.Event()
+        self._th: threading.Thread | None = None
+
+    def start(self) -> "Vigia":
+        if _b().name == "directo":
+            return self  # no interface loop: nothing can stall it
+        self._th = threading.Thread(target=self._run, daemon=True, name="aura-vigia")
+        self._th.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        import sys
+        import time
+        import traceback
+        main_id = threading.main_thread().ident
+        while not self._stop.is_set():
+            ran = threading.Event()
+            t0 = time.monotonic()
+            post(ran.set)
+            stack = ""
+            if not ran.wait(self.umbral):
+                frame = sys._current_frames().get(main_id)  # where the interface thread is stuck right now
+                if frame is not None:
+                    stack = "".join(traceback.format_stack(frame, limit=14))[-2500:]
+                while not ran.wait(0.5) and not self._stop.is_set():
+                    pass
+            ms = (time.monotonic() - t0) * 1000.0
+            self.beats += 1
+            if stack and ms >= self.umbral * 1000.0:
+                self.max_ms = max(self.max_ms, ms)
+                self.stalls = (self.stalls + [(ms, stack)])[-50:]
+                if self.on_stall is not None:
+                    try:
+                        self.on_stall(ms, stack)
+                    except Exception:  # noqa: BLE001
+                        pass
+            self._stop.wait(self.cada)
+
+
+def vigilar(on_stall: Callable | None = None, umbral_ms: float = 100.0, cada_ms: float = 50.0) -> Vigia:
+    """Start the interface-thread watchdog (see Vigia)."""
+    return Vigia(on_stall, umbral_ms, cada_ms).start()

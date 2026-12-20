@@ -204,6 +204,15 @@ class Banco:
         if self.seco:
             from falso_llm import FalsoLLM
             self.llm = FalsoLLM()
+        # el vigía del hilo de la interfaz (como en la app): cada bloqueo > 100 ms con dónde estaba
+        import bucle
+        self.bloqueos: list[tuple[float, float, str]] = []  # (fin monotónico, ms, dónde)
+
+        def bloqueo(ms, pila):
+            lineas = [ln.strip() for ln in pila.splitlines() if ln.strip().startswith("File ")]
+            nuestras = [ln for ln in lineas if re.search(r"[\\/]aura[\\/]", ln) and "bucle.py" not in ln]
+            self.bloqueos.append((time.monotonic(), ms, ((nuestras or lineas or [""])[-1])[-160:]))
+        self.vigia = bucle.vigilar(bloqueo)
 
     def requisitos(self, t: dict) -> str:
         """Por qué no se puede correr esta tarea aquí ('' = se puede)."""
@@ -380,7 +389,8 @@ class Banco:
         if self.seco:
             from falso_llm import Pool
             gs = t.get("guiones") or [t.get("guion")]
-            self.llm.cargar({p: guion_de(g) for p, g in zip(pedidos, gs)},
+            subs = {k: guion_de(v) for k, v in (t.get("subguiones") or {}).items()}  # las partes de paralelo
+            self.llm.cargar({**subs, **{p: guion_de(g) for p, g in zip(pedidos, gs)}},
                             {"casa": str(self.e.casa), "pruebas": str(self.e.pruebas), "url": self.e.url})
             eng.pool = Pool(self.llm)
         else:
@@ -389,8 +399,32 @@ class Banco:
         store.flush(2.0)
         snap_chars = len(desktop.snapshot() or "")
         n_llamadas_g = len(self.g.llamadas)
+        latidos0 = getattr(getattr(self, "vigia", None), "beats", 0)
         t0, t0_reloj = time.monotonic(), time.time()
-        tareas = [eng.submit(p, "parallel", "voice") for p in pedidos]
+        # varias peticiones seguidas (retrasos[i] = segundos antes de la i-ésima) y, si la tarea lo pide, «para»
+        # a los para_en segundos: lo que mide la categoría de concurrencia
+        retrasos = list(t.get("retrasos") or [])
+        tareas, aceptadas_ms, envio_s = [], [], []
+        parada: dict = {}
+        if t.get("para_en") is not None:
+            def parar():
+                time.sleep(max(0.0, t0 + float(t["para_en"]) - time.monotonic()))
+                tp = time.monotonic()
+                eng.cancel()
+                while time.monotonic() - tp < 5 and any(x is not None and x.state not in ("done", "failed",
+                                                                                        "cancelled") for x in tareas):
+                    time.sleep(0.005)
+                parada.update(ms=round((time.monotonic() - tp) * 1000), en_s=round(tp - t0, 3),
+                              manos_libres=eng.sched.hands.owner is None)
+            hilo_para = threading.Thread(target=parar, daemon=True, name="banco-para")
+            hilo_para.start()
+        for i, p in enumerate(pedidos):
+            if i < len(retrasos) and retrasos[i]:
+                time.sleep(float(retrasos[i]))
+            ta = time.monotonic()
+            tareas.append(eng.submit(p, "parallel", "voice"))
+            aceptadas_ms.append(round((time.monotonic() - ta) * 1000, 1))
+            envio_s.append(round(ta - t0, 3))
         limite = t0 + self.a.timeout
         while time.monotonic() < limite and any(x is not None and x.state not in ("done", "failed", "cancelled")
                                                 for x in tareas):
@@ -406,9 +440,12 @@ class Banco:
         while time.monotonic() - t1 < 2 and not all(x.ended for x in tareas if x is not None):
             time.sleep(0.01)  # el planificador marca el final justo después del «done»
         t_fin = max((x.ended or time.monotonic()) for x in tareas if x is not None)
+        if t.get("para_en") is not None:
+            hilo_para.join(6)
         self.n = eng.sched.n
         ids = {x.id for x in tareas if x is not None}
-        if any(x.state == "failed" for x in tareas):
+        ids |= {k for x in tareas if x is not None for k in (getattr(x, "children", None) or [])}  # sus partes
+        if any(x is not None and x.state == "failed" for x in tareas):
             estado = "fallida"
         time.sleep(0.4)  # la app de prueba escribe su estado cada 150 ms
         store.flush(3.0)
@@ -465,6 +502,18 @@ class Banco:
         tiempo = t_fin - t0
         primera = min((c["t0"] for c in recs), default=None)
         primer_token = min((x.t_first for x in tareas if x is not None and x.t_first), default=None)
+        bloq = [(ms, donde) for fin, ms, donde in getattr(self, "bloqueos", []) if t0 <= fin <= t_fin + 0.3]
+        r["interfaz"] = {"bloqueos": len(bloq), "max_ms": round(max((ms for ms, _d in bloq), default=0)),
+                         "donde": sorted({d for _ms, d in bloq})[:5],
+                         "latidos": getattr(getattr(self, "vigia", None), "beats", 0) - latidos0}  # el vigía vivo
+        conc = {"total_s": round(tiempo, 3), "envio_s": envio_s, "aceptadas_ms": aceptadas_ms,
+                "fin_s": [round((x.ended or t_fin) - t0, 3) if x is not None else None for x in tareas],
+                "estados": [x.state if x is not None else "rechazada" for x in tareas],
+                "manos": [eng.hands_stats(x.id) if x is not None and hasattr(eng, "hands_stats") else {}
+                          for x in tareas],
+                "manos_libres": eng.sched.hands.owner is None, **({"parada": parada} if parada else {})}
+        if len(tareas) > 1 or parada:
+            r["concurrencia"] = conc
         r.update(estado=estado, tiempo_s=round(tiempo, 3),
                  primera_accion_s=round(primera - t0, 3) if primera else None,
                  primer_token_s=round(primer_token - t0, 3) if primer_token else None,
@@ -476,7 +525,7 @@ class Banco:
 
         # ---- verificación
         ctx = {"respuesta": r["respuesta"], "estado_app": self.e.estado_app(), "casa": self.e.casa,
-               "enviados": list(self.e.enviados)}
+               "enviados": list(self.e.enviados), "concurrencia": conc, "pedidos": pedidos}
         checks = t.get("verificar", [])
         kinds = {k for c in checks for k in c}
         if "memoria" in kinds:
@@ -524,6 +573,23 @@ class Banco:
                           f"herr {r['herramientas']['total']} (fall {r['herramientas']['fallidas']}, bloq "
                           f"{r['herramientas']['bloqueadas']})  [{time.monotonic() - t_ini:4.1f} s con montaje]"
                           + (f"  {r.get('error')}" if r.get("error") else ""), flush=True)
+                    c = r.get("concurrencia")
+                    if c:
+                        holds = [m.get("max_hold_ms", 0) for m in c["manos"] if m]
+                        print(f"      a la vez: aceptadas {c['aceptadas_ms']} ms · enviadas {c['envio_s']} s · "
+                              f"terminadas {c['fin_s']} s · {c['estados']} · manos: sostenidas máx "
+                              f"{max(holds, default=0)} ms, por tarea "
+                              f"{[m.get('hold_ms', 0) for m in c['manos']]} ms, esperas "
+                              f"{[m.get('wait_ms', 0) for m in c['manos']]} ms"
+                              + (f" · «para» en {c['parada']['ms']} ms (manos libres: "
+                                 f"{c['parada']['manos_libres']})" if c.get("parada") else ""), flush=True)
+                    i = r.get("interfaz") or {}
+                    if c:
+                        print(f"      interfaz: {i.get('bloqueos', 0)} bloqueos > 100 ms en {i.get('latidos', 0)} "
+                              "latidos del vigía", flush=True)
+                    if i.get("bloqueos"):
+                        print(f"      interfaz: {i['bloqueos']} bloqueos > 100 ms, máx {i['max_ms']} ms en "
+                              f"{'; '.join(i['donde'])[:300]}", flush=True)
                     if not r.get("exito"):
                         for d in r.get("verificacion", []):
                             if d.startswith("✗"):

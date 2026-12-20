@@ -2968,6 +2968,7 @@ def t_instalar(a: dict) -> dict:
 
 
 # Kept short: these specs are sent (and paid) on every model call.
+PARALELO_DESC = "Partes independientes de un pedido: corren a la vez; luego da UNA respuesta."
 TOOLS = {
     "rutina": (t_rutina, "En 2º plano; avisa sola al acabar/fallar (no consultes).",
                P(accion="iniciar|vigilar|lista|estado|cancelar", comando="?", cuando="?en 5m|cada 1h|a las 9|si falla",
@@ -2978,6 +2979,11 @@ TOOLS = {
     "instalar": (t_instalar, "Instala con mínimo privilegio (usuario antes que sistema): plan, luego ejecutar.",
                  P(accion="plan|ejecutar", nombre="?", metodo="?winget|pip|npm" if WINDOWS else "?apt|flatpak|pip|npm",
                    plan="?id")),
+    # Orchestration: the engine runs it itself (engine._paralelo); its spec lives here so it keeps a fixed place in
+    # the tool order (the cached prefix), like the other background tools.
+    "paralelo": (lambda a: R("paralelo lo ejecuta el motor.", False), PARALELO_DESC,
+                 {"type": "object", "properties": {"partes": {"type": "array", "items": {"type": "string"}}},
+                  "required": ["partes"]}),
 }
-TOOL_CLASS = {"rutina": "read", "descargar": "read", "instalar": "read"}  # no keyboard/mouse: run in parallel
+TOOL_CLASS = {"rutina": "read", "descargar": "read", "instalar": "read", "paralelo": "read"}  # no keyboard/mouse
 THREAD_SAFE = set(TOOLS)

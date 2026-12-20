@@ -4,7 +4,7 @@ Two stages (auditorias/concurrencia.md):
 - `rules(text, ctx)`: deterministic, < 5 ms. Confirm yes/no, a bare stop word, status, repeat, speech
   control, pause/resume, local time/date, "luego…"/"mientras…" and, when nothing runs, a plain request.
 - `llm_route(text, ctx, cfg)`: a small JSON call (deepseek-flash, 1.5 s). On timeout or error it falls back
-  to a safe `new_task` (queue if the hands are busy): it never cancels by default.
+  to a safe `new_task` (in parallel: the hands are shared step by step): it never cancels by default.
 
 ctx (dict): busy (bool, tasks running or queued), speaking (Aura sounds), confirm (summary or None),
 tasks (list of {id, state, text, hands, last}), hands_owner (task id or None), recent (most recent active id),
@@ -103,8 +103,8 @@ not_for_aura, repeat, clarify, undo, priority, confirm_yes, confirm_no.
 Reglas:
 - modify (corrige lo que hace una tarea: "no, en Brave", "mejor el rojo"), add_step ("y luego guárdalo") y \
 cancel_one llevan "target" (id de tarea); si dice "eso" o no nombra nada, la tarea activa más reciente.
-- new_task: algo nuevo e independiente. mode=parallel solo si NO necesita teclado/ratón o toca otra ventana; si \
-no, queue.
+- new_task: algo nuevo e independiente. mode=parallel (el teclado y el ratón se turnan solos paso a paso); queue \
+solo si pide hacerlo después de lo que está en marcha («luego», «cuando acabes»).
 - status: SOLO preguntas sobre lo que Aura está haciendo o sus tareas («¿cómo vas?», «¿qué estás haciendo?»). Preguntas sobre la pantalla, una página o una app («¿qué tenemos aquí?», «¿qué hay en la bandeja?») son new_task.
 - quick_answer: se responde sin tocar el escritorio y solo con lo que ya sabes aquí; pon la respuesta en "reply" \
 (máx 25 palabras). Lo que pida mirar algo (qué pasó, por qué falló una mejora o un encargo, su registro) es new_task. \
@@ -145,15 +145,15 @@ def build_user(text: str, ctx: dict) -> str:
 
 def fallback(text: str, ctx: dict, why: str = "") -> Decision:
     """Router down or too slow: never cancel. A quick continuation of a voice task that has not acted yet is
-    folded into it (the old 8 s merge); everything else is a new task, queued behind the hands."""
+    folded into it (the old 8 s merge); everything else is a new task that runs at once (the hands are shared
+    step by step: a keyboard/mouse step waits only for the other task's current step, not for the whole task)."""
     if ctx.get("confirm"):
         return Decision("confirm_no", text=text, source="fallback", conf=0.5, extra={"why": why})
     rid = ctx.get("recent")
     if rid and ctx.get("recent_source") == "voice" and not ctx.get("recent_acted") \
             and (ctx.get("recent_age") or 99) < 8:
         return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
-    mode = "queue" if ctx.get("hands_owner") else "parallel"
-    return Decision("new_task", mode=mode, text=text, source="fallback", conf=0.5, extra={"why": why})
+    return Decision("new_task", mode="parallel", text=text, source="fallback", conf=0.5, extra={"why": why})
 
 
 def parse(raw: str, text: str, ctx: dict) -> Decision:
@@ -185,7 +185,7 @@ def parse(raw: str, text: str, ctx: dict) -> Decision:
         return Decision("clarify", target=target, text=text, reply=dec.reply if intent == "clarify" else "",
                         conf=conf, source="llm", extra={"was": intent})
     if intent == "new_task" and mode is None:
-        dec.mode = "queue" if ctx.get("hands_owner") else "parallel"
+        dec.mode = "parallel"
     return dec
 
 

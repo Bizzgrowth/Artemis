@@ -16,6 +16,10 @@
     {"silencio": {}}                                          la respuesta acierta si está silenciado o no
     {"mitad": {"ventana": "calculadora", "lado": "izquierda"}} la ventana ocupa esa mitad del área útil
     {"portapapeles": {"igual": "banco@prueba.test"}}          el texto del portapapeles (leído antes de restaurarlo)
+    {"concurrencia": {...}}                                   varias peticiones a la vez (retrasos / para_en), con
+        total_max_s (todo terminado en), margen_max_s (total menos la petición más larga), antes: [i, j] (la petición i terminó antes que la j), aceptadas_max_ms
+        (cada submit), estados: [...], sin_manos: [i] (la i no tocó teclado/ratón), manos_max_ms (ninguna
+        sostenida más), parada_max_ms («para» lo terminó todo en), manos_libres: true
 """
 from __future__ import annotations
 
@@ -92,8 +96,54 @@ def comprobar(checks: list[dict], ctx: dict) -> tuple[bool, list[str]]:
     return ok_total, detalles
 
 
+def _concurrencia(s: dict, c: dict | None) -> tuple[bool, str]:
+    if not c:
+        return False, "concurrencia: sin datos (¿una sola petición?)"
+    oks, dets = [], []
+    if "total_max_s" in s:
+        oks.append(c["total_s"] <= s["total_max_s"])
+        dets.append(f"total {c['total_s']} s ≤ {s['total_max_s']}")
+    if "margen_max_s" in s:  # a la vez: el total ≈ la petición más larga, no la suma de todas
+        durs = [f - e for f, e in zip(c["fin_s"], c["envio_s"]) if f is not None]
+        larga, suma = max(durs or [0]), sum(durs)
+        oks.append(c["total_s"] - larga <= s["margen_max_s"])
+        dets.append(f"total {c['total_s']} s = la más larga {larga:.2f} s + {c['total_s'] - larga:.2f} s "
+                    f"(≤ {s['margen_max_s']}; en fila serían {suma:.2f} s)")
+    if "antes" in s:
+        i, j = s["antes"]
+        fi, fj = c["fin_s"][i], c["fin_s"][j]
+        oks.append(fi is not None and fj is not None and fi < fj)
+        dets.append(f"la {i} terminó ({fi} s) antes que la {j} ({fj} s)")
+    if "aceptadas_max_ms" in s:
+        m = max(c["aceptadas_ms"] or [0])
+        oks.append(m <= s["aceptadas_max_ms"])
+        dets.append(f"aceptadas en ≤ {m} ms (máx {s['aceptadas_max_ms']})")
+    if "estados" in s:
+        oks.append(c["estados"] == s["estados"])
+        dets.append(f"estados {c['estados']} (esperado {s['estados']})")
+    for i in s.get("sin_manos", []):
+        h = (c["manos"][i] or {}).get("hold_ms", 0)
+        oks.append(h == 0 and not (c["manos"][i] or {}).get("holds"))
+        dets.append(f"la {i} sin manos ({h} ms)")
+    if "manos_max_ms" in s:
+        m = max([(x or {}).get("max_hold_ms", 0) for x in c["manos"]] or [0])
+        oks.append(m <= s["manos_max_ms"])
+        dets.append(f"manos sostenidas máx {m} ms (≤ {s['manos_max_ms']})")
+    if "parada_max_ms" in s:
+        p = (c.get("parada") or {}).get("ms")
+        oks.append(p is not None and p <= s["parada_max_ms"])
+        dets.append(f"«para» lo terminó todo en {p} ms (≤ {s['parada_max_ms']})")
+    if s.get("manos_libres"):
+        libres = c.get("manos_libres") and (c.get("parada") or {}).get("manos_libres", True)
+        oks.append(bool(libres))
+        dets.append(f"manos libres al final: {bool(libres)}")
+    return all(oks), "concurrencia: " + "; ".join(dets)
+
+
 def _uno(tipo: str, s: dict, ctx: dict) -> tuple[bool, str]:
     resp = norm(ctx.get("respuesta"))
+    if tipo == "concurrencia":
+        return _concurrencia(s, ctx.get("concurrencia"))
     if tipo == "respuesta":
         if "alguno" in s:
             ok = any(norm(x) in resp for x in s["alguno"])

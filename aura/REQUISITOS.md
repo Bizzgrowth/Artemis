@@ -166,9 +166,37 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
        cambio sin aplicar esperando un momento tranquilo que no llega, «falló» sin causa).
        (mejoras.py + aura_app; test_mejoras_ciclo con agentes falsos en Linux y Windows: falta una mejora real con
        su membresía y un reinicio real de la app)
-4. [ ] Orquestación: cada tarea en su propio hilo/proceso; las «manos» solo el instante de teclado/ratón; trabajos
+4. [~] Orquestación: cada tarea en su propio hilo/proceso; las «manos» solo el instante de teclado/ratón; trabajos
        largos y sub-agentes en segundo plano con semáforo visible; ninguna espera bloquea la interfaz (hoy hay
        esperas de hasta 60 s en el hilo de la interfaz); ella siempre responde.
+       Hecho (20/12; test_orquesta en Windows y Linux, banco categoría «concurrencia» seco en los dos y una corrida
+       real en Windows de 0,008 USD). Falta verlo en la app real con su voz (el vigía y la ruta fuera de la interfaz
+       solo están probados con una app falsa):
+       - [x] Interfaz sin esperas: vigía del hilo de la interfaz (bucle.Vigia; evento «stall» > 100 ms con la pila,
+             ajuste vigia_ms). Quitados, medidos en Windows: la lista de nombres del PC se rehacía en la interfaz cada
+             90 s (1,9 s congelada), cada petición miraba escritorio + nombres en ella (52 + 176 ms), el router
+             semántico esperaba al modelo de embeddings en ella (hasta 350 ms), guardar ajustes, leer el panel y los
+             trabajos de fondo en cada frase; `_main` desde la propia interfaz se esperaba a sí mismo 60 s y la
+             aprobación pedida en ella la hacía girar hasta 70 s. Banco seco: 0 bloqueos > 100 ms en 36 tareas
+             (Windows) y 33 (Linux); real: 0 en 170 latidos del vigía.
+       - [x] Manos solo el instante: se toman en cada paso de teclado/ratón (una ráfaga de una misma respuesta va
+             junta) y se sueltan al pensar, esperar una ventana o una aprobación. Medido (misma escena, motor de antes
+             y de ahora): la tarea de la app las retenía 2,6 s (hasta 1,1 s seguidos) y otra esperaba 1,06 s; ahora
+             0,5 s en ráfagas de ≤ 0,2 s y 0 de espera. Banco real: máx 207 ms por paso.
+       - [x] Varias a la vez: aceptada en ~1–4 ms y en marcha a la vez; con teclado solo espera el paso en curso de
+             otra (el router ya no la pone en cola por usar manos). Tres peticiones a 0,5 s (comando largo, acción en
+             la calculadora, pregunta): la pregunta contestada al momento (1,04 s seco / 1,77 s real) con las otras en
+             marcha, total = la más larga (seco 3,17 s; en fila serían ~4,0 s). «Para» lo termina todo en 0,06–0,36 s
+             (también un paso atascado en el sistema: el motor la da por cancelada a los 0,35 s), manos libres.
+             «¿Cómo vas?» lista tareas, rutinas, vigilancias, mejoras, encargos y comandos de fondo (store.live()).
+       - [x] Ella orquesta: un pedido con partes independientes va en partes a la vez con UNA respuesta (herramienta
+             paralelo; lo decide el modelo: en la corrida real DeepSeek la eligió solo para «cuenta los archivos… y
+             mientras tanto multiplica…»); un comando que sigue a los 20 s pasa a segundo plano y avisa al acabar o
+             fallar (fondo_s); programar o investigar a fondo va a encargo (pista en el prompt).
+       - [x] Robustez: un paso que falla o se cuelga, o una tarea cancelada, nunca deja las manos tomadas (vigía del
+             motor: manos > 45 s = esa tarea se cancela); una tarjeta «trabajando» sin tarea detrás se cierra sola.
+       - [ ] Linux: la lista de nombres sigue armándose en el hilo de GTK (Wnck) cuando caduca; en Xvfb no pasa de
+             100 ms, falta medirlo en su Mint con el vigía.
 5. [~] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
        (comando admin=si; probado sin abrir el aviso real; falta una prueba real con su aprobación)
 6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
@@ -182,6 +210,11 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              descargas comprobadas en disco; contraseñas/tarjetas solo por número (permiso). Spec 2318 → 2151 caracteres.
        - [ ] Lo mismo con sus webs reales (Gmail, YouTube, Netflix…) y su navegador de diario. En este PC Chrome está
              administrado y no deja cargar extensiones sin publicar (Edge sí): publicarla o permitirla por política.
+       - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y Firefox (en Chrome gestionado no deja cargarla
+             sin tienda); pasos para Jonathan con la cuenta de BizzGrowth.
+       - [ ] El banco debe cargar la extensión en su Edge para medir `navegador` (banco/entorno.py).
+       - [ ] Etiquetas de estado para «rellenar» y «subir» en la app; revisar la regla del prompt «relee tras cada cambio»
+             ahora que cada acción devuelve «ahora: …».
 
 ## Conectores (20/12) — conectar en 1 a 3 clics
 Lo que pidió: que Aura use los servicios por su API, no por el navegador (revisar Gmail por el navegador es lento y

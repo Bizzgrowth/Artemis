@@ -15,6 +15,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import queue
 import re
 import signal
 import socket
@@ -590,7 +591,21 @@ class App:
             Keybinder.init()
             self.hotkey_ok = Keybinder.bind(HOTKEY, lambda *_: bucle.post(self.talk))
         bucle.after(200, self._tick)
+        # ORQUESTACIÓN: nothing may block the interface thread; any stall > vigia_ms is a store event with its stack
+        self.vigia = bucle.vigilar(self._stall, umbral_ms=float(self.settings.get("vigia_ms", 100) or 100))
+        self._route_q: queue.SimpleQueue = queue.SimpleQueue()  # stage 0 of the router, in order, off this thread
+        threading.Thread(target=self._router_loop, daemon=True, name="aura-ruta").start()
         threading.Thread(target=self._start_services, daemon=True).start()
+
+    def _stall(self, ms: float, stack: str) -> None:
+        """The interface thread was stuck ms (called on the watchdog's thread): one store event with where it was
+        (the innermost frame of Aura's own code), so it can be found and fixed."""
+        files = [ln.strip() for ln in stack.splitlines() if ln.strip().startswith("File ")]
+        ours = [ln for ln in files if re.search(r"[\\/]aura[\\/][^\\/]+\.py", ln) and "bucle.py" not in ln]
+        where = (ours or files or [""])[-1]
+        sev("stall", {"ms": round(ms), "where": where[-200:], "stack": stack[-2000:]},
+            f"interfaz bloqueada {ms:.0f} ms: {where[-120:]}")
+        log_task(f"  interfaz bloqueada {ms:.0f} ms en {where[-160:]}")
 
     # ---------------------------------------------------------------- setup
     def _start_visuals(self) -> None:
@@ -1183,6 +1198,7 @@ class App:
         if not self.engine.ready():
             self.engine.warm()
             router.warm(self.engine.router_cfg())
+            bucle.post(self._send_vocab)  # the names warm() just gathered (the first round had none yet)
 
     VOCAB_ORDER = {"en la barra de tareas": 0, "ventana abierta": 1, "web abierta en una pestaña": 2,
                    "app instalada": 3}
@@ -1429,8 +1445,18 @@ class App:
         try:
             import vocab
 
+            c = getattr(vocab, "_cache", None)
+            if isinstance(c, dict):
+                # the names already gathered; never gather here: vocabulary() rebuilt a stale list ON this thread
+                # (Windows: 1.9 s of frozen interface every 90 s, 20/12). Stale: rebuilt off this thread (the
+                # engine's refresh), the next round sends the new ones.
+                items = list(c.get("items") or [])
+                if time.monotonic() - float(c.get("t") or 0.0) > float(getattr(vocab, "TTL", 20.0)):
+                    self.engine._vocab_refresh()
+            else:
+                items = vocab.vocabulary()
             names, seen = [], set()
-            for name, kind in sorted(vocab.vocabulary(), key=lambda it: self.VOCAB_ORDER.get(it[1], 9)):
+            for name, kind in sorted(items, key=lambda it: self.VOCAB_ORDER.get(it[1], 9)):
                 if kind in self.VOCAB_ORDER and name and len(name) <= 30 and name.lower() not in seen:
                     seen.add(name.lower())
                     names.append(name)
@@ -1474,9 +1500,45 @@ class App:
             self._start_listening()
 
     # ---------------------------------------------------------------- settings
+    _save_lock = threading.Lock()
+    _save_text: str | None = None
+    _save_busy = False
+
     def save(self) -> None:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-        CONFIG_FILE.write_text(json.dumps(self.settings, indent=2, ensure_ascii=False))
+        """The settings as they are now (serialised here, a consistent copy), written off the interface thread:
+        atomically (temp file + replace) and the latest version wins."""
+        text = json.dumps(self.settings, indent=2, ensure_ascii=False)
+        with self._save_lock:
+            self._save_text = text
+            if self._save_busy:
+                return
+            self._save_busy = True
+        threading.Thread(target=self._save_writer, daemon=True, name="aura-ajustes").start()
+
+    def _save_writer(self) -> None:
+        while True:
+            with self._save_lock:
+                text, self._save_text = self._save_text, None
+                if text is None:
+                    self._save_busy = False
+                    return
+            try:
+                CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+                tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, CONFIG_FILE)
+            except OSError as exc:
+                log_task(f"ajustes: no pude guardar: {exc}")
+
+    def save_now(self) -> None:
+        """Synchronously (on quit): whatever is pending, then the current settings."""
+        with self._save_lock:
+            self._save_text = None
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+            CONFIG_FILE.write_text(json.dumps(self.settings, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError as exc:
+            log_task(f"ajustes: no pude guardar: {exc}")
 
     def set_open_mic(self, on: bool) -> None:
         if on == self.settings["open_mic"]:
@@ -2007,13 +2069,30 @@ class App:
             bucle.after(300, self._feed_refresh)
 
     def _feed_refresh(self) -> bool:
+        """The panel's conversation: the store is read on a worker, the panel is filled on the interface thread."""
         self._feed_pending = False
+        if getattr(self, "_feed_reading", False):
+            self._feed_again = True
+            return False
+        self._feed_reading = True
+
+        def work():
+            try:
+                rows = store.query("SELECT ts, kind, text, data FROM events WHERE kind IN ('utterance', 'say') "
+                                   "AND ts > ? ORDER BY id DESC LIMIT 40", (time.time() - 3600,))
+            except Exception:  # noqa: BLE001
+                rows = []
+            bucle.post(partial(self._feed_fill, rows))
+
+        threading.Thread(target=work, daemon=True, name="aura-feed").start()
+        return False
+
+    def _feed_fill(self, rows: list) -> bool:
+        self._feed_reading = False
+        if getattr(self, "_feed_again", False):
+            self._feed_again = False
+            self._feed_soon()
         items = []
-        try:
-            rows = store.query("SELECT ts, kind, text, data FROM events WHERE kind IN ('utterance', 'say') "
-                               "AND ts > ? ORDER BY id DESC LIMIT 40", (time.time() - 3600,))
-        except Exception:  # noqa: BLE001
-            rows = []
         for r in rows:
             d = r["data"]
             if not isinstance(d, dict):
@@ -2221,7 +2300,9 @@ class App:
                                                              and time.monotonic() - self._last_said[1] < 30)
                                  or self._session_open()),
             "confirm": self.confirm_current[0] if self.confirm_current else None,
-            "tasks": [t.row() for t in act],
+            "tasks": [t.row() for t in act if not t.parent]
+            + [{"id": k, "state": "running", "text": f"comando de fondo: {j['text'][:60]}", "hands": False, "last": ""}
+               for k, j in list(self.engine.fondo.items()) if j.get("state") == "running"],
             "hands_owner": sched.hands.owner,
             "recent": recent.id if recent else None,
             "recent_age": (time.monotonic() - recent.t0) if recent else None,
@@ -2231,7 +2312,25 @@ class App:
             "fondo": self._fondo(),
         }
 
+    FONDO_TTL = 5.0
+
     def _fondo(self) -> str:
+        """The last _fondo_read() (refreshed on a worker every FONDO_TTL s): reading the store here, on the
+        interface thread, cost a query per utterance."""
+        now = time.monotonic()
+        cached = getattr(self, "_fondo_cache", None)
+        if (cached is None or now - cached[0] > self.FONDO_TTL) and not getattr(self, "_fondo_busy", False):
+            self._fondo_busy = True
+
+            def work():
+                try:
+                    self._fondo_cache = (time.monotonic(), self._fondo_read())
+                finally:
+                    self._fondo_busy = False
+            threading.Thread(target=work, daemon=True, name="aura-fondo").start()
+        return cached[1] if cached else ""
+
+    def _fondo_read(self) -> str:
         """Her background jobs (mejoras, encargos) running or ended in the last 10 min: the router must know,
         or it answers «no me modifico sola» while one runs (20/12 12:55). Running (attempt), applied or waiting to
         be applied, failed with the reason (mejoras.fondo_text: the store, never her memory)."""
@@ -2256,15 +2355,16 @@ class App:
     last_utt: dict | None = None
     _utt_cur: dict | None = None
 
-    def _merge_backup(self, text: str) -> str | None:
+    def _merge_backup(self, text: str, d=None, t_arr: float | None = None) -> str | None:
         """Backup for the ear's pause handling: «abre» … 1 s … «YouTube» = one thought. If the previous voice
         utterance closed < MERGE_GAP s ago and what it started has not spoken or acted yet (still routing or
         waiting for the LLM; no tool with side effects), that request is dropped and the two go as one.
-        Returns the merged text, or None (then today's interruption taxonomy applies)."""
+        d: this utterance's stage-0 decision (already made off the interface thread). Returns the merged text, or
+        None (then today's interruption taxonomy applies)."""
         prev = self.last_utt
-        if not prev or time.monotonic() - prev["t"] > self.MERGE_GAP or prev.get("dropped") or self._asking():
+        now = t_arr if t_arr is not None else time.monotonic()
+        if not prev or now - prev["t"] > self.MERGE_GAP or prev.get("dropped") or self._asking():
             return None
-        d = router.rules(text, self._route_ctx())
         if d is not None and d.intent in self.NO_MERGE:
             return None
         tid = prev.get("tid")
@@ -2287,26 +2387,52 @@ class App:
             task=tid)
         return merged
 
-    def route_and_dispatch(self, text: str, source: str = "typed", why: str = "") -> None:
-        """Rules first (< 5 ms); when Aura is busy and no rule fits, the LLM router (off the GTK thread)."""
+    def route_and_dispatch(self, text: str, source: str = "typed", why: str = "", merged: bool = False) -> None:
+        """Every utterance. Stage 0 (the small semantic head: an embedding, ~10 ms but up to 0.35 s when the
+        embedder is busy indexing memory) runs on its own thread, in order, so the interface never waits for it;
+        the decision comes back here (_routed). When Aura is busy and no rule fits, the LLM router (its own
+        thread too). «Para», «pausa», «¿cómo vas?» are decided by stage 0 and answered at once."""
         problem = self.engine.ready()
         if problem:
             self.pop.show_answer(problem + " Ábrelo en Ajustes → Motor.", problem=True)
             self.companion.set_state("error", "Falta la clave del motor")
             return
-        utt = None
         why = why if source == "voice" else (why or source)
-        if source == "voice":
-            text = self._merge_backup(text) or text
-            utt = self.last_utt = {"text": text, "t": time.monotonic(), "tid": None, "routing": False, "why": why}
-        # her answer may open the follow-up window only after a real exchange (never a video naming its title)
-        self.followup_armed = source != "voice" or followup_ok(why)
         ctx = self._route_ctx()
         if why in ("named", "conversation", "typed", "session") or source != "voice":
             # he called her by name (stripped from text by now) or typed it: never dropped by the small head alone
             # (20/12 11:02: «Hola Aura, parece que ya te restauraron…» -> not_for_aura 0.83 once the name was cut)
             ctx["conversation"] = True
-        d = router.rules(text, ctx)
+        self.routing += 1  # seen at once: she is on it
+        self._hud_sync()
+        self._route_q.put((text, source, why, ctx, time.monotonic(), merged))
+
+    def _router_loop(self) -> None:
+        """Stage 0 of the router, one utterance after another (the order he spoke in), off the interface thread."""
+        while True:
+            text, source, why, ctx, t_arr, merged = self._route_q.get()
+            t0 = time.monotonic()
+            try:
+                d = router.rules(text, ctx)
+            except Exception as exc:  # noqa: BLE001
+                log_task(f"  ruta: {exc}")
+                d = None
+            ms = (time.monotonic() - t0) * 1000
+            if ms > 150:
+                log_task(f"  ruta lenta: {ms:.0f} ms («{text[:40]}»)")
+            bucle.post(partial(self._routed, text, source, why, ctx, d, t_arr, merged))
+
+    def _routed(self, text: str, source: str, why: str, ctx: dict, d, t_arr: float, merged: bool) -> bool:
+        self.routing = max(0, self.routing - 1)
+        utt = None
+        if source == "voice":
+            m = None if merged else self._merge_backup(text, d, t_arr)
+            if m:  # the rest of the previous thought: route the whole sentence again
+                self.route_and_dispatch(m, source, why, merged=True)
+                return False
+            utt = self.last_utt = {"text": text, "t": t_arr, "tid": None, "routing": False, "why": why}
+        # her answer may open the follow-up window only after a real exchange (never a video naming its title)
+        self.followup_armed = source != "voice" or followup_ok(why)
         if d is not None and why == "session" and "label" not in (d.extra or {}):
             d = None  # no name, outside the follow-up window, the head unsure: the LLM router (it may stay silent)
         if d is not None:
@@ -2315,21 +2441,21 @@ class App:
                 self.dispatch(d, text, source)
             finally:
                 self._utt_cur = None
-            return
+            return False
         if utt is not None:
             utt["routing"] = True
         if source == "voice":
             self.companion.transcript(text)
-        try:  # names from this PC by sound, so the router can tell "rockbot" means an app
-            import vocab
-            ctx["hint"] = vocab.hint(text)
-        except Exception:  # noqa: BLE001
-            pass
         cfg = self.engine.router_cfg()
         self.routing += 1
         self._hud_sync()
 
         def work():
+            try:  # names from this PC by sound, so the router can tell "rockbot" means an app (~0.2 s: not here)
+                import vocab
+                ctx["hint"] = vocab.hint(text)
+            except Exception:  # noqa: BLE001
+                pass
             dec = router.llm_route(text, ctx, cfg)
 
             def done():
@@ -2349,6 +2475,7 @@ class App:
             bucle.post(done)
 
         threading.Thread(target=work, daemon=True).start()
+        return False
 
     def dispatch(self, d, text: str, source: str = "voice") -> None:
         """One handler per intent (auditorias/concurrencia.md). Runs on the GTK thread."""
@@ -2367,10 +2494,16 @@ class App:
         if i == "set_mode":
             self.set_modo((d.extra or {}).get("mode", ""), spoken=True)
         elif i == "cancel_all":
-            had = self.engine.busy or self.confirm_current is not None
+            had = self.engine.busy or self.confirm_current is not None or any(
+                j.get("state") == "running" for j in self.engine.fondo.values())
             self.stop_all()
+            rest = [r for r in self.engine.background_rows() if r["kind"] != "fondo"]
             if had:
-                self._reply("Paro todo.")
+                self._reply("Paro todo." + (f" Sigue de fondo: {self._bg_names(rest)}; dime si lo paro también."
+                                            if rest else ""))
+        elif i == "cancel_one" and d.target and d.target in self.engine.fondo:
+            self.engine.cancel_fondo(d.target)
+            self._reply(f"Paro el comando de fondo: {self.engine.fondo[d.target]['text'][:40]}.")
         elif i == "cancel_one":
             t = sched.get(d.target) or sched.recent()
             if t is None:
@@ -2462,6 +2595,11 @@ class App:
                 self.companion.heard(text)
         self._hud_sync()
 
+    @staticmethod
+    def _bg_names(rows: list) -> str:
+        word = {"rutina": "la rutina", "mejora": "la mejora", "encargo": "el encargo"}
+        return ", ".join(f"{word.get(r['kind'], r['kind'])} «{r['text'][:40]}»" for r in rows[:3])
+
     def _start_task(self, text: str, mode: str, source: str):
         was_busy = self.engine.busy
         if not was_busy:
@@ -2484,6 +2622,11 @@ class App:
             self.companion.transcript(text)
         if t.state == "queued":
             self._reply("Después de esto lo hago.")
+        elif was_busy:  # accepted at once, next to what is already running (seen before its first step)
+            n = len([x for x in self.engine.sched.active() if not x.parent and x is not t])
+            if not self._asking():  # a pending «¿lo hago?» keeps its look
+                self.companion.set_state("working", f"También: {t.short(30)}  +{n}")
+            sev("accepted", {"task": t.id, "others": n, "mode": mode}, t.text[:200], task=t.id)
         self._pop_refresh()
         self.indicator.set_status(AppIndicator.IndicatorStatus.ATTENTION)
         self._sync_ear()
@@ -2628,7 +2771,8 @@ class App:
         self.ear._send({key: value})
 
     def stop_all(self) -> None:
-        self.engine.cancel(None)
+        self.engine.cancel(None)  # every task; one stuck in a step is ended by the engine's watcher in 0.4 s
+        self.engine.cancel_fondo(None)  # and the commands they left running in the background
         self._hud("hide_now")
         pending, self.confirm_queue = self.confirm_queue, []
         for item in pending:
@@ -2715,7 +2859,13 @@ class App:
             pass
 
     def _engine_event(self, tid: str, kind: str, data) -> None:
+        if kind == "fondo":  # a command that went on in the background ended: say so (its own line)
+            self._fondo_notice(data)
+            return
         t = self.engine.sched.get(tid)
+        if t is not None and t.parent:  # a part of another request (paralelo): its steps show, its parent answers
+            self._part_event(t, kind, data)
+            return
         ui = self.task_ui.setdefault(tid, {"title": t.text if t else tid, "t0": time.monotonic(), "steps": {},
                                            "n": 0, "source": t.source if t else "voice", "spoken": [],
                                            "acked": False, "live": True})
@@ -2859,6 +3009,51 @@ class App:
             self._engine_idle(tid, False, secs)
             self._mejora_check("una tarea falló")
         self._hud_sync()
+
+    def _part_event(self, t, kind: str, data) -> None:
+        """A part of a split request: its steps show under the parent's card; nothing is said or shown as an
+        answer (the parent gives ONE answer for all of them)."""
+        if kind == "tool":
+            cid, name, args = data
+            label = self._tool_label(name, args)[:44]
+            t.last = label
+            ui = self.task_ui.setdefault(t.parent, {"title": t.text, "t0": time.monotonic(), "steps": {}, "n": 0,
+                                                    "source": t.source, "spoken": [], "acked": False, "live": True})
+            ui["n"] += 1
+            step = f"{t.id}:{ui['n']}"
+            ui.setdefault("part_steps", {})[cid] = step
+            self.pop.add_step(step, f"{t.id} · {label}")
+            if not self._asking():
+                self.companion.set_state("working", label)
+        elif kind == "tool_done":
+            cid, name, args, res = data
+            ui = self.task_ui.get(t.parent) or {}
+            step = (ui.get("part_steps") or {}).get(cid)
+            if step:
+                self.pop.finish_step(step, bool(res.get("ok")))
+            if res.get("point") and name not in ("senalar", "dibujar"):
+                x, y = res["point"]
+                self.companion.fly_to(float(x), float(y), ripple=name in ("pulsar", "clic"))
+        elif kind in ("done", "error", "cancelled"):
+            log_task(f"  [{t.id} parte de {t.parent}] {kind}: {str((data or {}).get('answer', '') if isinstance(data, dict) else data)[:120]}")
+        self._hud_sync()
+
+    def _fondo_notice(self, data: dict) -> None:
+        """A background command ended (engine fondo): one short line, said and shown; a failure is a problem."""
+        what = str(data.get("text") or "")[:50]
+        res = engine.clean_speech(str(data.get("result") or ""))[:120]
+        st_ = data.get("state")
+        if st_ == "cancelled":
+            line = f"Paré el comando de fondo «{what}»."
+        elif st_ == "done":
+            line = f"Terminó «{what}»" + (f": {res}" if res else ".")
+        else:
+            line = f"Falló «{what}»" + (f": {res}" if res else ".")
+        log_task(f"  fondo {data.get('id')} {st_} ({data.get('secs')} s): {what} -> {res}")
+        self.companion.say(line)
+        self.pop.show_answer(line, problem=st_ == "failed")
+        if st_ != "cancelled":
+            self._say(line, level=1, append=True)
 
     def _speech_flush(self, tid: str, ui: dict, final: bool) -> None:
         """Streamed answer sentences -> TTS requests. Short answer (<= ONE_BLOCK): nothing until the stream ends,
@@ -3189,8 +3384,33 @@ class App:
                 self._status_error(key, err)
             setattr(self, attr, err)
 
+    def _ui_orphans(self) -> None:
+        """Safety net: a task card still «live» whose task the engine no longer runs (it crashed or was ended
+        without its last event reaching here) is closed, so the UI never stays in «working» and the ear does not
+        stay engaged."""
+        now = time.monotonic()
+        sched = self.engine.sched
+        for tid, ui in list(self.task_ui.items()):
+            if not ui.get("live"):
+                continue
+            t = sched.get(tid)
+            if t is not None and t.active:
+                ui.pop("orphan_at", None)
+                continue
+            first = ui.setdefault("orphan_at", now)
+            if now - first > 3.0:
+                ui["live"] = False
+                log_task(f"  [{tid}] tarjeta sin tarea en marcha: la cierro")
+                sev("error", {"where": "ui_orphan", "task": tid}, "tarjeta viva sin tarea", task=tid)
+                self._pop_refresh()
+                if not self.engine.busy:
+                    self.companion.set_state("idle")
+                    self.pop.set_state("idle")
+                    self.indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+
     def _tick(self) -> bool:
         self._watch_errors()
+        self._ui_orphans()
         if self._lat and "route" in self._lat and not self._lat.get("sent") \
                 and time.monotonic() - self._lat["route"] > 20 and not self.voice_speaking:
             self._lat_finish(None)  # nothing was said (silent answer, text only, cancelled)
@@ -3263,6 +3483,11 @@ class App:
 
     def _quit_rest(self) -> None:
         sev("shutdown", None, "Aura se cierra")
+        try:
+            self.vigia.stop()
+            self.save_now()
+        except Exception:  # noqa: BLE001
+            pass
         if memory is not None:
             try:
                 memory.stop()

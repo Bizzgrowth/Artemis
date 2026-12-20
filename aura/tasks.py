@@ -30,7 +30,7 @@ HANDS_DEFAULT = {"pulsar", "escribir", "teclas", "clic", "desplazar", "abrir_app
 READ_DEFAULT = {"ventanas", "elementos", "leer", "pestanas", "procesos", "apps_instaladas", "buscar_archivos",
                 "portapapeles", "barra_tareas", "senalar", "aura_diagnostico", "leer_pagina", "monitores",
                 "esperar", "notificar", "dibujar", "borrar_dibujos", "media", "volumen", "snapshot",
-                "rutina", "descargar", "instalar", "canal"}  # no keyboard/mouse: they run in parallel
+                "rutina", "descargar", "instalar", "canal", "paralelo"}  # no keyboard/mouse: they run in parallel
 NET_DEFAULT = {"ver_pantalla"}
 
 
@@ -75,6 +75,8 @@ class Task:
     results: dict = field(default_factory=dict)  # tool+result fingerprint -> times seen (same answer twice = stop)
     wrap_up: str = ""  # why it must answer now with what it has (no more tools)
     t_first: float = 0.0  # monotonic time of the first LLM token (latency report)
+    parent: str | None = None  # a part of another task's request (paralelo): its answer goes to the parent
+    reaped: bool = False  # ended by the reaper (cancelled but its thread did not come back in time)
     t0: float = field(default_factory=time.monotonic)
     started: float = 0.0
     ended: float = 0.0
@@ -96,39 +98,64 @@ class Task:
 
 
 class HandsLock:
-    """One owner of the keyboard and mouse. acquire() waits at cancellation points (checkpoint may raise)."""
+    """One owner of the keyboard and mouse. acquire() waits at cancellation points (checkpoint may raise).
+    A task holds it only while its keyboard/mouse steps run (never while it waits for the model, a page, a window
+    or an approval); every hold and every wait is measured (stats(task_id)) so the benchmark can show it."""
 
     def __init__(self):
         self.cond = threading.Condition()
         self.owner: str | None = None
         self.last_owner: str | None = None
+        self.since = 0.0  # monotonic time the current owner took it
+        self.holds: dict[str, list[float]] = {}  # task id -> ms of each hold
+        self.waits: dict[str, list[float]] = {}  # task id -> ms waited for another owner
 
     def acquire(self, task: Task, checkpoint=None, on_wait=None) -> None:
         waited = False
+        t0 = time.monotonic()
         while True:
             if checkpoint is not None:
                 checkpoint(task)
             with self.cond:
                 if self.owner in (None, task.id):
+                    if self.owner is None:
+                        self.since = time.monotonic()
                     self.owner = task.id
+                    if waited:
+                        self.waits.setdefault(task.id, []).append((time.monotonic() - t0) * 1000)
                     return
                 if not waited and on_wait is not None:
-                    waited = True
                     try:
                         on_wait(self.owner)
                     except Exception:  # noqa: BLE001
                         pass
+                waited = True
                 self.cond.wait(0.1)
 
     def release(self, task: Task) -> None:
         with self.cond:
             if self.owner == task.id:
+                self.holds.setdefault(task.id, []).append((time.monotonic() - self.since) * 1000)
                 self.owner = None
                 self.last_owner = task.id
                 self.cond.notify_all()
 
     def held_by(self, task: Task) -> bool:
         return self.owner == task.id
+
+    def held_ms(self) -> float:
+        """How long the current owner has held it (0 when free)."""
+        return (time.monotonic() - self.since) * 1000 if self.owner else 0.0
+
+    def stats(self, tid: str) -> dict:
+        h, w = self.holds.get(tid) or [], self.waits.get(tid) or []
+        return {"holds": len(h), "hold_ms": round(sum(h)), "max_hold_ms": round(max(h, default=0.0)),
+                "waits": len(w), "wait_ms": round(sum(w))}
+
+    def forget(self, tid: str) -> None:
+        with self.cond:
+            self.holds.pop(tid, None)
+            self.waits.pop(tid, None)
 
 
 class Scheduler:
@@ -170,17 +197,19 @@ class Scheduler:
         return [t.row() for t in self.active()]
 
     # ------------------------------------------------------------ changes
-    def submit(self, text: str, mode: str = "parallel", source: str = "voice") -> Task | None:
-        """None when the queue is full."""
+    def submit(self, text: str, mode: str = "parallel", source: str = "voice", parent: str | None = None) -> Task | None:
+        """None when the queue is full. parent: a part of that task's request (paralelo) runs at once, outside the
+        cap (its parent waits for it without the hands: queueing it behind the cap could wait forever)."""
         with self.lock:
             act = self.active()
-            running = [t for t in act if t.state in ("running", "paused")]
+            running = [t for t in act if t.state in ("running", "paused") and not t.parent]
             queued = [t for t in act if t.state == "queued"]
-            want_queue = (mode == "queue" and act) or len(running) >= MAX_RUNNING or (queued and mode == "queue")
+            want_queue = not parent and ((mode == "queue" and act) or len(running) >= MAX_RUNNING
+                                         or (queued and mode == "queue"))
             if want_queue and len(queued) >= MAX_QUEUED:
                 return None
             self.n += 1
-            t = Task(id=f"t{self.n}", text=text.strip(), source=source, mode=mode)
+            t = Task(id=f"t{self.n}", text=text.strip(), source=source, mode=mode, parent=parent)
             self.tasks[t.id] = t
             self.order.append(t.id)
             if want_queue:
@@ -190,6 +219,7 @@ class Scheduler:
             for i in ended[:-20]:
                 self.order.remove(i)
                 self.tasks.pop(i, None)
+                self.hands.forget(i)
         if not want_queue:
             self._run(t)
         return t
@@ -206,7 +236,7 @@ class Scheduler:
         """Start queued tasks whose turn has come. Returns the ones started."""
         started = []
         with self.lock:
-            n_running = len(self.running())
+            n_running = len([t for t in self.running() if not t.parent])
             for t in self.queued():
                 if n_running >= MAX_RUNNING:
                     break
@@ -223,7 +253,7 @@ class Scheduler:
         with self.lock:
             if t.state in ACTIVE:
                 t.state = state
-            t.ended = time.monotonic()
+            t.ended = t.ended or time.monotonic()
             woken = [x for x in self.active() if x.paused_by == t.id]
             for x in woken:
                 x.paused_by = None
@@ -442,7 +472,8 @@ WINDOWS = sys.platform == "win32"
 
 READ_TOOLS = {"ventanas", "monitores", "reproduciendo", "elementos", "leer", "leer_pagina", "esperar", "senalar",
               "dibujar", "borrar_dibujos", "procesos", "apps_instaladas", "buscar_archivos", "aura_diagnostico",
-              "ver_pantalla", "notificar", "uso_membresia"}
+              "ver_pantalla", "notificar", "uso_membresia",
+              "paralelo"}  # paralelo only starts parts: each part's own steps are asked for in its own task
 NAV_TOOLS = {"enfocar", "mover_ventana", "cambiar_pestana", "desplazar", "pantalla_completa_video", "clic", "pulsar",
              "teclas"}
 APP_TOOLS = {"abrir_app", "abrir_web", "abrir_archivo", "cerrar_pestana", "anclar", "desanclar", "mover_icono"}

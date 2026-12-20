@@ -123,6 +123,31 @@ SNAPSHOT_TTL = 1.0
 ACK_MAX = 160  # chars: a spoken answer written together with the tool calls must be this short to skip the 2nd call
 HOLD_MAX = 90  # chars of content held back while streaming: more than that is an answer to speak, not an ack
 
+# Orchestration (REQUISITOS, Plan item 4): she stays available while she works.
+FONDO_S = 20.0  # a shell command still running after this goes on in the background (fondo) and the task answers
+REAP_S = 0.35  # a cancelled task whose thread has not come back by then is ended anyway (UI, hands, queue freed)
+HANDS_MAX_S = 45.0  # one keyboard/mouse step holding the hands this long is stuck: that task is cancelled
+PARTES_MAX = 4  # parts of one request run at once (paralelo)
+PARALELO = ("Partes independientes de un pedido: corren a la vez; luego da UNA respuesta.",
+            {"type": "object", "properties": {"partes": {"type": "array", "items": {"type": "string"}}},
+             "required": ["partes"]})  # the same spec as rutinas.TOOLS (where it normally comes from)
+
+
+def register_paralelo(dsk=None) -> None:
+    """The paralelo tool, if desktop's registry does not have it yet (it comes with rutinas.TOOLS; without rutinas
+    it is added here). The engine runs it itself: it never reaches desktop.run."""
+    dsk = dsk or desktop
+    tools = getattr(dsk, "TOOLS", None)
+    if not isinstance(tools, dict) or "paralelo" in tools:
+        return
+    tools["paralelo"] = (lambda a: {"text": "paralelo lo ejecuta el motor.", "ok": False}, *PARALELO)
+    cls = getattr(dsk, "TOOL_CLASS", None)
+    if isinstance(cls, dict):
+        cls["paralelo"] = "read"
+    ts = getattr(dsk, "THREAD_SAFE", None)
+    if isinstance(ts, set):
+        ts.add("paralelo")
+
 # Single-call path: actions whose outcome the tool's own text already confirms (name -> actions allowed, None = any).
 ACK_TOOLS: dict[str, tuple | None] = {
     "abrir_app": None, "abrir_web": None, "pantalla_completa_video": None, "pulsar": None, "teclas": None,
@@ -308,6 +333,7 @@ SYSTEM_TAIL = """- Barra: barra_tareas(accion=listar|anclar|desanclar|mover). «
   terminal_escribir solo si el usuario nombró esa terminal y pidió teclear una orden (/resume, /clear, /compact,
   /model, /cost). Un mensaje a quien te programa va por canal; el canal avisa, no leas la terminal para esperarlo.
 - Lo largo o lo que hay que esperar: rutina/descargar/instalar; avisan solas, no consultes el estado en bucle.
+  Partes independientes de un pedido: paralelo. Programar o investigar a fondo: encargo (un agente, de fondo).
 - Si el usuario dice «dile» o te falta una herramienta (cualquier entorno, app o página): canal(accion=escribir,
   tipo=capacidad, texto=lo que TÚ necesitas, en primera persona; nunca «el usuario dice»). Nada de secretos ni
   contenido privado: descríbelo. Después no esperes su respuesta (llega sola): di «se lo envié, te aviso
@@ -534,6 +560,13 @@ class ConnPool:
         self.put(c)
 
 
+class _Owner:
+    """A holder of the hands that is not a task (task~: a launch's window put in front)."""
+
+    def __init__(self, tid: str):
+        self.id = tid
+
+
 class Engine:
     def __init__(self, env: dict, settings: dict, on_event, confirm):
         self.env = env
@@ -552,6 +585,11 @@ class Engine:
         self.post = bucle.post  # run on the interface thread
         self._snap = (0.0, "")
         self._system: str | None = None
+        self.fondo: dict[str, dict] = {}  # f1 -> a command that went on in the background (see _long_tool)
+        self._fondo_n = 0
+        self._fondo_lock = threading.Lock()
+        self._watcher: threading.Thread | None = None
+        register_paralelo()
 
     # ------------------------------------------------------------ config
     def provider(self) -> tuple[str, dict, str, str]:
@@ -700,6 +738,7 @@ class Engine:
     def submit(self, text: str, mode: str = "parallel", source: str = "voice") -> Task | None:
         """A new task (runs now, or queued). None when the queue is full."""
         t = self.sched.submit(text, mode, source)
+        self._watch_start()
         if t is not None:
             self.log(f"  [{t.id}] {'en cola' if t.state == 'queued' else 'empieza'} ({mode}): {text}")
             if t.state == "queued":
@@ -710,12 +749,75 @@ class Engine:
         return self.submit(text, "parallel", "voice")
 
     def cancel(self, task_id: str | None = None) -> list[Task]:
-        """Cancel one task, or all (None). Returns the tasks affected."""
+        """Cancel one task (and its parts), or all (None). Returns the tasks affected. A running one ends at its
+        next checkpoint; if its thread is stuck in a step, the watcher ends it anyway after REAP_S (_reap)."""
         targets = self.sched.cancel(task_id)
+        if task_id is not None:
+            for k in [x for x in self.sched.active() if x.parent == task_id]:
+                targets += self.sched.cancel(k.id)
+        now = time.monotonic()
         for t in targets:
+            if not getattr(t, "cancel_at", 0):
+                t.cancel_at = now
             if t.state == "cancelled" and t.thread is None:  # it was only queued
                 self._emit(t, "cancelled", "")
+        if targets:
+            self._watch_start()
         return targets
+
+    def cancel_fondo(self, fid: str | None = None) -> list[str]:
+        """Stop commands that went on in the background (one, or all with None)."""
+        out = []
+        with self._fondo_lock:
+            for k, job in self.fondo.items():
+                if (fid is None or k == fid) and job.get("state") == "running":
+                    job["stop"].set()
+                    out.append(k)
+        return out
+
+    # ------------------------------------------------------------ the watcher: cancels that stick, stuck hands
+    def _watch_start(self) -> None:
+        if self._watcher is not None and self._watcher.is_alive():
+            return
+        self._watcher = threading.Thread(target=self._watch, daemon=True, name="aura-motor-vigia")
+        self._watcher.start()
+
+    def _watch(self) -> None:
+        idle = 0
+        while idle < 100:  # 5 s with nothing active: the thread ends (the next submit starts it again)
+            time.sleep(0.05)
+            try:
+                act = self.sched.active()
+                idle = 0 if act else idle + 1
+                now = time.monotonic()
+                for t in act:
+                    since = getattr(t, "cancel_at", 0)
+                    if t.cancel.is_set() and since and not t.reaped and t.state != "queued" \
+                            and now - since >= REAP_S and t.thread is not None and t.thread.is_alive():
+                        self._reap(t)
+                hands = self.sched.hands
+                owner = self.sched.get((hands.owner or "").split("~")[0])
+                if owner is not None and hands.held_ms() > HANDS_MAX_S * 1000 and not owner.cancel.is_set():
+                    self.log(f"  [{owner.id}] retiene las manos {hands.held_ms() / 1000:.0f} s: la cancelo")
+                    ev("error", {"where": "hands_stuck", "ms": round(hands.held_ms()), "last": owner.last},
+                       f"manos retenidas por {owner.id}: {owner.last}", task=owner.id)
+                    self.cancel(owner.id)
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"  vigía del motor: {exc}")
+
+    def _reap(self, t: Task) -> None:
+        """A cancelled task whose thread did not come back in REAP_S (stuck in a tool): it is over for everyone now
+        (state, UI, hands, the queue); its thread is abandoned and says nothing when it returns."""
+        t.reaped = True
+        self.log(f"  [{t.id}] cancelada sin volver a tiempo (en «{t.last}»): la doy por terminada")
+        ev("error", {"where": "reaper", "last": t.last, "ms": round((time.monotonic() - t.cancel_at) * 1000)},
+           "cancelada: su hilo no volvió a tiempo", task=t.id)
+        self._record(t, "Lo dejé porque me lo cancelaste.", "cancelada por el usuario")
+        if self.sched.hands.owner == t.id:
+            self.sched.hands.release(t)
+        for x in self.sched.finished(t, "cancelled"):
+            self.log(f"  [{x.id}] empieza (le tocaba)")
+        self._emit(t, "cancelled", "")
 
     def pause(self, task_id: str | None = None) -> list[Task]:
         return self.sched.pause(task_id)
@@ -735,9 +837,45 @@ class Engine:
     def tasks(self) -> list[Task]:
         return self.sched.active()
 
+    def background_rows(self) -> list[dict]:
+        """Everything running in the background, from the store's live rows (in memory: no disk): routines and
+        monitors, mejoras and encargos, commands that went on in the background. {key, kind, text, state, last}."""
+        rows = []
+        live = []
+        if store is not None:
+            try:
+                live = store.live()
+            except Exception:  # noqa: BLE001
+                live = []
+        for r in live:
+            key = str(r.get("task") or "")
+            kind = str(r.get("kind") or key.split(":")[0])
+            if ":" not in key or key.split(":")[0].isdigit():
+                continue  # this process's own tasks: the scheduler has them (with their last step)
+            last = str(r.get("last") or "")
+            if kind == "fondo":
+                job = self.fondo.get(key.split(":", 1)[1])
+                if job is not None:
+                    last = f"{int(time.monotonic() - job['t0'])} s" + (f" · {job['last'][:50]}" if job.get("last") else "")
+            rows.append({"key": key, "kind": kind, "text": str(r.get("text") or ""), "state": r.get("state"),
+                         "last": last})
+        if not live:  # no store: what the modules know themselves
+            for k, job in self.fondo.items():
+                if job.get("state") == "running":
+                    rows.append({"key": f"fondo:{k}", "kind": "fondo", "text": job["text"], "state": "running",
+                                 "last": job.get("last", "")})
+            if mejoras is not None:
+                try:
+                    rows += [{"key": r["id"], "kind": r.get("kind") or "encargo", "text": r["text"],
+                              "state": "running", "last": r.get("last") or ""} for r in mejoras.active_rows()]
+                except Exception:  # noqa: BLE001
+                    pass
+        return rows
+
     def status_text(self) -> str:
-        act = self.sched.active()
-        if not act:
+        act = [t for t in self.sched.active() if not t.parent]
+        bg = self.background_rows()
+        if not act and not bg:
             return "Ahora mismo no estoy haciendo nada."
         run = [t for t in act if t.state == "running"]
         paused = [t for t in act if t.state == "paused" or (t.state == "running" and not t.resume.is_set())]
@@ -751,6 +889,20 @@ class Engine:
             parts.append("en pausa: " + ", ".join(f"«{t.short()}»" for t in paused))
         if queued:
             parts.append("luego tengo " + ", ".join(f"«{t.short()}»" for t in queued))
+        if bg:
+            word = {"rutina": "rutina", "mejora": "mejora", "encargo": "encargo", "fondo": "comando"}
+            items = []
+            for r in bg[:5]:
+                what = r["text"].strip().rstrip(".")
+                what = what if len(what) <= 40 else what[:39].rstrip() + "…"
+                st_ = "vigilando" if r.get("state") == "waiting" and r["kind"] == "rutina" else (
+                    "en cola" if r.get("state") == "queued" else "")
+                extra = ", ".join(x for x in (st_, r.get("last") or "") if x)
+                items.append(f"{word.get(r['kind'], r['kind'])} «{what}»" + (f" ({extra})" if extra else ""))
+            more = f" y {len(bg) - 5} más" if len(bg) > 5 else ""
+            parts.append("de fondo: " + ", ".join(items) + more)
+        if not act:
+            parts.insert(0, "nada delante")
         s = "; ".join(parts)
         return s[:1].upper() + s[1:] + "."
 
@@ -780,7 +932,12 @@ class Engine:
         tid = task.id
         self.post(lambda: self.on_event(tid, kind, data))
 
-    def _main(self, fn, *args):
+    def _main(self, fn, *args, timeout: float = 60.0):
+        """fn(*args) on the interface thread, waiting for it from a worker. Already on the interface thread: at once
+        (posting to itself and waiting froze it for the whole timeout). No answer in time: TimeoutError, never a
+        silent None that a caller would take for «nothing there»."""
+        if threading.current_thread() is threading.main_thread():
+            return fn(*args)
         box, done = {}, threading.Event()
 
         def call():
@@ -791,7 +948,8 @@ class Engine:
             done.set()
 
         self.post(call)
-        done.wait(60)
+        if not done.wait(timeout):
+            raise TimeoutError(f"la interfaz no respondió en {timeout:.0f} s")
         if "e" in box:
             raise box["e"]
         return box.get("v")
@@ -817,11 +975,14 @@ class Engine:
             done.set()
 
         if on_main:
-            # A tool that asks from the GTK thread: keep the loop turning while the pill counts down.
+            # Asked from the interface thread: waiting here (even spinning the loop) froze it for up to 70 s and
+            # nested every other event inside this one. Tools never run there any more. An answer given at once
+            # (a synchronous card, the tests) is taken; otherwise it is «no» at once, recorded so it gets fixed.
             self.confirm(summary, reply, task.id, info or {})
-            end = time.monotonic() + self.approval_timeout() + 10
-            while not done.is_set() and time.monotonic() < end and not task.cancel.is_set():
-                bucle.iterate()
+            if done.is_set():
+                return bool(box.get("ok"))
+            ev("error", {"where": "confirm_on_main", "tool": (info or {}).get("tool")}, summary[:200], task=task.id)
+            return False
         else:
             self.post(lambda: self.confirm(summary, reply, task.id, info or {}))
             end = time.monotonic() + self.approval_timeout() + 10  # the GUI answers "no" at its own time-out
@@ -836,32 +997,37 @@ class Engine:
         t, text = self._snap
         if text and time.monotonic() - t < SNAPSHOT_TTL:
             return text
-        text = desktop.snapshot() if "snapshot" in self._thread_safe() else self._main(desktop.snapshot)
-        self._snap = (time.monotonic(), text or "")
+        text = self._snapshot_any()  # snapshot() is safe on any thread (Linux hops to GTK only for Wnck)
         return text or ""
 
     def _context(self, text: str) -> tuple[str, str]:
-        """The desktop snapshot (cached 1 s) and the name hint for text, in one trip to the GTK thread."""
-        def both():  # on the GTK thread, one task at a time: a second task reuses the first one's snapshot
-            t, snap = self._snap
-            if snap and time.monotonic() - t < SNAPSHOT_TTL:
-                s = snap
-            else:
-                s = desktop.snapshot()
-                self._snap = (time.monotonic(), s or "")
-            h = ""
-            if vocab is not None:
-                try:
-                    h = vocab.hint(text) or ""
-                except Exception:  # noqa: BLE001
-                    h = ""
-            return s, h
-
+        """The desktop snapshot (cached 1 s) and the name hint for text, both on the task's own thread: snapshot()
+        may run on any thread (Windows natively, Linux hops to GTK only for Wnck) and the hint is pure Python over
+        the names already gathered. Before, both went to the interface thread (Windows: 176 ms + 52 ms of it per
+        request, and the whole 1.9 s gather when the names were not built yet). Names not built yet: they are
+        gathered in the background and this request goes without the hint (it is only a help)."""
+        s = self._snapshot_any()
         if vocab is None:
-            return self._snapshot(), ""
+            return s, ""
         self._vocab_fresh()
-        s, h = self._main(both)
-        return s or "", h
+        c = getattr(vocab, "_cache", None)
+        if isinstance(c, dict) and not c.get("items"):
+            self._vocab_refresh()
+            return s, ""
+        try:
+            h = vocab.hint(text) or ""
+        except Exception:  # noqa: BLE001
+            h = ""
+        return s, h
+
+    def _snapshot_any(self) -> str:
+        """The snapshot from this (worker) thread; cached SNAPSHOT_TTL like the rest."""
+        t, text = self._snap
+        if text and time.monotonic() - t < SNAPSHOT_TTL:
+            return text
+        text = desktop.snapshot() or ""
+        self._snap = (time.monotonic(), text)
+        return text
 
     def _tool(self, task: Task, name: str, args: dict, asked: bool = False) -> dict:
         ask = self._confirm_fn(task)
@@ -876,8 +1042,20 @@ class Engine:
         elif name == "terminal_escribir":  # so a message to the programmer is rerouted, not typed
             args = {**args, "_task": task.id, "_dicho": task.text}
         elif name == "comando":  # streamed: live progress on screen, and «para» kills it
-            args = {**args, "_cancel": task.cancel.is_set,
-                    "_progress": lambda secs, line: self._emit(task, "progress", (name, float(secs), line))}
+            job = args.get("_job")
+            args = {k: v for k, v in args.items() if k != "_job"}
+            if job is None:
+                args.update(_cancel=task.cancel.is_set,
+                            _progress=lambda secs, line: self._emit(task, "progress", (name, float(secs), line)))
+            else:  # it may go on in the background: then only its own stop (cancel_fondo) kills it
+                def stop(job=job):
+                    return job["stop"].is_set() or (not job["detached"] and task.cancel.is_set())
+
+                def progress(secs, line, job=job):
+                    job["last"] = line or job.get("last", "")
+                    if not job["detached"]:
+                        self._emit(task, "progress", (name, float(secs), line))
+                args.update(_cancel=stop, _progress=progress)
 
         def call():
             return desktop.run(name, args, confirm, task=task.id)  # task: ver_pantalla's per-task budget
@@ -1075,19 +1253,33 @@ class Engine:
             state = "done"
         except Cancelled:
             state = "cancelled"
-            self._record(task, "Lo dejé porque me lo cancelaste.", "cancelada por el usuario")
-            task.state = "cancelled"
-            self._emit(task, "cancelled", "")
+            if not task.reaped:  # the watcher already ended it (and said so)
+                self._record(task, "Lo dejé porque me lo cancelaste.", "cancelada por el usuario")
+                task.state = "cancelled"
+                self._emit(task, "cancelled", "")
         except Exception as exc:  # noqa: BLE001
             state = "failed"
             msg = f"{type(exc).__name__}: {exc}"
             ev("error", {"where": "engine", "type": type(exc).__name__}, msg[:500], task=task.id)
-            self._record(task, "No pude hacerlo por un error.", f"fallida: {msg[:120]}")
-            task.state = "failed"
-            self._emit(task, "error", msg)
+            if not task.reaped:
+                self._record(task, "No pude hacerlo por un error.", f"fallida: {msg[:120]}")
+                task.state = "failed"
+                self._emit(task, "error", msg)
         finally:
-            for t in self.sched.finished(task, state):
+            for t in self.sched.finished(task, state):  # frees its hands whatever happened
                 self.log(f"  [{t.id}] empieza (le tocaba)")
+            hs = self.hands_stats(task.id)
+            task.hands = hs
+            if hs["holds"] or hs["waits"]:
+                ev("hands", hs, task=task.id)
+
+    def hands_stats(self, tid: str) -> dict:
+        """How long this task held the keyboard/mouse (each hold, the longest) and waited for them."""
+        h = self.sched.hands
+        a, b = h.stats(tid), h.stats(f"{tid}~")  # ~: the instant a launch's window is put in front (_settle)
+        out = {k: a[k] + b[k] for k in ("holds", "hold_ms", "waits", "wait_ms")}
+        out["max_hold_ms"] = max(a["max_hold_ms"], b["max_hold_ms"])
+        return out
 
     def _seed_history(self, live=()) -> None:
         """The last turns (within IDLE_RESET_S) from the store, so a restart or a crash does not make her forget
@@ -1147,6 +1339,11 @@ class Engine:
             return
         state, hint = self._context(task.text)
         others = [t.row() for t in self.sched.active() if t is not task]
+        others += [{"id": k, "state": "running", "text": f"comando de fondo: {j['text'][:80]}"}
+                   for k, j in list(self.fondo.items()) if j.get("state") == "running"]
+        others += [{"id": k, "state": j.get("state", "done"), "text": f"comando de fondo terminó: {j['text'][:60]} → "
+                    f"{j.get('result', '')[:80]}"} for k, j in list(self.fondo.items())
+                   if j.get("state") != "running" and time.monotonic() - j.get("ended", 0) < 600]
         if mejoras is not None:
             try:
                 others += mejoras.active_rows()
@@ -1160,7 +1357,8 @@ class Engine:
                 rut = ""
         block = ""
         if others or rut:
-            word = {"running": "en curso", "paused": "en pausa", "queued": "en cola"}
+            word = {"running": "en curso", "paused": "en pausa", "queued": "en cola", "done": "hecho",
+                    "failed": "falló", "cancelled": "cancelado"}
             block = "\n\n[Tareas ahora]\n" + "\n".join(
                 [f"- {r['id']} ({word.get(r['state'], r['state'])}): {r['text']}" for r in others]
                 + ([f"- {rut}"] if rut else []))
@@ -1207,7 +1405,7 @@ class Engine:
                                       f"{done_list}. No digas que hiciste nada que no esté ahí."})
             stream = SpeechStream(lambda text, first: self._emit(task, "say", {"text": text, "first": first,
                                                                                  "stream": True}))
-            speak = self.can_stream(task)
+            speak = self.can_stream(task) and not task.parent  # a part never speaks: its parent answers
 
             hold = {"buf": "", "live": False}
 
@@ -1278,22 +1476,12 @@ class Engine:
                     self._emit(task, "say", {"text": said, "first": True, "stream": False})
             task.turn = []
             hands = any(self._is_hands(c) for c in calls)
-            if hands:
+            if hands:  # the windows it will touch are its own until it ends; the hands only per step (_one_tool)
                 task.needs_hands = True
                 wins = self._windows_of(calls)
                 self._wait_windows(task, wins)
-                self._take_hands(task)
                 task.windows |= wins
-            try:
-                self._run_calls(task, calls, repeats)
-                if hands:
-                    w = getattr(desktop, "_target_xid", 0)
-                    if w:
-                        task.window = w
-                        task.windows.add(f"{w:#x}")
-            finally:
-                if hands:
-                    self.sched.hands.release(task)
+            self._run_calls(task, calls, repeats)
             new = {f"{n}{sorted((str(k), str(v)) for k, v in a.items())}" for n, a, ok in task.turn if ok} - seen
             progress, seen = bool(new), seen | new
             if self._closes(task, calls, content):
@@ -1404,25 +1592,19 @@ class Engine:
                 task.needs_hands = True
                 wins = self._windows_of(calls)
                 self._wait_windows(task, wins)
-                self._take_hands(task)
                 task.windows |= wins
-            for call in calls:
+            for i, call in enumerate(calls):
                 self._checkpoint(task)
                 task.turn = []
                 task.messages.append({"role": "assistant", "content": None, "tool_calls": [call]})
-                stop = self._one_tool(task, call, repeats)
+                keep = i + 1 < len(calls) and self._is_hands(calls[i + 1])
+                stop = self._one_tool(task, call, repeats, keep_hands=keep)
                 if stop or not task.turn or not task.turn[-1][2]:
                     why = str(task.messages[-1].get("content") or "")[:200]
                     break
                 done += 1
-            if hands:
-                w = getattr(desktop, "_target_xid", 0)
-                if w:
-                    task.window = w
-                    task.windows.add(f"{w:#x}")
         finally:
-            if hands:
-                self.sched.hands.release(task)
+            self.sched.hands.release(task)
             msgs, task.messages = task.messages, outer
         ok = done == len(calls)
         ms = (time.monotonic() - t0) * 1000
@@ -1468,6 +1650,12 @@ class Engine:
         the steps: elementos → escribir + pulsar); a run of reads that need no approval starts at once and their
         results go back in order. After a step fails, the hands steps left in that response are not run (they
         probably depended on it); every call still gets its answer."""
+        try:
+            self._run_calls_in(task, calls, repeats)
+        finally:
+            self.sched.hands.release(task)  # never past the response (nor after an error or a cancel)
+
+    def _run_calls_in(self, task: Task, calls: list, repeats: dict) -> None:
         failed = ""
         i = 0
         while i < len(calls):
@@ -1485,7 +1673,8 @@ class Engine:
                 continue
             pending = getattr(task, "settle_thread", None)
             if i and pending is not None and pending.is_alive():
-                pending.join(6.0)  # a step after a launch in the same response: the new window must exist first
+                self.sched.hands.release(task)  # waiting for a window is not using the keyboard
+                self._join(task, pending, 6.0)  # a step after a launch in the same response: the new window first
             group = [call]
             if self._parallel_ok(task, call):
                 while i + len(group) < len(calls) and self._parallel_ok(task, calls[i + len(group)]):
@@ -1497,7 +1686,8 @@ class Engine:
             for c, p in zip(group, pre):
                 i += 1
                 n0 = len(task.turn)
-                if self._one_tool(task, c, repeats, p):
+                keep = i < len(calls) and self._is_hands(calls[i]) and not task.wrap_up
+                if self._one_tool(task, c, repeats, p, keep_hands=keep):
                     break  # loop guard: wrap_up is set, the calls left get «No ejecutado» above
                 if len(task.turn) == n0 or not task.turn[-1][2]:  # failed, or not run (not approved, not allowed)
                     failed = failed or (c.get("function") or {}).get("name", "")
@@ -1523,6 +1713,151 @@ class Engine:
         th.start()
         return th, box
 
+    def _join(self, task: Task, th: threading.Thread, timeout: float | None) -> None:
+        """Wait for a helper thread, but «para» wins at once (Cancelled): a window that is slow to appear or a read
+        that hangs never keeps a cancelled task alive."""
+        end = None if timeout is None else time.monotonic() + timeout
+        while th.is_alive():
+            if task.cancel.is_set():
+                raise Cancelled()
+            left = 0.05 if end is None else min(0.05, end - time.monotonic())
+            if left <= 0:
+                return
+            th.join(left)
+
+    def fondo_s(self) -> float:
+        try:
+            return float(self.settings.get("fondo_s", FONDO_S))
+        except (TypeError, ValueError):
+            return FONDO_S
+
+    def _long_tool(self, task: Task, name: str, args: dict) -> dict:
+        """A shell command in its own thread. The task waits for it (and «para» kills it at once); if it is still
+        running after fondo_s, it goes on in the background (fondo: f1, f2…): the task is told so, answers now and
+        the user gets a notice when it ends. Nothing keeps a task (or him) waiting behind a long build."""
+        job = {"stop": threading.Event(), "detached": False, "last": "", "t0": time.monotonic(), "text":
+               str(args.get("comando") or "")[:200], "task": task.id, "state": "running"}
+        box: dict = {}
+        done = threading.Event()
+
+        def run():
+            try:
+                box["res"] = self._tool(task, name, {**args, "_job": job}, asked=True)
+            except Exception as exc:  # noqa: BLE001
+                box["res"] = {"text": f"Falló {name}: {type(exc).__name__}: {exc}", "ok": False}
+            with self._fondo_lock:
+                done.set()
+                detached = job["detached"]
+            if detached:
+                self._fondo_end(job, box["res"])
+
+        th = threading.Thread(target=run, daemon=True, name=f"cmd-{task.id}")
+        th.start()
+        limit = self.fondo_s()
+        background = limit > 0 and task.source != "claude"
+        while not done.wait(0.05):
+            if task.cancel.is_set():
+                job["stop"].set()  # comando's own _cancel kills the process tree
+                raise Cancelled()
+            if background and time.monotonic() - job["t0"] >= limit:
+                with self._fondo_lock:
+                    if done.is_set():
+                        break
+                    self._fondo_n += 1
+                    fid = f"f{self._fondo_n}"
+                    job.update(detached=True, id=fid)
+                    self.fondo[fid] = job
+                secs = int(time.monotonic() - job["t0"])
+                self.log(f"  [{task.id}] el comando sigue de fondo como {fid} ({secs} s): {job['text'][:60]}")
+                _store("task_state", f"fondo:{fid}", "running", text=job["text"], kind="fondo", source=task.id)
+                ev("fondo", {"id": fid, "phase": "start", "secs": secs, "task": task.id}, job["text"], task=task.id)
+                last = f" Última línea: {job['last'][:120]}." if job.get("last") else ""
+                task.wrap_up = "el comando sigue de fondo y avisará solo; responde ya"
+                return {"text": f"Sigue ejecutándose de fondo ({fid}, {secs} s){'.' if not last else ''}{last} Avisaré "
+                                "al usuario cuando termine con el resultado: no lo esperes ni lo consultes; dile en "
+                                "una frase que sigue de fondo y que le avisarás.", "ok": True, "fondo": fid}
+        return box.get("res") or {"text": "Sin resultado.", "ok": False}
+
+    def _fondo_end(self, job: dict, res: dict) -> None:
+        """A background command ended: the store, the history of states, and a notice for the user."""
+        ok = bool(res.get("ok", True)) and not job["stop"].is_set()
+        state = "cancelled" if job["stop"].is_set() else ("done" if ok else "failed")
+        text = str(res.get("text") or "")
+        lines = [ln for ln in text.strip().splitlines() if ln.strip()]
+        job.update(state=state, ended=time.monotonic(), result=(lines[-1] if lines else "")[:200])
+        secs = int(job["ended"] - job["t0"])
+        _store("task_state", f"fondo:{job['id']}", state, result=text[-300:], kind="fondo")
+        ev("fondo", {"id": job["id"], "phase": "end", "state": state, "secs": secs, "task": job["task"]},
+           text[-300:], task=job["task"])
+        self.log(f"  {job['id']} terminó ({state}, {secs} s): {job['text'][:60]}")
+        data = {"id": job["id"], "text": job["text"], "state": state, "secs": secs, "result": job["result"],
+                "task": job["task"]}
+        if self.on_event is not None:
+            self.post(lambda: self.on_event(f"fondo:{job['id']}", "fondo", data))
+
+    def _paralelo(self, task: Task, call: dict, args: dict, cls: str) -> bool:
+        """paralelo(partes=[...]): each part runs at once as its own task (parent=this one), with its own model
+        loop; the hands are shared step by step (HandsLock). This task waits without the hands and gets every
+        result back in one tool answer, so the model writes ONE answer for the whole request."""
+        parts = args.get("partes")
+        if isinstance(parts, str):
+            try:
+                parts = json.loads(parts)
+            except ValueError:
+                parts = [x for x in re.split(r"\n|;", parts)]
+        parts = [str(x).strip() for x in (parts if isinstance(parts, list) else []) if str(x).strip()]
+        cid = call.get("id", "")
+        t0 = time.monotonic()
+        if task.parent or len(parts) < 2:
+            res = {"text": "paralelo necesita 2 a 4 partes independientes (y no dentro de otra parte): hazlo "
+                           "directamente.", "ok": False}
+            kids = []
+        else:
+            kids = []
+            for part in parts[:PARTES_MAX]:
+                k = self.sched.submit(part, "parallel", task.source, parent=task.id)
+                if k is not None:
+                    kids.append(k)
+                    self.log(f"  [{task.id}] parte {k.id}: {part[:60]}")
+            task.children = [k.id for k in kids]
+            ev("paralelo", {"parts": [k.id for k in kids], "n": len(kids)}, " | ".join(parts)[:400], task=task.id)
+            try:
+                while any(k.active for k in kids):
+                    self._checkpoint(task)
+                    time.sleep(0.05)
+            except Cancelled:
+                for k in kids:
+                    self.cancel(k.id)
+                raise
+            word = {"done": "hecho", "failed": "falló", "cancelled": "cancelado"}
+            lines = [f"{i}. «{k.text}» ({word.get(k.state, k.state)}): {k.result or '(sin respuesta)'}"
+                     for i, k in enumerate(kids, 1)]
+            res = {"text": "Partes hechas a la vez:\n" + "\n".join(lines) + "\nResponde con UNA respuesta breve que "
+                           "lo junte todo.", "ok": bool(kids) and all(k.state == "done" for k in kids)}
+            task.acted = task.acted or any(k.acted for k in kids)
+            for k in kids:
+                task.actions += [f"[{k.id}] {a}" for a in k.actions[-4:]]
+        ms = (time.monotonic() - t0) * 1000
+        _store("tool", task.id, "paralelo", args, res, ms)
+        ok = bool(res["ok"])
+        task.actions.append(f"paralelo({len(kids)} partes) {'bien' if ok else 'falló'}")
+        self._emit(task, "tool_done", (cid, "paralelo", args, res))
+        task.messages.append({"role": "tool", "tool_call_id": cid, "content": res["text"]})
+        self._log_call(task, "paralelo", args, ok, cls, res)
+        if hasattr(task, "turn"):
+            task.turn.append(("paralelo", args, ok))
+        return False
+
+    def _instant_hands(self, task: Task, fn, *args):
+        """fn on the interface thread holding the hands only for that instant, under its own name (task~): a
+        launch's window is never put in front while another task is typing, and never on top of its own step."""
+        me = _Owner(f"{task.id}~")
+        self.sched.hands.acquire(me)
+        try:
+            return self._main(fn, *args)
+        finally:
+            self.sched.hands.release(me)
+
     @staticmethod
     def _closes(task: Task, calls: list, content: str) -> bool:
         """True when the turn's tool calls all ran and succeeded, every one was a plain action (ACK_TOOLS) and the
@@ -1546,9 +1881,11 @@ class Engine:
             return "Miré lo que pude pero no saqué una respuesta clara; dime si sigo por otro lado."
         return "No conseguí avanzar con esto; dime si lo intento de otra forma."
 
-    def _one_tool(self, task: Task, call: dict, repeats: dict, pre=None) -> bool:
+    def _one_tool(self, task: Task, call: dict, repeats: dict, pre=None, keep_hands: bool = False) -> bool:
         """Run one tool call; True when the task must stop (loop guard). pre: (thread, box) from _prefetch, a read
-        already started in parallel (its result is taken here, after the same checks)."""
+        already started in parallel (its result is taken here, after the same checks). A keyboard/mouse step takes
+        the hands right before it runs and frees them right after, unless keep_hands (the next call of the same
+        response is another keyboard/mouse step: a burst like escribir + pulsar is not split)."""
         fn = call.get("function") or {}
         name = fn.get("name", "")
         try:
@@ -1613,27 +1950,47 @@ class Engine:
                 self._emit(task, "tool_done", (call.get("id"), name, args, res))
                 task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": res["text"]})
                 return False
+        if name == "paralelo":
+            return self._paralelo(task, call, args, cls)
         pending = getattr(task, "settle_thread", None)
         if pending is not None and pending.is_alive() and cls == "hands":
-            pending.join(6.0)  # the window an earlier step opened must exist before the hands act again
+            self.sched.hands.release(task)
+            self._join(task, pending, 6.0)  # the window an earlier step opened must exist before the hands act again
+        if cls == "hands":
+            self._take_hands(task)  # only now: the model call, the approval and the window wait are over
         t_tool = time.monotonic()
-        if pre is not None:
-            pre[0].join()
-            res, ms = pre[1].get("res") or {"text": "Sin resultado.", "ok": False}, pre[1].get("ms", 0.0)
-        else:
-            res = self._tool(task, name, args, asked=True)  # the policy above already decided (asked or not needed)
-            ms = (time.monotonic() - t_tool) * 1000
+        ran = False
+        try:
+            if pre is not None:
+                self._join(task, pre[0], None)
+                res, ms = pre[1].get("res") or {"text": "Sin resultado.", "ok": False}, pre[1].get("ms", 0.0)
+            elif name == "comando" and cls != "hands":
+                res = self._long_tool(task, name, args)  # may go on in the background (fondo) if it takes long
+                ms = (time.monotonic() - t_tool) * 1000
+            else:
+                res = self._tool(task, name, args, asked=True)  # the policy above already decided (asked or not)
+                ms = (time.monotonic() - t_tool) * 1000
+            if cls == "hands":
+                w = getattr(desktop, "_target_xid", 0)
+                if w:  # its working window, restored if another task drives the desktop before its next step
+                    task.window = w
+                    task.windows.add(f"{w:#x}" if isinstance(w, int) else str(w))
+            ran = True
+        finally:
+            if cls == "hands" and (not keep_hands or not ran):
+                self.sched.hands.release(task)
         _store("tool", task.id, name, args, res, ms)
         if cls == "hands":
             self._snap = (0.0, "")  # the desktop changed
         if res.get("settle"):
             # Wait at most 1 s here: the window usually shows up by then. If not, keep waiting in the background
             # and let the model answer now (09:27 20/12: "abre mi navegador" waited 6 s here before speaking);
-            # only a later hands step waits for it (above).
+            # only a later hands step waits for it (above). Without the hands: waiting is not typing.
+            self.sched.hands.release(task)
             th = threading.Thread(target=self._settle, args=(task, name, args, res), daemon=True,
                                   name=f"settle-{task.id}")
             th.start()
-            th.join(1.0)
+            self._join(task, th, 1.0)
             task.settle_thread = th if th.is_alive() else None
         ok = bool(res.get("ok", True))
         if ok and not task.wrap_up and task.source != "claude" and (
@@ -1718,21 +2075,30 @@ class Engine:
                 act = st._screen().get_active_window()
                 axid = act.get_xid() if act is not None else 0
                 if axid != bx or axid == w.get_xid() or elapsed > 0.4:
-                    if axid != w.get_xid():
-                        st.activate(w)
-                    desktop.set_target(w)
-                    return w, desktop.wdesc(w)
+                    return w, axid != w.get_xid()
                 return None
+
+            def adopt(w, front):
+                if front:
+                    st.activate(w)
+                desktop.set_target(w)
+                return desktop.wdesc(w)
 
             found = self._main(check)
             if found:
-                task.window = found[0]
-                res["text"] += f" Ventana de trabajo: {found[1]}."
+                w, front = found
+                if task.cancel.is_set():
+                    return
+                desc = self._instant_hands(task, adopt, w, front) if front else self._main(adopt, w, False)
+                task.window = w
+                res["text"] += f" Ventana de trabajo: {desc}."
                 return
 
     def _record(self, task: Task, answer: str, how: str, extra: str = "") -> None:
         """One history turn per task. What it did goes on the user side as a note, so the model never copies it
-        into its own answers."""
+        into its own answers. A part of another request (paralelo) is not a turn: its parent's answer is."""
+        if task.parent:
+            return
         acts = task.actions[-8:] + ([extra] if extra else [])
         note = f"\n(registro interno, no lo repitas: {how}" + (f"; hice: {'; '.join(acts)}" if acts else "") + ")"
         with self.hist_lock:
@@ -1743,6 +2109,8 @@ class Engine:
             self.last_turn = time.monotonic()
 
     def _finish(self, task: Task, answer: str, spoken: str, extra: str = "") -> None:
+        if task.cancel.is_set():
+            raise Cancelled()  # «para» came while it was finishing: it is cancelled, not done
         task.result = answer
         self._record(task, answer, "hecha", extra)
         task.state = "done"
