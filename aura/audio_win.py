@@ -245,7 +245,8 @@ def main(argv: list[str]) -> int:
         if a.eco:
             try:
                 import aec_win
-                return aec_win.captura(sys.stdout.buffer, a.rate or 16000)
+                # no automatic gain: it raised her own residual voice as much as his (measured 20/12)
+                return aec_win.captura(sys.stdout.buffer, a.rate or 16000, noise=True, gain=False)
             except Exception as exc:  # noqa: BLE001  (no voice processor: the plain microphone, said once)
                 print(f"audio_win: sin cancelación de eco ({type(exc).__name__}: {exc})", file=sys.stderr)
         return captura(a.rate or 16000, a.device)
