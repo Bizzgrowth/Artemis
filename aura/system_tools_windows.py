@@ -90,6 +90,13 @@ _proto(user32, "SetForegroundWindow", wt.BOOL, wt.HWND)
 _proto(user32, "BringWindowToTop", wt.BOOL, wt.HWND)
 _proto(user32, "ShowWindow", wt.BOOL, wt.HWND, c_int)
 _proto(user32, "AttachThreadInput", wt.BOOL, wt.DWORD, wt.DWORD, wt.BOOL)
+_proto(user32, "AllowSetForegroundWindow", wt.BOOL, wt.DWORD)
+_proto(user32, "SetActiveWindow", wt.HWND, wt.HWND)
+_proto(user32, "SwitchToThisWindow", None, wt.HWND, wt.BOOL)
+_proto(user32, "IsHungAppWindow", wt.BOOL, wt.HWND)
+_proto(user32, "GetAsyncKeyState", ctypes.c_short, c_int)
+_proto(user32, "WindowFromPoint", wt.HWND, wt.POINT)
+_proto(user32, "SystemParametersInfoW", wt.BOOL, wt.UINT, wt.UINT, c_void_p, wt.UINT)
 _proto(user32, "GetWindowRect", wt.BOOL, wt.HWND, POINTER(wt.RECT))
 _proto(user32, "GetClientRect", wt.BOOL, wt.HWND, POINTER(wt.RECT))
 _proto(user32, "ClientToScreen", wt.BOOL, wt.HWND, POINTER(wt.POINT))
@@ -139,6 +146,13 @@ _proto(kernel32, "TerminateJobObject", wt.BOOL, wt.HANDLE, wt.UINT)
 _proto(kernel32, "TerminateProcess", wt.BOOL, wt.HANDLE, wt.UINT)
 _proto(kernel32, "K32GetProcessMemoryInfo", wt.BOOL, wt.HANDLE, c_void_p, wt.DWORD)
 _proto(dwmapi, "DwmGetWindowAttribute", ctypes.c_long, wt.HWND, wt.DWORD, c_void_p, wt.DWORD)
+try:
+    wtsapi32 = ctypes.WinDLL("wtsapi32")
+    _proto(wtsapi32, "WTSQuerySessionInformationW", wt.BOOL, wt.HANDLE, wt.DWORD, c_int, POINTER(c_void_p),
+           POINTER(wt.DWORD))
+    _proto(wtsapi32, "WTSFreeMemory", None, c_void_p)
+except (OSError, AttributeError):  # Windows Server Core without Terminal Services
+    wtsapi32 = None
 _proto(shell32, "ShellExecuteW", wt.HINSTANCE, wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, c_int)
 _proto(shell32, "SHCreateItemFromParsingName", ctypes.c_long, wt.LPCWSTR, c_void_p, POINTER(GUID), POINTER(c_void_p))
 _proto(ole32, "CoTaskMemFree", None, c_void_p)
@@ -1119,26 +1133,44 @@ def xdo(*args: str, timeout: float = 10) -> bool:  # noqa: ARG001
 
 
 # ------------------------------------------------------------------ activation
-def activate(w: Win) -> None:
-    """Ask Windows to bring w to the front (not verified)."""
-    h = w.hwnd if isinstance(w, Win) else int(w)
-    if user32.IsIconic(h):
-        user32.ShowWindow(h, SW_RESTORE)
-    fg = user32.GetForegroundWindow() or 0
-    if fg == h:
-        return
-    me = kernel32.GetCurrentThreadId()
-    fg_thread = _thread_of(fg) if fg else 0
-    attached = bool(fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True))
+# Windows only lets a process put a window in front if it is the foreground process, received the last input, or
+# the user has been idle longer than ForegroundLockTimeout (here 2^31 ms: never). Aura is a voice assistant: the
+# user's last keystroke went to THEIR app, so a bare SetForegroundWindow is refused (20/12: «No pude poner delante»
+# while the user typed in Windows Terminal). bring_to_front climbs the documented/standard ladder, checking
+# GetForegroundWindow after each step; with the session locked nothing can work and it says so.
+VK_MENU, VK_MASK = 0x12, 0xE8  # VK_MASK: unassigned virtual key (AutoHotkey's «menu mask key»)
+FLASHW_ALL, FLASHW_TIMERNOFG = 0x3, 0xC
+FRONT_STEP_S = 0.15  # how long each step waits for the window to be the foreground one
+_last_front = threading.local()
+
+
+class FLASHWINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("hwnd", wt.HWND), ("dwFlags", wt.DWORD), ("uCount", wt.UINT),
+                ("dwTimeout", wt.DWORD)]
+
+
+_proto(user32, "FlashWindowEx", wt.BOOL, POINTER(FLASHWINFO))
+
+
+def session_locked() -> bool:
+    """The Windows session is locked (lock screen in front): no window can be brought forward, no input lands."""
+    if wtsapi32 is None:
+        return False
+    buf, n = c_void_p(), wt.DWORD()
+    # WTSSessionInfoEx (25) of the current session: WTSINFOEXW {DWORD Level; WTSINFOEX_LEVEL1_W at offset 8:
+    # SessionId, SessionState, SessionFlags}; SessionFlags 0 = WTS_SESSIONSTATE_LOCK, 1 = UNLOCK.
+    if not wtsapi32.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, byref(buf), byref(n)) or not buf.value:
+        return False
     try:
-        # An empty input makes this process the last one that sent input: Windows then lets it choose the
-        # foreground window (the documented SetForegroundWindow rules).
-        _send([_mouse(0)])
-        user32.BringWindowToTop(h)
-        user32.SetForegroundWindow(h)
+        return n.value >= 20 and ctypes.c_int32.from_address(buf.value + 16).value == 0
     finally:
-        if attached:
-            user32.AttachThreadInput(me, fg_thread, False)
+        wtsapi32.WTSFreeMemory(buf)
+
+
+def modifiers_down() -> list[int]:
+    """Modifier keys Windows sees pressed right now (physical or injected)."""
+    return [vk for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
+            if user32.GetAsyncKeyState(vk) & 0x8000]
 
 
 def _is_front(xid: int) -> bool:
@@ -1147,22 +1179,162 @@ def _is_front(xid: int) -> bool:
                          or (user32.GetAncestor(fg, GA_ROOT) or 0) == xid)
 
 
-def activate_verified(xid: int, timeout: float = 1.2) -> bool:
-    """Bring the window to the front and check that it really is the foreground one (any thread)."""
-    if not xid or not user32.IsWindow(xid):
-        return False
-    if _is_front(xid) and not user32.IsIconic(xid):
-        return True
-    activate(Win(xid))
-    t0, again = time.monotonic(), False
-    while time.monotonic() - t0 < timeout:
-        time.sleep(0.05)
+def _front_within(xid: int, seconds: float = FRONT_STEP_S) -> bool:
+    t0 = time.monotonic()
+    while True:
         if _is_front(xid):
             return True
-        if not again and time.monotonic() - t0 > timeout / 2:
-            again = True
-            activate(Win(xid))
-    return False
+        if time.monotonic() - t0 >= seconds:
+            return False
+        time.sleep(0.01)
+
+
+def _step_set(h: int) -> None:
+    user32.SetForegroundWindow(h)
+
+
+def _step_attached(h: int, target_too: bool = True) -> None:
+    """Join our input queue to the CURRENT foreground thread's (and the target's) around the calls, so Windows
+    treats them as coming from the thread that has the foreground. Never with a hung thread (we would hang too)."""
+    me = kernel32.GetCurrentThreadId()
+    fg = user32.GetForegroundWindow() or 0
+    threads = []
+    for w in (fg, h) if target_too else (fg,):
+        t = _thread_of(w) if w else 0
+        if t and t != me and t not in threads and not user32.IsHungAppWindow(w):
+            threads.append(t)
+    attached = [t for t in threads if user32.AttachThreadInput(me, t, True)]
+    try:
+        user32.BringWindowToTop(h)
+        user32.SetForegroundWindow(h)
+        if _thread_of(h) in attached:
+            user32.SetActiveWindow(h)
+    finally:
+        for t in attached:
+            user32.AttachThreadInput(me, t, False)
+
+
+def _step_alt(h: int) -> None:
+    """The well-known Alt tap («the system enables SetForegroundWindow if the user presses the ALT key»,
+    LockSetForegroundWindow docs). Safe for the user's app, which receives it: Alt down, an unassigned key
+    (vk 0xE8: no character, no shortcut, no mnemonic) and Alt up go in ONE SendInput call, which Windows never
+    interleaves with the user's own keys (so no keystroke of theirs becomes Alt+key) and which leaves no key
+    pressed; the Alt is never «alone», so releasing it opens no menu bar or ribbon (the menu-mask key AutoHotkey
+    uses). If the user is already holding Alt we inject nothing: it is the same state, and our release would cut
+    theirs."""
+    if not user32.GetAsyncKeyState(VK_MENU) & 0x8000:
+        _send([_key_input(VK_MENU, False), _key_input(VK_MASK, False), _key_input(VK_MASK, True),
+               _key_input(VK_MENU, True)])
+    user32.SetForegroundWindow(h)
+    if not _front_within(h, 0.03):  # the input thread may not have processed the tap yet
+        user32.SetForegroundWindow(h)
+
+
+def _step_switch(h: int) -> None:
+    user32.SwitchToThisWindow(h, True)  # what Alt+Tab calls; last resort
+
+
+FRONT_STEPS = (("set", _step_set), ("adjunta", _step_attached), ("alt", _step_alt), ("switch", _step_switch))
+
+
+def flash(xid: int) -> bool:
+    """Flash the window's taskbar button until the user brings it forward."""
+    fi = FLASHWINFO(cbSize=sizeof(FLASHWINFO), hwnd=xid, dwFlags=FLASHW_ALL | FLASHW_TIMERNOFG, uCount=0,
+                    dwTimeout=0)
+    return bool(user32.FlashWindowEx(byref(fi)))
+
+
+def bring_to_front(xid: int, steps=None) -> dict:
+    """Bring a window to the front and verify it (GetForegroundWindow) after every step: restore if minimized,
+    AllowSetForegroundWindow for its process, SetForegroundWindow, the same attached to the foreground thread's
+    input, the Alt tap, SwitchToThisWindow. If all fail its taskbar button flashes and the result says so.
+    -> {ok, how (the step that worked), ms, why ('' | gone | locked | hung | refused), flashed, tried}."""
+    t0 = time.perf_counter()
+    r: dict = {"ok": False, "how": "", "ms": 0, "why": "", "flashed": False, "tried": []}
+
+    def done(**kw) -> dict:
+        r.update(kw)
+        r["ms"] = round((time.perf_counter() - t0) * 1000)
+        _last_front.r = r
+        return r
+
+    h = int(xid or 0)
+    if not h or not user32.IsWindow(h):
+        return done(why="gone")
+    if _is_front(h) and not user32.IsIconic(h):
+        return done(ok=True, how="ya")
+    if session_locked():
+        return done(why="locked", flashed=flash(h))
+    if user32.IsHungAppWindow(h):
+        return done(why="hung")
+    # Its own process may take the foreground too (the restore below runs on its thread): only granted when we
+    # hold that right ourselves; harmless otherwise.
+    user32.AllowSetForegroundWindow(_pid_of(h))
+    if user32.IsIconic(h):
+        r["tried"].append("restaurar")
+        user32.ShowWindow(h, SW_RESTORE)
+        t1 = time.monotonic()
+        while user32.IsIconic(h) and time.monotonic() - t1 < 0.6:
+            time.sleep(0.02)
+        if _front_within(h, 0.05):
+            return done(ok=True, how="restaurar")
+    for name, fn in steps or FRONT_STEPS:
+        r["tried"].append(name)
+        fn(h)
+        if _front_within(h):
+            return done(ok=True, how=name)
+    return done(why="refused", flashed=flash(h))
+
+
+def last_front() -> dict:
+    """The last bring_to_front result of this thread."""
+    return getattr(_last_front, "r", None) or {}
+
+
+def front_failure(desc: str, nothing: str = "") -> str:
+    """The honest sentence for a window that could not be brought forward (from this thread's last attempt)."""
+    r = last_front()
+    tail = f"; {nothing}" if nothing else ""
+    why = r.get("why")
+    if r.get("ok"):  # it was in front: what failed came after (the keys)
+        return f"No pude actuar en {desc}{tail}."
+    if why == "gone":
+        return f"La ventana {desc} ya no existe{tail}."
+    if why == "locked":
+        return (f"No pude poner delante {desc}: la sesión de Windows está bloqueada{tail}. Cuando la desbloquees, "
+                "su botón parpadea en la barra de tareas.")
+    if why == "hung":
+        return f"No pude poner delante {desc}: la app no responde{tail}."
+    flashed = " Hice parpadear su botón en la barra de tareas: haz clic en él y sigo." if r.get("flashed") else ""
+    return (f"No pude poner delante {desc}: Windows no deja cambiar la ventana activa mientras usas otra app "
+            f"(protección contra robo de foco){tail}.{flashed}")
+
+
+def wheel_reaches(xid: int, x: int, y: int) -> bool:
+    """The mouse wheel at (x, y) scrolls window xid without bringing it forward: Windows routes the wheel to the
+    window under the pointer («scroll inactive windows», SPI_GETMOUSEWHEELROUTING = MOUSE_POS) and that point
+    shows xid (not a window covering it)."""
+    routing = wt.UINT(0)
+    if not user32.SystemParametersInfoW(0x201C, 0, byref(routing), 0) or routing.value != 2:
+        return False
+    under = user32.WindowFromPoint(wt.POINT(int(x), int(y))) or 0
+    return bool(under) and (user32.GetAncestor(under, GA_ROOT) or 0) == xid
+
+
+def activate(w: Win) -> None:
+    """Ask Windows to bring w to the front, without waiting or checking (any thread, cheap): restore, then
+    SetForegroundWindow attached to the foreground thread's input. Tools use activate_verified."""
+    h = w.hwnd if isinstance(w, Win) else int(w)
+    if user32.IsIconic(h):
+        user32.ShowWindow(h, SW_RESTORE)
+    if (user32.GetForegroundWindow() or 0) != h:
+        _step_attached(h, target_too=False)  # may run on the interface thread: no SetActiveWindow round trip
+
+
+def activate_verified(xid: int, timeout: float = 1.2) -> bool:  # noqa: ARG001  (kept for callers)
+    """Bring the window to the front and check that it really is the foreground one (any thread). Why it failed:
+    last_front() / front_failure()."""
+    return bring_to_front(xid)["ok"]
 
 
 def send_keys(xid: int, *keys: str, delay: int = 40) -> bool:
@@ -1228,7 +1400,7 @@ def cambiar_a_ventana(a: dict) -> str:
         return fail(f"No hay una sola ventana que coincida con «{a.get('nombre', '')}». " + ventanas_abiertas({}))
     ok = activate_verified(ws[0].hwnd)
     name = ws[0].get_name()
-    return Msg(f"Puse delante «{name}»." if ok else f"No pude poner delante «{name}».", ok)
+    return Msg(f"Puse delante «{name}»." if ok else front_failure(f"«{name}»"), ok)
 
 
 def cerrar_ventana(a: dict) -> str:
@@ -1577,8 +1749,7 @@ def abrir_app(a: dict) -> str:
             front = _SCREEN.get_active_window()
             ok = ok and front is not None and window_is_app(front, ident)
             return Msg(f"{name} ya estaba abierta: " + (f"la puse delante (ventana «{running.get_name()}», xid "
-                       f"{running.hwnd:#x})." if ok else f"no pude ponerla delante (ventana «{running.get_name()}»)."),
-                       ok)
+                       f"{running.hwnd:#x})." if ok else front_failure(f"su ventana «{running.get_name()}»")), ok)
     before = {w.hwnd for w in windows() if window_is_app(w, ident)}
     ok, why = launch_app(app)
     if not ok:
@@ -1878,20 +2049,34 @@ def _ax_tab_action(hwnd: int, title: str, index: int, what: str) -> dict:
             btn = el.FindFirst(U.TreeScope_Descendants, auto.CreatePropertyCondition(
                 U.UIA_ControlTypePropertyId, U.UIA_ButtonControlTypeId))
             if btn:
-                btn.GetCurrentPattern(U.UIA_InvokePatternId).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
-                return {"done": True}
+                # LegacyIAccessible first: UIA's own Invoke waits ~2 s whenever this process may not set the
+                # foreground (see desktop_windows._act); the default action is the same press, at once.
+                for pid, iface, call in ((U.UIA_LegacyIAccessiblePatternId, U.IUIAutomationLegacyIAccessiblePattern,
+                                          "DoDefaultAction"), (U.UIA_InvokePatternId, U.IUIAutomationInvokePattern,
+                                                               "Invoke")):
+                    pat = btn.GetCurrentPattern(pid)
+                    if pat:
+                        pat = pat.QueryInterface(iface)
+                        if call == "DoDefaultAction" and not pat.CurrentDefaultAction:
+                            continue
+                        getattr(pat, call)()
+                        return {"done": True}
         except (comtypes.COMError, AttributeError, ValueError):
             pass
         return {"error": "noclose"}
-    for pid, iface, call in ((U.UIA_SelectionItemPatternId, U.IUIAutomationSelectionItemPattern, "Select"),
-                             (U.UIA_LegacyIAccessiblePatternId, U.IUIAutomationLegacyIAccessiblePattern,
+    # the tab's default action (switch) first: SelectionItem.Select can wait ~2 s (see the close button above)
+    for pid, iface, call in ((U.UIA_LegacyIAccessiblePatternId, U.IUIAutomationLegacyIAccessiblePattern,
                               "DoDefaultAction"),
+                             (U.UIA_SelectionItemPatternId, U.IUIAutomationSelectionItemPattern, "Select"),
                              (U.UIA_InvokePatternId, U.IUIAutomationInvokePattern, "Invoke")):
         try:
             pat = el.GetCurrentPattern(pid)
             if not pat:
                 continue
-            getattr(pat.QueryInterface(iface), call)()
+            pat = pat.QueryInterface(iface)
+            if call == "DoDefaultAction" and not pat.CurrentDefaultAction:
+                continue
+            getattr(pat, call)()
             return {"done": True}
         except (comtypes.COMError, ValueError):
             continue

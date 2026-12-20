@@ -207,7 +207,7 @@ def enfocar(a: dict) -> dict:
     ok = st.activate_verified(info["xid"])
     set_target(info["xid"])
     cx, cy, cw, ch = info["client"]
-    return R(f"Delante: {info['desc']}" if ok else f"No pude poner delante {info['desc']}.", ok,
+    return R(f"Delante: {info['desc']}" if ok else st.front_failure(info["desc"]), ok,
              point=(cx + cw // 2, cy + ch // 2))
 
 
@@ -254,12 +254,15 @@ def ventana(a: dict) -> dict:
         _window_fs.discard(xid)
         st.show_window(xid, "restore")
         got = _wait_state(xid, lambda i: not i["min"] and not i["max"])
-        ok = bool(got and not got["min"] and not got["max"]) and st.activate_verified(xid)
+        ok = bool(got and not got["min"] and not got["max"])
+        if ok and not st.activate_verified(xid):
+            why = st.front_failure((got or info)["desc"])
+            return R("La restauré, pero " + why[0].lower() + why[1:], False)
     elif act in ("pantalla_completa", "fullscreen"):
         if info["fs"]:
             return R(f"Ya estaba a pantalla completa (no la conmuté): {info['desc']}")
         if not _press_in(xid, "F11"):
-            return R(f"No pude poner delante {info['desc']}; no pulsé nada.", False)
+            return R(st.front_failure(info["desc"], "no pulsé nada"), False)
         got = _wait_state(xid, lambda i: i["fs"], 1.5)
         ok = bool(got and got["fs"])
         if ok:
@@ -1009,9 +1012,65 @@ def _settle(xid: int, before, t0: float) -> bool:
             return False
 
 
+# UI Automation's own action methods (Invoke, Toggle, Select, Expand, SetValue, SetFocus) wait ~2 s before they
+# return whenever this process may not set the foreground window (measured 20/12: session locked, or the user's
+# last input went to another app; the effect lands at once, the call returns 2.0 s later; ConnectionTimeout does
+# not change it). The LegacyIAccessible methods (DoDefaultAction, Select, SetValue) do the same thing in the app
+# and return in ~1 ms in every state, so they go first where they mean the same: the press of a button, checkbox,
+# radio, link, menu item or tab, selecting a row, a field's value, the keyboard focus.
+PRESS_ROLES = {"button", "toggle", "checkbox", "radio", "link", "menuitem", "tab"}
+SELFLAG_TAKEFOCUS, SELFLAG_TAKESELECTION, STATE_SYSTEM_SELECTED = 0x1, 0x2, 0x2
+
+
+def _legacy_select(el) -> bool:
+    """UIA thread: select a list/tree row through LegacyIAccessible (no wait); True if it shows selected."""
+    p = _pattern(el, "LegacyIAccessible")
+    if p is None:
+        return False
+    try:
+        p.Select(SELFLAG_TAKESELECTION)
+        for _ in range(3):
+            if p.CurrentState & STATE_SYSTEM_SELECTED:
+                return True
+            time.sleep(0.015)
+    except comtypes.COMError:
+        pass
+    return False
+
+
+def _give_focus(el) -> bool:
+    """UIA thread: keyboard focus to the element: LegacyIAccessible Select(TAKEFOCUS) first, UIA SetFocus if that
+    did not take; True if it has the focus."""
+    def has() -> bool:
+        try:
+            return bool(el.CurrentHasKeyboardFocus)
+        except comtypes.COMError:
+            return False
+
+    if has():
+        return True
+    p = _pattern(el, "LegacyIAccessible")
+    if p is not None:
+        try:
+            p.Select(SELFLAG_TAKEFOCUS)
+            time.sleep(0.03)
+            if has():
+                return True
+        except comtypes.COMError:
+            pass
+    try:
+        el.SetFocus()
+    except comtypes.COMError:
+        pass
+    time.sleep(0.08)
+    return has()
+
+
 def _act(el, which: str) -> bool:
-    """UIA thread: use one pattern of the element (Invoke, Toggle, SelectionItem, ExpandCollapse, LegacyIAccessible);
-    True if it did something."""
+    """UIA thread: use one pattern of the element (Invoke, Toggle, SelectionItem, ExpandCollapse, LegacyIAccessible =
+    its default action, LegacySelect = select a row); True if it did something."""
+    if which == "LegacySelect":
+        return _legacy_select(el)
     p = _pattern(el, which)
     if p is None:
         return False
@@ -1059,17 +1118,20 @@ def pulsar(a: dict) -> dict:
         how = ""
         if not rec["browser"] and (not double or item):
             if item:
-                # a row is chosen by selecting it (Invoke would open it); doble=si opens it
-                if _act(el, "SelectionItem"):
+                # a row is chosen by selecting it (Invoke would open it); doble=si opens it (its default action
+                # is the double click)
+                if _act(el, "LegacySelect") or _act(el, "SelectionItem"):
                     how = "select"
                 if double:
-                    how = "open" if _act(el, "Invoke") else ""
+                    how = "open" if (_act(el, "LegacyIAccessible") or _act(el, "Invoke")) else ""
                 else:
                     how = how or next((w for w in ("Invoke", "Toggle", "ExpandCollapse", "LegacyIAccessible")
                                        if _act(el, w)), "")
             else:
-                how = next((w for w in ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "LegacyIAccessible")
-                            if _act(el, w)), "")
+                order = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "LegacyIAccessible")
+                if rec["role"] in PRESS_ROLES:
+                    order = ("LegacyIAccessible",) + order[:-1]
+                how = next((w for w in order if _act(el, w)), "")
             if how:
                 _settle(rec["xid"], before, time.monotonic())  # from when the call returned: it may be slow
                 x, y, w, h = _rect_of(el, cached=False)
@@ -1104,7 +1166,7 @@ def pulsar(a: dict) -> dict:
     if not _inside(pt, info["client"]) and not _inside(pt, info["geom"]):
         return R(f"«{r['name']}» está fuera de la parte visible de la ventana; usa desplazar con su id.", False)
     if not st.activate_verified(rec["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
+        return R(st.front_failure(info["desc"], "no hice clic"), False)
     ok = _click(*pt, double=double)
     if ok and not rec["browser"]:
         uia(_settle, rec["xid"], r.get("before"), time.monotonic())
@@ -1136,7 +1198,7 @@ def clic(a: dict) -> dict:
     else:
         info = _window_at(x, y)
     if info is not None and not st.activate_verified(info["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
+        return R(st.front_failure(info["desc"], "no hice clic"), False)
     ok = _click(x, y, "3" if str(a.get("boton", "")).lower().startswith(("der", "right")) else "1",
                 _yes(a.get("doble")))
     where = f" en {info['desc']}" if info else ""
@@ -1174,14 +1236,9 @@ def _focus_ax(rec: dict) -> dict:
     try:
         if el.CurrentHasKeyboardFocus:
             return {"focused": True}
-        el.SetFocus()
     except comtypes.COMError:
         pass
-    time.sleep(0.08)
-    try:
-        focused = bool(el.CurrentHasKeyboardFocus)
-    except comtypes.COMError:
-        focused = False
+    focused = _give_focus(el)
     x, y, w, h = _rect_of(el, cached=False)
     return {"focused": focused, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None}
 
@@ -1222,7 +1279,7 @@ def escribir(a: dict) -> dict:
                      "terminal_escribir; a quien te programa se le pide con canal (tipo=capacidad, en tu voz).",
                      False)
         if not st.activate_verified(info["xid"]):
-            return R(f"No pude poner delante {info['desc']}; no escribí nada.", False)
+            return R(st.front_failure(info["desc"], "no escribí nada"), False)
         ok = _type_text(text, info["terminal"])
         if ok and enter:
             time.sleep(0.05)
@@ -1233,21 +1290,49 @@ def escribir(a: dict) -> dict:
     if rec is None:
         return R(err, False)
     if not rec["browser"] and not enter and rec["role"] != "password":
-        def ax_set():
-            el = _valid(rec)
-            if el is None:
-                return "stale"
+        def set_in(el) -> str | None:
+            """The field's value set to the text (LegacyIAccessible first: no ~2 s wait, see PRESS_ROLES)."""
             p = _pattern(el, "Value")
             if p is None:
                 return None
             try:
                 if p.CurrentIsReadOnly:
                     return None
-                p.SetValue(text if replace else (p.CurrentValue or "") + text)
+                want = text if replace else (p.CurrentValue or "") + text
+                lp = _pattern(el, "LegacyIAccessible")
+                if lp is not None:
+                    try:
+                        lp.SetValue(want)
+                        time.sleep(0.03)
+                        got = str(p.CurrentValue or "")
+                        if got == want:
+                            return got
+                    except comtypes.COMError:
+                        pass
+                p.SetValue(want)
                 time.sleep(0.05)
                 return str(p.CurrentValue or "")
             except comtypes.COMError:
                 return None
+
+        def ax_set():
+            el = _valid(rec)
+            if el is None:
+                return "stale"
+            if rec["role"] == "combo":
+                # an editable drop-down keeps its text in the field inside it (Qt: setting the drop-down's own
+                # value does nothing, and UIA's SetValue on it waits 2 s for nothing)
+                auto, U = _U()
+                try:
+                    inner = el.FindFirst(U.TreeScope_Children, auto.CreatePropertyCondition(
+                        U.UIA_ControlTypePropertyId, 50004))
+                except comtypes.COMError:
+                    inner = None
+                if inner:
+                    got = set_in(inner)
+                    if got is not None:
+                        return got
+            return set_in(el)
 
         got = uia(ax_set)
         if got == "stale":
@@ -1255,7 +1340,7 @@ def escribir(a: dict) -> dict:
         if got is not None and ((replace and got == text) or (not replace and got.endswith(text))):
             return R(f"Escribí «{text[:60]}» en «{rec['name']}» (sin teclado). Ahora dice «{got[:80]}».")
     if not st.activate_verified(rec["xid"]):
-        return R("No pude poner delante su ventana; no escribí nada.", False)
+        return R(st.front_failure("su ventana", "no escribí nada"), False)
     f = uia(_focus_ax, rec)
     if f.get("stale"):
         return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
@@ -1307,7 +1392,7 @@ def teclas(a: dict) -> dict:
         return R(f"No conozco la tecla «{bad[0]}» (usa nombres como ctrl+t, Return, Escape, F11, Page_Down). "
                  "No pulsé nada.", False)
     if not st.activate_verified(info["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no pulsé nada.", False)
+        return R(st.front_failure(info["desc"], "no pulsé nada"), False)
     set_target(info["xid"])
     ok = st.key_combo(*keys)
     return R(f"Pulsé {combo} en {info['desc']}." if ok else f"No pude pulsar {combo}.", ok)
@@ -1375,12 +1460,13 @@ def desplazar(a: dict) -> dict:
         return R(f"Desplacé {'abajo' if down else 'arriba'} ({n}) en {info['desc']}.")
     if r is False:
         return R(f"No se movió: {info['desc']} ya está al {'final' if down else 'principio'}.", False)
-    if not st.activate_verified(info["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no desplacé.", False)
     cx, cy, cw, ch = info["client"]
     mx, my, mw, mh = _monitor_rect(info)
     x = max(mx + 5, min(cx + cw // 2, mx + mw - 5))
     y = max(my + 5, min(cy + ch // 2, my + mh - 5))
+    # the wheel scrolls the window under the pointer: bring it forward only when the wheel would not reach it
+    if not st.wheel_reaches(info["xid"], x, y) and not st.activate_verified(info["xid"]):
+        return R(st.front_failure(info["desc"], "no desplacé"), False)
     ok = st.wheel(x, y, n, down)
     return R(f"Desplacé {'abajo' if down else 'arriba'} ({n}) en {info['desc']}." if ok else "No pude desplazar.", ok)
 
@@ -1846,11 +1932,7 @@ def _focus_page(xid: int) -> bool:
         docs = _find_docs(xid)
         if not docs:
             return False
-        try:
-            docs[0].SetFocus()
-            return True
-        except comtypes.COMError:
-            return False
+        return _give_focus(docs[0])
 
     try:
         return bool(uia(ax, timeout=3))
@@ -1982,7 +2064,7 @@ def pantalla_completa_video(a: dict) -> dict:
         _window_fs.discard(xid)
         time.sleep(0.2)
     if not st.activate_verified(xid):
-        return R(f"No pude poner delante {info['desc']}; no pulsé nada.", False)
+        return R(st.front_failure(info["desc"], "no pulsé nada"), False)
     if info["browser"]:
         _focus_page(xid)
     key = str(a.get("tecla") or "f")
@@ -2663,7 +2745,7 @@ def terminal_escribir(a: dict) -> dict:
     if redirected is not None:
         return redirected
     if not st.activate_verified(info["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no escribí nada.", False)
+        return R(st.front_failure(info["desc"], "no escribí nada"), False)
     set_target(info["xid"])
     ok = _type_text(text, terminal=True)
     if ok and str(a.get("enter", "si")).lower() not in ("no", "false", "0"):
