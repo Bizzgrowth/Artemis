@@ -5,6 +5,7 @@ mide cada una: acierto, tiempo, llamadas al modelo, tokens, herramientas, captur
     python aura/banco/correr.py --lista                 # qué tareas hay
     python aura/banco/correr.py                         # modo seco (por defecto): modelo de mentira con guion, gratis
     python aura/banco/correr.py --real --tareas a,b     # con DeepSeek de verdad (la clave sale del .env; cuesta)
+    python aura/banco/correr.py --real --proveedor gemini --modelo gemini-3.8-flash --tope-usd 0.05
 
 Windows: con el Python del proyecto (.venv\\Scripts\\python.exe). Linux: con /usr/bin/python3 (GTK, Wnck, AT-SPI)
 sobre una pantalla virtual, nunca la del usuario: aura/banco/linux.sh lo monta (Xvfb :93 + gestor mínimo).
@@ -79,18 +80,49 @@ def plan(tareas: list[dict], sel: list[str] | None, categoria: str | None, solo_
 
 
 # ------------------------------------------------------------------ la clave (como aura_app.load_env, sin mostrarla)
-def clave_deepseek(env_file: Path) -> str:
-    """DEEPSEEK_API_KEY del .env del repo encima del entorno, igual que aura_app.load_env(). Nunca se imprime."""
-    val = os.environ.get("DEEPSEEK_API_KEY", "")
+def clave(env_file: Path, nombre: str = "DEEPSEEK_API_KEY") -> str:
+    """La variable `nombre` del .env del repo encima del entorno, igual que aura_app.load_env(). Nunca se imprime."""
+    val = os.environ.get(nombre, "")
     if env_file.is_file():
         for raw in env_file.read_text().splitlines():
             line = raw.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             k, _, v = line.partition("=")
-            if k.strip() == "DEEPSEEK_API_KEY":
+            if k.strip() == nombre:
                 val = v.strip().strip('"').strip("'")
     return val
+
+
+def clave_deepseek(env_file: Path) -> str:
+    return clave(env_file, "DEEPSEEK_API_KEY")
+
+
+def claves_api(env_file: Path) -> dict[str, str]:
+    """Todas las *_API_KEY no vacías (.env encima del entorno). Solo valores en memoria: nunca se imprimen."""
+    nombres = {k for k in os.environ if k.endswith("_API_KEY")}
+    if env_file.is_file():
+        for raw in env_file.read_text().splitlines():
+            k = raw.strip().partition("=")[0].strip()
+            if k.endswith("_API_KEY") and not raw.strip().startswith("#"):
+                nombres.add(k)
+    return {n: v for n in sorted(nombres) if (v := clave(env_file, n))}
+
+
+def ajustes_motor(a) -> dict:
+    """settings["engine"] de la corrida: proveedor, modelo y la mezcla (--mezcla proveedor:modelo, --mezcla-pasos)."""
+    eng = {"provider": getattr(a, "proveedor", None) or "deepseek"}
+    if getattr(a, "modelo", None):
+        eng["model"] = a.modelo
+    if getattr(a, "mezcla", None) is not None:
+        if a.mezcla in ("", "no"):
+            eng["escalate"] = False
+        else:
+            prov, _, mod = a.mezcla.partition(":")
+            eng["escalate"] = {"provider": prov, **({"model": mod} if mod else {})}
+            if getattr(a, "mezcla_pasos", None):
+                eng["escalate"]["after_steps"] = a.mezcla_pasos
+    return eng
 
 
 def modelo_embeddings_real() -> str:
@@ -121,10 +153,10 @@ def borrar_al_salir(carpeta: str) -> None:
 
 # ------------------------------------------------------------------ el banco
 class Banco:
-    def __init__(self, args, ent: entorno_mod.Entorno, clave: str):
+    def __init__(self, args, ent: entorno_mod.Entorno, claves: dict | str):
         self.a = args
         self.e = ent
-        self.clave = clave
+        self.claves = claves if isinstance(claves, dict) else {"DEEPSEEK_API_KEY": claves}  # nombre -> valor (nunca se imprime)
         self.seco = not args.real
         self.n = 0  # ids de tarea del motor, seguidos durante toda la corrida (t1, t2...)
         self.resultados: list[dict] = []
@@ -136,6 +168,19 @@ class Banco:
         import engine
         import store
         self.desktop, self.engine, self.store = desktop, engine, store
+        if not self.seco:
+            aj = {"engine": ajustes_motor(self.a)}
+            if aj["engine"]["provider"] not in engine.PROVIDERS:
+                raise RuntimeError(f"Proveedor desconocido: {aj['engine']['provider']} (hay: {', '.join(engine.PROVIDERS)})")
+            motor = engine.Engine({}, aj, None, None)
+            nombres = {motor.provider()[1]["key"]}
+            esc = motor.escalation()
+            if esc:
+                nombres.add(esc[1]["key"])
+            faltan = sorted(n for n in nombres if not self.claves.get(n))
+            if faltan:
+                raise RuntimeError(f"Falta {', '.join(faltan)} en .env: el modo real no puede correr así.")
+            self.claves = {n: self.claves[n] for n in nombres}
         store.session()
         try:
             import memory
@@ -324,8 +369,11 @@ class Banco:
             aprobaciones.append(summary)
             reply(True)  # la guardia ya decidió qué se puede hacer
 
-        settings = {"modo": "auto", "engine": {"provider": "deepseek"}, "approval_timeout": 10}
-        eng = engine.Engine({"DEEPSEEK_API_KEY": self.clave or "seco"}, settings, on_event, confirm)
+        settings = {"modo": "auto", "engine": ajustes_motor(self.a), "approval_timeout": 10}
+        if self.seco:
+            settings["engine"] = {"provider": "deepseek", "escalate": False}  # el guion es de un solo modelo
+        claves = dict(self.claves) if not self.seco else {"DEEPSEEK_API_KEY": "seco"}
+        eng = engine.Engine(claves, settings, on_event, confirm)
         logs: list[str] = []
         eng.log = logs.append
         eng.sched.n = self.n
@@ -371,7 +419,7 @@ class Banco:
         for tid in ids:
             key = store.task_key(tid)
             for ev in store.query("SELECT ts, kind, data FROM events WHERE task = ? AND kind IN ('llm_call', "
-                                  "'one_call', 'pista', 'tool_closes', 'error') ORDER BY id", (key,)):
+                                  "'one_call', 'pista', 'tool_closes', 'error', 'escalate') ORDER BY id", (key,)):
                 d = ev["data"] if isinstance(ev["data"], dict) else json.loads(ev["data"] or "{}")
                 if ev["kind"] == "llm_call":
                     llm["llamadas"] += 1
@@ -382,12 +430,14 @@ class Banco:
                     llm["coste_usd"] += d.get("cost") or 0
                     llm["detalle"].append({"tarea": tid, "fin_s": round(ev["ts"] - t0_reloj, 3), "ms": d.get("ms"),
                                            "entrada": d.get("in"), "cache": d.get("hit"), "salida": d.get("out"),
-                                           "con_herramientas": d.get("tools")})
+                                           "con_herramientas": d.get("tools"), "modelo": d.get("model")})
                 elif ev["kind"] == "one_call":
                     una = True
                 elif ev["kind"] == "pista":  # las pistas que el motor añade a un resultado (tokens de más)
                     llm["pistas"] = llm.get("pistas", 0) + 1
                     llm["pistas_chars"] = llm.get("pistas_chars", 0) + int(d.get("chars") or 0)
+                elif ev["kind"] == "escalate":  # la mezcla: pasó al modelo capaz
+                    llm["escalada"] = {"modelo": d.get("model"), "por": d.get("why"), "paso": d.get("step")}
                 elif ev["kind"] == "tool_closes":  # cerrada por el resultado de la herramienta, sin otra llamada
                     llm["cerrada_por_herramienta"] = True
         llm["coste_usd"] = round(llm["coste_usd"], 7)
@@ -451,8 +501,9 @@ class Banco:
             lista = plan(cargar_tareas(), self.a.tareas, self.a.categoria, self.a.solo_reales)
             if self.a.max:
                 lista = lista[:self.a.max]
-            print(f"Banco de Aura · {'seco' if self.seco else 'REAL (DeepSeek)'} · {PLATAFORMA} · {len(lista)} tareas",
-                  flush=True)
+            eng = ajustes_motor(self.a)
+            quien = f"REAL ({eng['provider']}{' / ' + eng['model'] if eng.get('model') else ''})"
+            print(f"Banco de Aura · {'seco' if self.seco else quien} · {PLATAFORMA} · {len(lista)} tareas", flush=True)
             for t, prep in lista:
                 t_ini = time.monotonic()
                 try:
@@ -463,6 +514,7 @@ class Banco:
                     r.update(estado="error_banco", exito=False, error=f"{type(exc).__name__}: {exc}",
                              traza=traceback.format_exc()[-1500:])
                 self.resultados.append(r)
+                gastado = sum((x.get("llm") or {}).get("coste_usd") or 0 for x in self.resultados)
                 if r.get("estado") == "omitida":
                     print(f"  - {t['id']:<22} omitida: {r['motivo']}", flush=True)
                 else:
@@ -476,6 +528,11 @@ class Banco:
                         for d in r.get("verificacion", []):
                             if d.startswith("✗"):
                                 print(f"      {d}", flush=True)
+                tope = getattr(self.a, "tope_usd", 0) or 0
+                if tope and gastado >= tope and (t, prep) != lista[-1]:
+                    print(f"Tope de gasto: {gastado:.4f} USD ≥ {tope} USD; no corro las tareas que faltan.", flush=True)
+                    self.cortada = f"tope {tope} USD alcanzado ({gastado:.4f} USD)"
+                    break
             self.escribir()
         except Exception:  # noqa: BLE001
             traceback.print_exc()
@@ -488,11 +545,16 @@ class Banco:
 
     def escribir(self) -> None:
         engine, desktop = self.engine, self.desktop
-        name, p, model, _k = engine.Engine({}, {"engine": {"provider": "deepseek"}}, None, None).provider()
+        ajustes = {"engine": ajustes_motor(self.a) if not self.seco else {"provider": "deepseek", "escalate": False}}
+        motor = engine.Engine({}, ajustes, None, None)
+        name, p, model, _k = motor.provider()
+        esc = motor.escalation()
         specs = desktop.specs()
         run = {"fecha": time.strftime("%Y-%m-%d %H:%M"), "modo": "seco" if self.seco else "real", "plataforma": PLATAFORMA,
                "motor": {"proveedor": name, "modelo": model if not self.seco else f"{model} (simulado)",
-                         "modo_aura": "auto"},
+                         "modo_aura": "auto",
+                         **({"mezcla": {"proveedor": esc[0], "modelo": esc[2], "tras_pasos": esc[4]}} if esc else {})},
+               **({"cortada": self.cortada} if getattr(self, "cortada", "") else {}),
                "prompt": {"herramientas": len(specs),
                           "chars_herramientas": sum(len(json.dumps(s, ensure_ascii=False, separators=(",", ":")))
                                                     for s in specs),
@@ -516,7 +578,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Banco de pruebas de Aura")
     modo = ap.add_mutually_exclusive_group()
     modo.add_argument("--seco", action="store_true", help="modelo de mentira con guion (por defecto)")
-    modo.add_argument("--real", action="store_true", help="DeepSeek de verdad (cuesta: la clave sale del .env)")
+    modo.add_argument("--real", action="store_true", help="el modelo de verdad (cuesta: la clave sale del .env)")
+    ap.add_argument("--proveedor", default="deepseek", help="real: proveedor de engine.PROVIDERS (deepseek, gemini...)")
+    ap.add_argument("--modelo", default=None, help="real: modelo del proveedor (por defecto el suyo de serie)")
+    ap.add_argument("--mezcla", default=None, help="real: proveedor:modelo al que escalar (\"no\" = sin mezcla; "
+                    "por defecto la del motor)")
+    ap.add_argument("--mezcla-pasos", type=int, default=0, help="real: escalar tras estos pasos del modelo rápido")
+    ap.add_argument("--tope-usd", type=float, default=0.0, help="real: deja de correr tareas al llegar a este gasto")
     ap.add_argument("--tareas", type=lambda s: [x.strip() for x in s.split(",") if x.strip()], default=None)
     ap.add_argument("--categoria", default=None)
     ap.add_argument("--solo-reales", action="store_true", help="solo las tareas marcadas «real» (las representativas)")
@@ -544,11 +612,11 @@ def main() -> int:
         if d in ("", ":0", ":0.0", ":1", ":1.0"):
             print("Linux: usa una pantalla virtual (DISPLAY=:93, ver aura/banco/linux.sh); nunca la del usuario.")
             return 2
-    clave = ""
-    if a.real:
-        clave = clave_deepseek(Path(os.environ.get("AURA_ENV_FILE") or ROOT / ".env"))
-        if not clave:
-            print("Falta DEEPSEEK_API_KEY en .env: el modo real no puede correr.")
+    claves: dict[str, str] = {}
+    if a.real:  # el motor (que se importa luego, ya aislado) toma solo las de su proveedor y su mezcla
+        claves = claves_api(Path(os.environ.get("AURA_ENV_FILE") or ROOT / ".env"))
+        if not claves:
+            print("No hay ninguna *_API_KEY en .env: el modo real no puede correr.")
             return 2
     emb = modelo_embeddings_real()
     ent = entorno_mod.Entorno()
@@ -564,7 +632,7 @@ def main() -> int:
         os.environ["GDK_BACKEND"] = "x11"
         os.environ.pop("WAYLAND_DISPLAY", None)
     sys.path.insert(0, str(CODE))
-    banco = Banco(a, ent, clave)
+    banco = Banco(a, ent, claves)
     try:
         import bucle
         if WINDOWS:

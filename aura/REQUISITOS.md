@@ -126,9 +126,31 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              pistas NO cambiaron a DeepSeek: sigue mandando una herramienta por respuesta y sin frase final. Esa
              corrida dio 6,0 llamadas por tarea y 7/8 porque Windows no dejó traer ventanas al frente (calculadora y
              navegador: «No pude poner delante», ver arriba) y pulsar/escribir tardan ~2 s cada uno.
-       - [ ] Proveedor: comparar con el banco (mismas 8 tareas, corrida real) los modelos con clave disponible
+       - [x] Proveedor: comparar con el banco (mismas 8 tareas, corrida real) los modelos con clave disponible
              (DeepSeek, Gemini Flash, GPT mini, Claude Haiku…): aciertos, llamadas, tiempo y costo; elegir el de
              serie o una mezcla (rápido y barato para lo simple, más capaz si falla). Costo de la comparación < 0,20 USD.
+             Hecho (20/12, Linux en WSL, Xvfb; claves solo de DeepSeek y Gemini: OpenAI, Anthropic y OpenRouter
+             vacías). Tareas: calc_abrir_sumar, form_nombre_guardar, form_completo, ventana_cerrar2,
+             arch_abrir_informe, cmd_tamano_descargas, mem_guardar, multi_dos_pedidos; una corrida por modelo
+             (resultados 2026-12-20_1713..1718_real_linux; en la de DeepSeek Flash cmd_tamano_descargas se repitió
+             sola tras arreglar la guardia del banco, que bloqueaba «du -sh» como si fuera «sh»). Coste a precio de
+             lista (DeepSeek en hora punta; esa noche era hora valle: pagó la mitad).
+             | modelo | ok | llamadas/tarea | en 1 llamada | herr./respuesta | mediana s | total s | modelo s | tokens in (caché) / out | USD |
+             |---|---|---|---|---|---|---|---|---|---|
+             | deepseek-flash | 8/8 | 5,4 | 2 | 1,06 | 4,8 | 49,0 | 47,3 | 278.766 (94 %) / 1.884 | 0,0088 |
+             | deepseek-v4-pro | 7/8 | 4,3 | 2 | 1,22 | 5,7 | 50,6 | 49,3 | 220.075 (92 %) / 2.004 | 0,0410 |
+             | gemini-3.8-flash | 7/8 | 3,5 | 2 | 1,48 | 6,0 | 59,4 | 59,0 | 153.403 (43 %) / 880 | 0,0739 |
+             | gemini-3.5-flash-lite | 6/8 | 3,6 | 2 | 1,45 | 2,8 | 26,7 | 21,8 | 159.310 (44 %) / 1.124 | 0,0319 |
+             | mezcla flash→v4-pro tras 5 pasos | 8/8 | 4,5 | 2 | 1,28 | 4,0 | 44,7 | 41,7 | 230.539 (96 %) / 1.846 | 0,0106 |
+             Fallos: form_completo (ciudad Bogotá en vez de Medellín) en v4-pro y 3.8 Flash; Flash-Lite escribió
+             encima sin borrar en form_completo y dejó la calculadora en «Error» en multi_dos_pedidos. Decisión: DeepSeek
+             Flash sigue de serie (único 8/8 solo, 4-8 veces más barato y más rápido por llamada: ~0,9 s frente a
+             ~1,6 s de v4-pro y ~2,8 s de 3.8 Flash). Gemini agrupa más acciones por respuesta (menos llamadas) pero
+             su caché implícita solo sirvió el 43 % y cuesta 8 veces más (y dobla su precio el 1/1/2027). La mezcla
+             (engine.escalate, apagada de serie) acertó 8/8, pero en las dos tareas donde escaló fue más lenta (calc
+             17,2 s frente a 14,5; multi 9,6 frente a 5,7) aunque calc bajó de 12 a 7 llamadas: la mejora del total
+             viene de tareas que no escalaron (ruido de una sola corrida). Gasto de la comparación ≈ 0,167 USD a precio
+             de lista (≈ 0,14 pagado).
 2. [~] Memoria que acelera (memory.py + store.py v3; pruebas test_memoria_lugares/recetas/lecciones con modelo
        falso y sin el modelo e5, que no está descargado: falta verlo en su escritorio real y con embeddings):
        - [~] Rutas y lugares (carpetas, archivos, apps, webs, ventanas): los guarda; si ya no están, busca; si no
@@ -151,6 +173,15 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
        (comando admin=si; probado sin abrir el aviso real; falta una prueba real con su aprobación)
 6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
        último recurso, contada en el banco de pruebas.
+       - [x] Navegador por la extensión, sin capturas (verificado 20/12 con navegadores de prueba: Edge en Windows,
+             test_navegador_windows; Chrome y Firefox en Linux, test_browser_bridge): pestañas sin tocar las suyas,
+             lectura con títulos, tablas y etiquetas (también sin <label>, shadow DOM y marcos de la misma web),
+             pulsar/escribir/subir por número o por texto visible/etiqueta (ambiguo → pregunta), rellenar varios campos
+             y enviar comprobado (obligatorios, servidor), archivo adjuntado o soltado, avisos nativos de la página y
+             ventanas emergentes como pestaña, esperar a que algo aparezca y desplazar hasta él, vídeo verificado,
+             descargas comprobadas en disco; contraseñas/tarjetas solo por número (permiso). Spec 2318 → 2151 caracteres.
+       - [ ] Lo mismo con sus webs reales (Gmail, YouTube, Netflix…) y su navegador de diario. En este PC Chrome está
+             administrado y no deja cargar extensiones sin publicar (Edge sí): publicarla o permitirla por política.
 
 ## Conectores (20/12) — conectar en 1 a 3 clics
 Lo que pidió: que Aura use los servicios por su API, no por el navegador (revisar Gmail por el navegador es lento y

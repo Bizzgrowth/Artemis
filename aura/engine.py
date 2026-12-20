@@ -68,9 +68,14 @@ def _store(fn: str, *args, **kw) -> None:
 
 
 # USD per 1M tokens: (input cache miss, input cache hit, output). An ESTIMATE for the cost column in the store;
-# settings["prices"] = {model: [miss, hit, out]} overrides it.
-PRICES = {"deepseek-flash": (0.28, 0.028, 0.42), "deepseek/deepseek-flash": (0.28, 0.028, 0.42),
-          "gemini-3.5-flash": (0.30, 0.075, 2.50), "gpt-5-mini": (0.25, 0.025, 2.00),
+# settings["prices"] = {model: [miss, hit, out]} overrides it. List prices checked 2026-12-20: DeepSeek at its peak
+# rate (off-peak, outside 01-04 and 06-10 UTC on weekdays, is half); Gemini 3.6/3.8 Flash until 2026-12-31 (from
+# 2027-01-01 they double: 1.50 / 0.15 / 7.50).
+PRICES = {"deepseek-flash": (0.30, 0.006, 1.20), "deepseek/deepseek-flash": (0.30, 0.006, 1.20),
+          "deepseek-v4-pro": (1.32, 0.044, 3.96),
+          "gemini-3.8-flash": (0.75, 0.075, 3.75), "gemini-3.6-flash": (0.75, 0.075, 3.75),
+          "gemini-3.5-flash": (1.50, 0.15, 9.00), "gemini-3.5-flash-lite": (0.30, 0.03, 2.50),
+          "gemini-3.1-flash-lite": (0.25, 0.025, 1.50), "gpt-5-mini": (0.25, 0.025, 2.00),
           "claude-haiku-5-5": (1.00, 0.10, 5.00)}
 
 
@@ -89,7 +94,8 @@ PROVIDERS = {
     "deepseek": {"base": "https://api.deepseek.com", "key": "DEEPSEEK_API_KEY", "model": "deepseek-flash",
                  "extra": {"thinking": {"type": "disabled"}}},
     "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta/openai", "key": "GEMINI_API_KEY",
-               "model": "gemini-3.5-flash", "extra": {"reasoning_effort": "low"}},
+               "model": "gemini-3.8-flash", "extra": {"reasoning_effort": "low"},  # 3.8 refuses "minimal"
+               "signed_calls": True},
     "openai": {"base": "https://api.openai.com/v1", "key": "OPENAI_API_KEY", "model": "gpt-5-mini", "extra": {}},
     "anthropic": {"base": "https://api.anthropic.com/v1", "key": "ANTHROPIC_API_KEY", "model": "claude-haiku-5-5",
                   "extra": {}},
@@ -97,6 +103,12 @@ PROVIDERS = {
                    "model": "deepseek/deepseek-flash", "extra": {}},
 }
 ROUTER_MODEL = {"deepseek": "deepseek-flash", "openrouter": "deepseek/deepseek-flash"}
+# The mix: a task starts on the fast, cheap model and moves to a more capable one (for the rest of that task) when it
+# needs many steps or its actions keep failing. settings["engine"]["escalate"] = {"provider", "model", "after_steps",
+# "after_fails"} overrides it; False turns it off. None here = no mix by default.
+ESCALATE: dict | None = None
+ESCALATE_STEPS = 4  # model calls on the fast model before a task that is still going moves up
+ESCALATE_FAILS = 2  # failed tool calls in the task that move it up
 
 MAX_STEPS = 10  # model calls per task (one response with several tool calls is one step)
 MAX_STEPS_PROGRESS = 16  # hard ceiling: past MAX_STEPS one more step at a time, only while each step makes progress
@@ -450,6 +462,8 @@ def read_sse(lines, on_content=None, cancelled=lambda: False) -> dict:
                     slot["function"]["name"] = fn["name"]
                 if fn.get("arguments"):
                     slot["function"]["arguments"] += fn["arguments"]
+                if tc.get("extra_content"):  # Gemini: the call's thought signature, which must go back with it
+                    slot["extra_content"] = tc["extra_content"]
             piece = d.get("content")
             if piece:
                 content.append(piece)
@@ -463,6 +477,23 @@ def read_sse(lines, on_content=None, cancelled=lambda: False) -> dict:
         msg["tool_calls"] = calls
     msg["_usage"] = usage
     return msg
+
+
+NO_SIGNATURE = "skip_thought_signature_validator"  # Gemini's documented stand-in for a call it did not sign
+
+
+def sign_calls(messages: list[dict]) -> list[dict]:
+    """Gemini refuses (400) an earlier tool call without its thought signature: a recipe replayed from memory, a call
+    another model made (the mix, history from before a provider switch). Such a response gets the stand-in on its
+    first call; the list and its messages are copied, never changed in place."""
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls") if m.get("role") == "assistant" else None
+        if calls and not any(c.get("extra_content") for c in calls):
+            first = {**calls[0], "extra_content": {"google": {"thought_signature": NO_SIGNATURE}}}
+            m = {**m, "tool_calls": [first, *calls[1:]]}
+        out.append(m)
+    return out
 
 
 class ConnPool:
@@ -529,6 +560,43 @@ class Engine:
         p = PROVIDERS.get(name, PROVIDERS["deepseek"])
         model = eng.get("model") or p["model"]
         return name, p, model, self.env.get(p["key"], "")
+
+    def escalation(self) -> tuple[str, dict, str, str, int, int] | None:
+        """(provider, its config, model, key, after_steps, after_fails) of the mix's capable model, or None: no mix,
+        turned off, the same model as the main one, or (when the key is known to be missing) no key for it."""
+        eng = self.settings.get("engine") or {}
+        esc = eng.get("escalate", ESCALATE)
+        if not esc or not isinstance(esc, dict):
+            return None
+        name = esc.get("provider") or self.provider()[0]
+        p = PROVIDERS.get(name)
+        if p is None:
+            return None
+        model = esc.get("model") or p["model"]
+        main, _p, main_model, _k = self.provider()
+        if (name, model) == (main, main_model):
+            return None
+        key = self.env.get(p["key"], "")
+        if self.env and not key:
+            return None
+        return (name, p, model, key, int(esc.get("after_steps") or ESCALATE_STEPS),
+                int(esc.get("after_fails") or ESCALATE_FAILS))
+
+    def _escalate_if(self, task: Task, step: int) -> None:
+        """After a step: move this task to the capable model when it has used after_steps calls on the fast one, or
+        after_fails of its tool calls failed. Once moved it stays there (and a closing call stays too)."""
+        if getattr(task, "escalated", False) or task.wrap_up:
+            return
+        esc = self.escalation()
+        if esc is None:
+            return
+        fails = sum(1 for c in getattr(task, "calls_log", None) or [] if not c[2])
+        why = ("pasos" if step + 1 >= esc[4] else "fallos" if fails >= esc[5] else "")
+        if why:
+            task.escalated = True
+            self.log(f"  [{task.id}] pasa a {esc[2]} ({why}: {step + 1} pasos, {fails} fallos)")
+            ev("escalate", {"model": esc[2], "provider": esc[0], "why": why, "step": step + 1, "fails": fails},
+               task=task.id)
 
     def ready(self) -> str | None:
         name, p, _m, key = self.provider()
@@ -1244,6 +1312,7 @@ class Engine:
                 self._finish(task, answer, "")
                 return
             self._hint(task, calls)
+            self._escalate_if(task, step)
         self._finish(task, self._summary(task), "")
 
     def _closes_alone(self, task: Task, calls: list) -> str:
@@ -1684,12 +1753,18 @@ class Engine:
     def _body(model: str, p: dict, messages: list[dict], tools: bool = True) -> dict:
         """The request. Key order is the cache order: static (model, tool specs) first, then the messages (system,
         history, this task's dynamic user message), then the per-call options."""
+        if p.get("signed_calls"):
+            messages = sign_calls(messages)
         return {"model": model, "tools": desktop.specs(), "messages": messages,
                 "tool_choice": "auto" if tools else "none", "temperature": 0.2, "stream": True,
                 "stream_options": {"include_usage": True}, **p.get("extra", {})}
 
     def _call(self, task: Task, messages: list[dict], on_content=None, tools: bool = True) -> dict:
         name, p, model, key = self.provider()
+        if getattr(task, "escalated", False):
+            esc = self.escalation()
+            if esc is not None:
+                name, p, model, key = esc[:4]
         if not key:
             raise RuntimeError(f"falta {p['key']} en .env")
         # tools stay in the body (the cached prefix); "none" forbids calling them on the closing answer

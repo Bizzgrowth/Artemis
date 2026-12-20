@@ -48,7 +48,7 @@ DENY_WIN = re.compile(
     r"invoke-item|ii|new-psdrive|enter-pssession|add-type|rundll32|mshta|wscript|cscript)\b|"
     r"hkcu:|hklm:|registry::|\[environment\]|\$env:|%[a-z_]+%|\$home\b|\$profile\b|" + SUBIR + ")")
 DENY_LINUX = re.compile(
-    r"(\b(sudo|su|kill|pkill|killall|systemctl|shutdown|reboot|poweroff|curl|wget|apt|apt-get|dpkg|snap|pip|pip3|"
+    r"((?<![\w-])(sudo|su|kill|pkill|killall|systemctl|shutdown|reboot|poweroff|curl|wget|apt|apt-get|dpkg|snap|pip|pip3|"
     r"npm|xdg-open|gio|xdotool|wmctrl|pactl|amixer|xclip|xsel|nohup|crontab|ssh|scp|eval|exec|python|python3|"
     r"perl|bash|sh|zsh|dbus-send|gsettings|notify-send|setsid|chmod|chown)\b|" + SUBIR + r"|\$\{?(HOME|USER|XDG_\w+)\b|"
     r"\$\(|`)")
