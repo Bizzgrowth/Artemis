@@ -17,7 +17,7 @@ function guess() {  // only a hint: the host reads the real name from the browse
 function connect() {
   if (port) return;
   try {
-    port = B.runtime.connectNative(HOST);
+    port = (globalThis.__auraConnect || (h => B.runtime.connectNative(h)))(HOST);  // __auraConnect: test builds only (browser_build --relay)
   } catch (e) { port = null; return; }
   port.onMessage.addListener(onMsg);
   port.onDisconnect.addListener(() => { void B.runtime.lastError; port = null; st.aura = false; paint(); setTimeout(connect, 3000); });
@@ -42,7 +42,8 @@ B.runtime.onMessage.addListener((m, sender, send) => {
   if (m && m.auraStatus) { send({ ...st, now: Date.now() }); }
   else if (m && m.auraProbe) { send({ out: made >= m.t0 || dlAt >= m.t0 || (sender.tab && navAt[sender.tab.id] >= m.t0) }); }
   else if (m && m.auraOpen) {
-    B.tabs.create({ url: m.url, active: true }).then(t => send({ id: t.id }), e => send({ error: String(e) }));
+    const op = sender && sender.tab ? { openerTabId: sender.tab.id, windowId: sender.tab.windowId, index: sender.tab.index + 1 } : {};
+    B.tabs.create({ url: m.url, active: true, ...op }).then(t => send({ id: t.id }), e => send({ error: String(e) }));
     return true;
   }
 });
@@ -98,7 +99,7 @@ async function toPage(tab, msg) {
   const send = () => B.tabs.sendMessage(tab.id, msg, { frameId: 0 });
   try { return await send(); }
   catch (e) {
-    if (/^(click|type|key)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
+    if (/^(click|type|key|fill|upload)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
     try { await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }); }
     catch (e2) { throw new Error("esta página no permite leerla (interna o de la tienda)"); }
     return await send();
@@ -121,31 +122,41 @@ const sameUrl = (a, b) => { try { const x = new URL(a), y = new URL(b); return x
 // ---- never answer before the page is ready: status complete + DOM quiet (content.js settle), at most 7 s
 const navAt = {};  // tabId -> last time the tab started loading / changed url
 const mine = new Set();  // tabs Aura opened (she may reuse those for the same kind of page)
+const docOf = {};  // tabId -> the page document whose element numbers Aura holds (content.js DOC of the last reply)
+const born = [];   // [{id, t}] tabs created lately (a click that opens one says which)
 let made = 0, dlAt = 0;  // last time a tab was created / a download started (by anything)
-try { B.tabs.onCreated.addListener(() => { made = Date.now(); }); } catch (e) { /* ignore */ }
+try { B.tabs.onCreated.addListener(t => { made = Date.now(); born.push({ id: t.id, t: made }); if (born.length > 20) born.shift(); }); } catch (e) { /* ignore */ }
 try { B.downloads.onCreated.addListener(() => { dlAt = Date.now(); }); } catch (e) { /* ignore */ }
 B.tabs.onUpdated.addListener((id, info) => { if (info.status === "loading" || info.url) navAt[id] = Date.now(); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function ready(id, since, force, max = 7000) {
+// grace: how long a navigation may take to start (a form post: the browser says «loading» only once the server
+// answers); a navigation noticed after the settle is still reported, and waited for
+async function ready(id, since, force, max = 7000, grace = 50) {
   const end = Date.now() + max;
-  if (!force && !(navAt[id] >= since)) await sleep(50);
-  const navigated = !!force || navAt[id] >= since;
+  if (!force) for (const g = Date.now() + grace; !(navAt[id] >= since) && Date.now() < g;) await sleep(25);
+  let navigated = !!force || navAt[id] >= since;
   let tab = null;
-  while (Date.now() < end) {
-    tab = await B.tabs.get(id).catch(() => null);
-    if (!tab || tab.status === "complete") break;
-    await sleep(80);
-  }
+  const loaded = async () => {
+    while (Date.now() < end) {
+      tab = await B.tabs.get(id).catch(() => null);
+      if (!tab || tab.status === "complete") break;
+      await sleep(80);
+    }
+  };
+  await loaded();
   let s = {};
   const left = end - Date.now();
   if (tab && left > 0) {
     try { s = await Promise.race([toPage(tab, { aura: "settle", quiet: navigated ? 350 : 200, max: left, fast: !navigated }), sleep(left + 400).then(() => ({}))]) || {}; }
     catch (e) { /* page without content script (internal): the status was enough */ }
   }
+  if (!navigated && navAt[id] >= since) { navigated = true; s = {}; await loaded(); }
   let media = "";  // the reply of abrir/pulsar already says what the page's video is doing
   if (tab) { try { media = (await Promise.race([toPage(tab, { aura: "mstate" }), sleep(400).then(() => ({}))]) || {}).text || ""; } catch (e) { /* no content script */ } }
   const t2 = await B.tabs.get(id).catch(() => tab);
-  return { media, ms: Date.now() - since, navigated, dialog: !!s.dialog, muts: s.muts || 0, newTab: made >= since, dl: dlAt >= since, title: short(t2 && t2.title, 70), url: short(t2 && t2.url, 90) };
+  const nt = born.filter(x => x.t >= since && x.id !== id).pop();
+  return { media, ms: Date.now() - since, navigated, dialog: s.dialog || "", muts: s.muts || 0, added: s.added || "",
+    newTab: made >= since, newId: nt ? nt.id : null, dl: dlAt >= since, title: short(t2 && t2.title, 70), url: short(t2 && t2.url, 90) };
 }
 const yes = v => /^(si|sí|true|1|yes)$/i.test(String(v === undefined || v === null ? "" : v));
 const secs = ms => (ms / 1000).toFixed(1) + " s";
@@ -154,15 +165,16 @@ function done(r, rd, extra, act) {
   r.title = rd.title; r.url = rd.url;
   const ch = [];
   if (rd.navigated) ch.push("navegó");
-  if (rd.newTab) ch.push("se abrió una pestaña nueva");
+  if (rd.newTab) { ch.push("se abrió una pestaña nueva"); if (rd.newId) r.nuevo = rd.newId; }
   if (rd.dl) ch.push("empezó una descarga");
-  if (rd.dialog) ch.push("hay dialogo abierto: lee");
+  if (rd.dialog) ch.push("hay dialogo abierto" + (rd.dialog !== "si" ? " «" + rd.dialog + "»" : "") + ": lee");
   if (r.changed) ch.push(r.how === "dblclick" ? "se abrió con doble clic" : r.how === "enter" ? "se abrió con Enter" : r.how === "href" ? "navegué a su enlace" : "el contenido cambió");
   else if (rd.muts > 0 && act) ch.push("el contenido cambió");
   r.changed = ch.length > 0;
   const verdict = !act ? (rd.dialog ? " (hay dialogo abierto: lee)" : "")
     : ch.length ? " → cambió: " + ch.join(", ") : " → sin cambios" + (r.hint ? ": " + r.hint : "");
-  r.text = (extra || r.text || "") + verdict + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
+  const now = act && !rd.navigated && rd.added ? " | ahora: «" + rd.added + "»" : "";
+  r.text = (extra || r.text || "") + verdict + now + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
   return r;
 }
 
@@ -194,7 +206,7 @@ try {
     a.push({ url: d.url.slice(0, 600), tipo, ct, size, name: nm, t: Date.now() });
     if (a.length > NET_MAX) a.shift();
   }, { urls: ["<all_urls>"] }, ["responseHeaders"]);
-  B.tabs.onRemoved.addListener(id => { delete net[id]; delete navAt[id]; });
+  B.tabs.onRemoved.addListener(id => { delete net[id]; delete navAt[id]; delete docOf[id]; });
 } catch (e) { /* no webRequest here */ }
 const kb = n => n ? (n >= 1048576 ? (n / 1048576).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB") : "?";
 const netList = (id, tipo) => (net[id] || []).filter(x => !tipo || x.tipo === tipo).slice().reverse();
@@ -324,6 +336,53 @@ async function waitDownload(id, ms) {
   throw new Error("la descarga tardó demasiado");
 }
 
+// The page's own alert/confirm/prompt and window.open, only while Aura acts on it (6 s): an alert is accepted and
+// reported, a confirm/prompt gets the answer she was told (dialogo=) or Cancel, a pop-up the browser would block (a
+// synthetic click is no user gesture) is reported so the browser opens it as a tab. Runs in the page's world; outside
+// that window the page's functions behave as always (he never loses his own dialogs).
+function hookPage(answer, ms) {
+  const K = Symbol.for("aura.hook");
+  let h = window[K];
+  if (!h) {
+    const o = { alert: window.alert, confirm: window.confirm, prompt: window.prompt, open: window.open };
+    h = { until: 0, answer: "" };
+    Object.defineProperty(window, K, { value: h });
+    const tell = d => document.dispatchEvent(new CustomEvent("__aura_hook", { detail: JSON.stringify(d) }));
+    const live = () => Date.now() <= h.until;
+    const wrap = (k, f) => { Object.defineProperty(f, "toString", { value: () => o[k].toString() }); window[k] = f; };
+    wrap("alert", function (msg) { if (!live()) return o.alert.apply(this, arguments); tell({ k: "alert", msg: String(msg === undefined ? "" : msg) }); });
+    wrap("confirm", function (msg) {
+      if (!live()) return o.confirm.apply(this, arguments);
+      const r = /^(aceptar|acepto|si|sí|ok|yes|true|1)$/i.test(h.answer.trim());
+      tell({ k: "confirm", msg: String(msg === undefined ? "" : msg), r }); return r;
+    });
+    wrap("prompt", function (msg, def) {
+      if (!live()) return o.prompt.apply(this, arguments);
+      const ans = h.answer.trim(), r = !ans || /^(cancelar|no)$/i.test(ans) ? null : /^(aceptar|ok|si|sí)$/i.test(ans) ? String(def === undefined ? "" : def) : ans;
+      tell({ k: "prompt", msg: String(msg === undefined ? "" : msg), r }); return r;
+    });
+    wrap("open", function (url) {
+      const w = o.open.apply(this, arguments);
+      if (live() && !w && url) { try { tell({ k: "open", url: new URL(String(url), location.href).href }); } catch (e) { /* bad url */ } }
+      return w;
+    });
+  }
+  h.until = Date.now() + ms; h.answer = String(answer || "");
+}
+async function arm(t, a) {
+  try { await B.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: hookPage, args: [String(a.dialogo || ""), 6000] }); }
+  catch (e) { /* internal page, or no MAIN world here: nothing to hook */ }
+}
+// a download that a click started: wait for it to finish (or say how far it got), the file is checked by Aura
+async function lastDownload(since, ms) {
+  const [it] = await B.downloads.search({ orderBy: ["-startTime"], limit: 1 });
+  if (!it || new Date(it.startTime).getTime() < since - 1000) return null;
+  try { return await waitDownload(it.id, ms); }
+  catch (e) { const [x] = await B.downloads.search({ id: it.id }); return { ...(x || it), _err: String(e.message || e) }; }
+}
+// subir: the file arrives from Aura in pieces (a native message from the host is at most 1 MB)
+const uploads = {};
+
 async function run(cmd, a) {
   switch (cmd) {
     case "ping": return { v: B.runtime.getManifest().version };
@@ -382,7 +441,9 @@ async function run(cmd, a) {
     }
     case "images": {
       const t = await targetTab(a);
-      return await toPage(t, { aura: "images", net: netList(t.id).filter(x => x.tipo === "imagen" || x.tipo === "video").slice(0, 40) });
+      const r = await toPage(t, { aura: "images", net: netList(t.id).filter(x => x.tipo === "imagen" || x.tipo === "video").slice(0, 40) });
+      if (r && r.doc) docOf[t.id] = r.doc;
+      return r;
     }
     case "red": {
       const t = await targetTab(a);
@@ -391,10 +452,25 @@ async function run(cmd, a) {
       const rows = netList(t.id, tipo).filter(x => tipo || x.tipo !== "fuente").slice(0, 25);  // fonts only when asked
       if (!rows.length) return { text: "Sin trafico " + (tipo || "descargable") + " visto en esta pestaña (recarga o reproduce y vuelve a mirar)." };
       const r = await toPage(t, { aura: "reg", items: rows.map(x => ({ url: x.url, k: x.tipo })) });
+      if (r && r.doc) docOf[t.id] = r.doc;
       return { text: rows.map((x, i) => (r && r.ns ? r.ns[i] : "-") + " " + x.tipo + " " + kb(x.size) + " " + (x.ct || "?") + (x.name ? " «" + x.name + "»" : "") + " " +
         (x.url.length > 110 ? x.url.slice(0, 109) + "…" : x.url)).join("\n") };
     }
     case "download": return await download(a);
+    case "upchunk": {
+      const u = uploads[a.id] || (uploads[a.id] = { parts: [], t: Date.now() });
+      u.parts[Number(a.i)] = String(a.data || "");
+      for (const k of Object.keys(uploads)) if (Date.now() - uploads[k].t > 120000) delete uploads[k];
+      return { n: u.parts.length };
+    }
+    case "upload": {
+      const u = uploads[a.id]; delete uploads[a.id];
+      if (!u || u.parts.length !== Number(a.parts) || u.parts.some(x => x === undefined)) throw new Error("el archivo no llegó entero");
+      const t = await targetTab(a), t0 = Date.now();
+      const r = await toPage(t, { aura: "upload", n: a.n, en: a.en, _doc: a.n ? docOf[t.id] : undefined, name: a.name, mime: a.mime, b64: u.parts.join("") });
+      if (r && r.error) throw new Error(r.error);
+      return { ...done(r, await ready(t.id, t0, false, 4000), r.text, true), tab: t.id };
+    }
     case "media": { const t = await targetTab(a); const r = await toPage(t, { aura: "media", ...a }); if (r && r.error) throw new Error(r.error); r.tab = t.id; return r; }
     case "close": {
       const c = await B.tabs.get(Number(a.tab));
@@ -404,13 +480,15 @@ async function run(cmd, a) {
       return { text: "Cerrada «" + short(c.title, 40) + "»." + (now && c.active
         ? " El navegador trajo al frente «" + short(now.title, 50) + "» por su cuenta: no es la que te pidieron; búscala en pestanas." : "") };
     }
-    case "read": case "avisos": case "click": case "type": case "key": case "scroll": {
+    case "read": case "avisos": case "click": case "type": case "key": case "scroll": case "fill": {
       const t = await targetTab(a);
       const t0 = Date.now();
       if ((cmd === "read" || cmd === "avisos") && t.status === "loading") await ready(t.id, t0, true, 6000);
+      if (a.n !== undefined && a.n !== null && a.n !== "" && cmd !== "read") a = { ...a, _doc: docOf[t.id] };
       let r;
-      const acts = /^(click|type|key)$/.test(cmd);
-      const fall = { click: "clic en ", type: "escrito en ", key: "tecla " }[cmd] + (a.n || a.key || "");
+      const acts = /^(click|type|key|fill)$/.test(cmd);
+      if (cmd === "click" || cmd === "key" || (a.enter && (cmd === "type" || cmd === "fill"))) await arm(t, a);
+      const fall = { click: "clic en ", type: "escrito en ", key: "tecla ", fill: "rellené y envié " }[cmd] + (a.n || a.en || a.key || "");
       let stop = false;
       // an action that navigates kills the content script: the reply may never come (Firefox), so also watch the tab
       const nav = acts ? new Promise(res => { const iv = setInterval(() => { if (stop) { clearInterval(iv); } else if (navAt[t.id] >= t0) { clearInterval(iv); res({ _nav: true }); } }, 40); }) : null;
@@ -421,9 +499,20 @@ async function run(cmd, a) {
         if (acts && navAt[t.id] >= t0) r = { text: fall };  // it navigated away
         else throw e;
       } finally { stop = true; }
-      if (r && r.error) throw new Error(r.error);
-      const wait = cmd === "click" || (cmd === "type" && a.enter) || (cmd === "key" && /(^|\+)Enter$/.test(String(a.key)));
-      if (wait) return { ...done(r, await ready(t.id, t0, false), r.text, true), tab: t.id };
+      // a refusal / an ambiguity lists elements of THIS page by number: those numbers are now hers
+      if (r && r.error) { if (r.doc && /^\d+ [a-z]/m.test(r.error)) docOf[t.id] = r.doc; throw new Error(r.error); }
+      if (r && r.doc) docOf[t.id] = r.doc;
+      const wait = cmd === "click" || (a.enter && (cmd === "type" || cmd === "fill")) || (cmd === "key" && /(^|\+)Enter$/.test(String(a.key)));
+      if (wait) {
+        const rd = await ready(t.id, t0, false, 7000, cmd === "click" ? 50 : 350);
+        const out = { ...done(r, rd, r.text, true), tab: t.id };
+        if (rd.dl) {  // the click started a download: its file, finished (Aura checks it on disk)
+          const it = await lastDownload(t0, 15000);
+          if (it && it.state === "complete") { out.text += " | descargado: " + it.filename + " (" + kb(it.fileSize || it.totalBytes) + ")"; out.path = it.filename; }
+          else if (it) out.text += " | descarga sin terminar: " + (it.filename || it.url || "") + (it._err ? " (" + it._err + ")" : "");
+        }
+        return out;
+      }
       const t2 = await B.tabs.get(t.id).catch(() => t);
       r.tab = t.id; r.title = short(t2.title, 70);
       if (cmd !== "read") r.url = short(t2.url, 90);

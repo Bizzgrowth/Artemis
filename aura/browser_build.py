@@ -8,6 +8,10 @@ content.js; the JS has a browser.*/chrome.* shim). Output:
 
     python3 aura/browser_build.py [--out DIR]
 Idempotent; never touches any browser or profile.
+
+Tests only: build(out, relay="ws://127.0.0.1:PORT/") puts RELAY_SHIM in front of background.js, so the extension
+reaches browser_host.py through a local WebSocket relay instead of native messaging (Windows browsers find native
+hosts only through the real HKCU keys, which a test must not write). Release builds never contain it.
 """
 import argparse
 import json
@@ -57,7 +61,7 @@ def make_icons(force: bool = False) -> bool:
 
 
 def source_manifest() -> dict:
-    return json.loads((SRC / "manifest.json").read_text())
+    return json.loads((SRC / "manifest.json").read_text(encoding="utf-8"))
 
 
 def chromium_manifest(m: dict) -> dict:
@@ -73,24 +77,45 @@ def firefox_manifest(m: dict) -> dict:
     return f
 
 
-def _write(dst: Path, manifest: dict) -> None:
+# test builds: a Port-like object over a WebSocket (same messages as native messaging, JSON per frame)
+RELAY_SHIM = """// TEST BUILD: native messaging replaced by a local WebSocket relay (browser_build relay=...)
+globalThis.__auraConnect = () => {
+  const ws = new WebSocket(%s), q = [], onM = [], onD = [];
+  let open = false, dead = false;
+  const bye = () => { if (dead) return; dead = true; onD.forEach(f => { try { f(); } catch (e) { /* ignore */ } }); };
+  ws.onopen = () => { open = true; while (q.length) ws.send(q.shift()); };
+  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onM.forEach(f => f(m)); };
+  ws.onclose = bye; ws.onerror = bye;
+  return { onMessage: { addListener: f => onM.push(f) }, onDisconnect: { addListener: f => onD.push(f) },
+    postMessage: m => { const s = JSON.stringify(m); if (open) ws.send(s); else q.push(s); }, disconnect: () => ws.close() };
+};
+"""
+
+
+def _write(dst: Path, manifest: dict, relay: str | None = None) -> None:
     if dst.exists():
         shutil.rmtree(dst)
     dst.mkdir(parents=True)
     for n in FILES:
         shutil.copy2(SRC / n, dst / n)
+    if relay:
+        bg = dst / "background.js"
+        bg.write_bytes((RELAY_SHIM % json.dumps(relay) + bg.read_text(encoding="utf-8")).encode("utf-8"))
     shutil.copytree(SRC / "icons", dst / "icons")
-    (dst / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    (dst / "manifest.json").write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
-def build(out: Path | None = None) -> dict[str, Path]:
+def build(out: Path | None = None, relay: str | None = None) -> dict[str, Path]:
+    """relay: tests only (see RELAY_SHIM); never for a build anyone installs."""
+    if relay and not out:
+        raise ValueError("a relay build goes to its own folder, never to browser_ext/dist")
     out = out or SRC / "dist"
     if not make_icons():
         raise SystemExit("faltan los iconos y no hay GdkPixbuf para generarlos")
     m = source_manifest()
     res = {"chromium": out / "chromium", "firefox": out / "firefox"}
-    _write(res["chromium"], chromium_manifest(m))
-    _write(res["firefox"], firefox_manifest(m))
+    _write(res["chromium"], chromium_manifest(m), relay)
+    _write(res["firefox"], firefox_manifest(m), relay)
     z = out / "aura-bridge-firefox.zip"
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
         for p in sorted(res["firefox"].rglob("*")):

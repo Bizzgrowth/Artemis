@@ -29,6 +29,7 @@ import threading
 import time
 
 WINDOWS = sys.platform == "win32"
+MAX_REQ = 1 << 20  # one request line: a file for «subir» comes in pieces of ~700 KB (a native message to the browser is at most 1 MB)
 TIMEOUT = 2.8  # default: a command the extension does not answer by then fails (Aura's limit is 3 s); a request may ask for more ("timeout", max 45 s) when it waits for the page
 
 
@@ -139,8 +140,8 @@ def serve_client(conn: socket.socket, token: str | None = None) -> None:
     try:
         conn.settimeout(5)  # reading the request only
         buf = b""
-        while b"\n" not in buf and len(buf) < 65536:
-            chunk = conn.recv(8192)
+        while b"\n" not in buf and len(buf) < MAX_REQ:
+            chunk = conn.recv(65536)
             if not chunk:
                 break
             buf += chunk

@@ -56,11 +56,28 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
 
 ## Qué hace (y límites)
 
-- Pestañas de todos los navegadores, leer (diálogo primero, fondo inerte, compacto), pulsar/escribir con eventos reales
-  (hover/foco antes del clic, tecla a tecla), `imagenes`, `descargar` (a la carpeta de descargas del navegador, subcarpeta
-  `Aura/`), `red` (tráfico multimedia/json visto, solo lectura). `abrir` reutiliza la pestaña del mismo sitio.
+- Pestañas de todos los navegadores, leer (diálogo primero, fondo inerte, compacto: títulos `#`, tablas por filas,
+  campos con su etiqueta; shadow DOM y marcos de la misma web), pulsar/escribir con eventos reales (hover/foco antes del
+  clic, tecla a tecla), `imagenes`, `descargar` (a la carpeta de descargas del navegador), `red` (tráfico multimedia/json
+  visto, solo lectura). `abrir` reutiliza la pestaña del mismo sitio solo si no muestra otra cosa.
+- Por número (de leer, estable mientras la página siga; un número de otra página se rechaza) o por `en=` (texto visible
+  o etiqueta: si coincide con varios, devuelve los candidatos con su fila). `leer en=` busca en toda la página y espera
+  hasta 8 s a que aparezca. `rellenar campos={etiqueta: valor}` (texto, desplegable, casillas, grupos de opciones,
+  fechas, listas de sugerencias) con `enter=si` envía el formulario solo si es válido. `subir archivo=` lo pone en el
+  campo de archivo o lo suelta en la zona de arrastrar (la extensión recibe los bytes en trozos de 700 KB).
+- `alert`/`confirm`/`prompt` y `window.open` de la página se atienden solo durante 6 s tras una acción de Aura (en el
+  mundo de la página, `scripting` MAIN): aviso aceptado y contado, pregunta respondida con `dialogo=` (si no, Cancelar),
+  emergente abierta como pestaña. Fuera de ese momento la página se comporta como siempre.
+- Contraseñas, códigos, tarjetas y botones que envían un login o un pago: nunca por `en=` ni `rellenar`; solo por su
+  número, cuando Aura ya conoce esos hechos del DOM (así el permiso de sus modos se pide siempre).
 - Los eventos son sintéticos (`isTrusted=false`): algunas webs muy estrictas pueden ignorarlos; los menús que solo se
   abren con `:hover` de CSS no se pueden activar sin ratón real.
 - Las páginas internas (`brave://`, `about:`, tiendas de extensiones) no se pueden leer ni controlar.
+- Marcos de otro sitio (pagos, anuncios, inserciones) no se leen. En un Chrome administrado por una empresa la política
+  puede prohibir extensiones sin publicar («Loading of unpacked extensions is disabled by the administrator»).
+
+Pruebas: `aura/tests/test_browser_bridge.py` (Linux, Xvfb: Brave, Chrome, Firefox) y `aura/tests/test_navegador_windows.py`
+(Windows: un Edge propio con perfil temporal y sin cabeza; la extensión de prueba llega al host por un relé WebSocket
+local, `browser_build.build(relay=...)`, porque en Windows el navegador solo encuentra el host por el registro real).
 - Sockets: `$XDG_RUNTIME_DIR/aura-browser-<navegador>-<pid>.sock` (modo 600), uno por navegador.
   La clave privada de la extensión Chromium está en `~/.local/share/aura/browser_ext_key.pem` (fuera del repo).

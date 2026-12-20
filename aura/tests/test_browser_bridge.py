@@ -176,13 +176,30 @@ rD.addEventListener('contextmenu',e=>{e.preventDefault();document.getElementById
 mi.onclick=()=>{location.href='/dl/report.pdf'};
 </script></body>"""
 
+FORM2 = """<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Formulario dos</title></head><body>
+<h1>Alta</h1><h2>Datos</h2>
+<form id="g" onsubmit="event.preventDefault();out.textContent='alta:'+[nombre.value,correo.value,pais.value,
+ [...document.querySelectorAll('[name=plan]')].find(x=>x.checked)?.value,bol.checked,adj.files[0]?.name].join('|')">
+<label>Nombre <input id="nombre" required></label><div>Correo</div><input id="correo" type="email">
+<label for="pais">Pais</label><select id="pais"><option value="">-</option><option value="co">Colombia</option><option value="mx">Mexico</option></select>
+<fieldset><legend>Plan</legend><label><input type="radio" name="plan" value="basico"> Basico</label><label><input type="radio" name="plan" value="pro"> Pro</label></fieldset>
+<label><input type="checkbox" id="bol"> Boletin</label><label>Adjunto <input type="file" id="adj"></label>
+<button type="submit">Dar de alta</button></form><div id="out">alta:-</div>
+<table><tr><th>Plan</th><th>Precio</th></tr><tr><td>Basico</td><td>9</td><td><button onclick="v.textContent='visto basico'">Ver</button></td></tr>
+<tr><td>Pro</td><td>29</td><td><button onclick="v.textContent='visto pro'">Ver</button></td></tr></table><div id="v">-</div>
+<button onclick="out.textContent=confirm('Borrar todo?')?'borrado':'conservado'">Borrar todo</button>
+<button onclick="window.open('page2.html')">Emergente</button>
+<x-caja></x-caja>
+<script>customElements.define('x-caja',class extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'open'});
+r.innerHTML='<button>Dentro</button>';r.querySelector('button').onclick=()=>{out.textContent='shadow-ok'}}});</script>
+</body></html>"""
+
 PLAYER = """<!doctype html><title>Reproductor</title><body><h1>Reproductor</h1>
 <video id="v" autoplay muted loop playsinline width="320" height="180" src="tone.wav"></video></body>"""
 
 
 def wav(secs=60, rate=8000):
     import math
-    import struct
     import wave
     import io
     b = io.BytesIO()
@@ -248,6 +265,7 @@ def start_site():
     (SITE / "files.html").write_text(FILES)
     (SITE / "docs.html").write_text(DOCS)
     (SITE / "player.html").write_text(PLAYER)
+    (SITE / "form2.html").write_text(FORM2)
     (SITE / "tone.wav").write_bytes(wav())
     (SITE / "doc.pdf").write_bytes(b"%PDF-1.4\n% doc\n" + b"y" * 3000 + b"\n%%EOF\n")
     (SITE / "video").mkdir(exist_ok=True)
@@ -441,8 +459,8 @@ class Base(unittest.TestCase):
 
     def n_of(self, digest, label, role=None):
         for ln in digest.splitlines():
-            m = re.match(r'(\d+) (\w+) "' + re.escape(label) + '"', ln)
-            if m and (role is None or m.group(2) == role):
+            m = re.match(r'(\d+) ([\w:]+) "' + re.escape(label) + '"', ln)  # typed inputs read as «input:password»
+            if m and (role is None or m.group(2).split(":")[0] == role):
                 return m.group(1)
         self.fail(f"{label!r} not in digest:\n{digest}")
 
@@ -767,7 +785,7 @@ class Base(unittest.TestCase):
         tab = self._media()
         d = self.nav(accion="leer")
         c = self.ab.categoria
-        self.assertRegex(d, r'input "Clave".*\[pw\]')
+        self.assertRegex(d, r'input:password "Clave".*\[pw\]')
         self.assertRegex(d, r'button "Entrar".*\[login\]')
         self.assertRegex(d, r'input "Numero tarjeta".*\[pago\]')
         self.assertRegex(d, r'button "Confirmar".*\[pago\]')
@@ -900,7 +918,6 @@ class Base(unittest.TestCase):
         self.assertIn("doc.pdf", only)
         self.assertNotIn("data.json", only)
         self.assertNotIn("master.m3u8", only)
-        rows = {m.group(2): m.group(1) for m in re.finditer(r"(?m)^(\d+) \w+ \S+ \S+ (?:«[^»]*» )?\S*?/([\w.]+)$", only + "\n" + allr)}
         pdf = re.search(r"(?m)^(\d+) documento .*doc\.pdf$", allr).group(1)
         r = self.nav(accion="descargar", n=pdf)
         f = Path(re.search(r"ruta (\S+)", r).group(1))
@@ -921,6 +938,41 @@ class Base(unittest.TestCase):
         self.assertTrue(f.name.startswith("informe"), f)
         self.assertEqual(f.read_bytes()[:5], b"%PDF-")
         self.assertTrue(str(f).startswith(str(dl)))
+        self.nav(accion="cerrar_pestana", tab=tab)
+        self.home()
+
+    def test_27_by_text_fill_upload_dialogs(self):
+        """en= (visible text / label), rellenar, subir, the page's confirm, pop-ups as tabs, shadow DOM, stale numbers."""
+        r = self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/form2.html", nueva="si")
+        tab = re.search(r"tab (\S+)", r).group(1)
+        d = self.nav(accion="leer")
+        self.assertIn("# Alta", d)  # headings marked
+        self.assertIn("Plan | Precio", d)  # tables as rows
+        self.assertRegex(d, r'(?m)^\d+ button "Ver" \(en: Pro')  # same name: its row tells them apart
+        r = self.ab.navegador({"accion": "pulsar", "en": "Ver"})
+        self.assertFalse(r["ok"])
+        self.assertIn("coincide con 2", r["text"])
+        r = self.nav(accion="rellenar", campos={"Nombre": "Ana", "Correo": "ana@x.co", "Pais": "Mexico", "Plan": "Pro",
+                                                 "Boletin": "si"})
+        self.assertEqual(r.count("✓"), 5, r)
+        up = SCRATCH / "nota.txt"
+        up.write_text("hola")
+        self.assertIn("adjunté «nota.txt»", self.nav(accion="subir", en="Adjunto", archivo=str(up)))
+        r = self.nav(accion="pulsar", en="Dar de alta")
+        self.assertIn("alta:Ana|ana@x.co|mx|pro|true|nota.txt", r + self.nav(accion="leer", en="alta:"))
+        r = self.nav(accion="pulsar", en="Borrar todo")
+        self.assertIn("respondí Cancelar", r)
+        self.assertIn("conservado", self.nav(accion="leer", en="conservado"))
+        self.assertIn("respondí Aceptar", self.nav(accion="pulsar", en="Borrar todo", dialogo="aceptar"))
+        self.assertIn("shadow-ok", self.nav(accion="pulsar", en="Dentro") + self.nav(accion="leer", en="shadow-ok"))
+        r = self.nav(accion="pulsar", en="Emergente")
+        self.assertIn("pestaña nueva tab", r)
+        self.nav(accion="cerrar_pestana", tab=re.search(r"pestaña nueva tab (\S+)", r).group(1))
+        n = self.n_of(self.nav(accion="leer", tab=tab), "Dar de alta")
+        self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/form2.html?x=2", nueva="no", tab=tab)
+        r = self.ab.navegador({"accion": "pulsar", "n": n, "tab": tab})  # a number from before it navigated
+        self.assertFalse(r["ok"])
+        self.assertIn("la página es otra", r["text"])
         self.nav(accion="cerrar_pestana", tab=tab)
         self.home()
 
