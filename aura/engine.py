@@ -883,6 +883,10 @@ class Engine:
                 self.history = []
             self.last_turn = time.monotonic()
             hist = list(self.history)
+        repeats: dict[str, int] = {}
+        finished, replayed, recipe = self._replay(task, repeats)  # MEMORIA: a known request, done without the model
+        if finished:
+            return
         state, hint = self._context(task.text)
         others = [t.row() for t in self.sched.active() if t is not task]
         if mejoras is not None:
@@ -906,15 +910,15 @@ class Engine:
         if memory is not None:  # relevant memories and past outcomes, in the USER message (the system prompt stays cached)
             try:
                 key = store.task_key(task.id) if store is not None else None
-                mem = memory.context_for(task.text, 300, exclude_tasks={key} if key else ())
+                mem = memory.context_for(task.text, 300, exclude_tasks={key} if key else (),
+                                         exclude_recipes={recipe} if recipe else ())
             except Exception as exc:  # noqa: BLE001
                 self.log(f"  [{task.id}] memoria: {exc}")
         block += f"\n\n{mem}" if mem else ""
         hint = f"\n{hint}" if hint else ""
         user = {"role": "user", "content": f"{task.text}{hint}{block}\n\n[Estado del escritorio ahora] (modo: {self.mode()})"
                                            f"\n{state}"}
-        task.messages = [{"role": "system", "content": self.system()}, *hist, user]
-        repeats: dict[str, int] = {}
+        task.messages = [{"role": "system", "content": self.system()}, *hist, user, *replayed]
         nudged = False
         self._emit(task, "thinking")
         for step in range(MAX_STEPS):
@@ -1037,6 +1041,71 @@ class Engine:
                 self._finish(task, answer, " ".join(stream.spoken) if speak else "")
                 return
         self._finish(task, self._summary(task), "")
+
+    def _replay(self, task: Task, repeats: dict) -> tuple[bool, list, int | None]:
+        """MEMORIA (recetas): the same request as one that worked before, made only of safe acts (open, focus,
+        media, volume: memory.replayable): run its steps without asking the model. Every step goes through
+        _one_tool (the same mode policy and approvals as any call) and its result is checked; at the first
+        difference it stops and the loop goes on from there, with those calls and results in its messages.
+        Returns (finished, messages, recipe id)."""
+        if memory is None or task.source == "claude" or not task.inbox.empty():
+            return False, [], None
+        try:
+            plan = memory.replay_plan(task.text)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"  [{task.id}] receta: {exc}")
+            return False, [], None
+        if not plan:
+            return False, [], None
+        t0 = time.monotonic()
+        calls = [{"id": f"receta_{i}", "type": "function",
+                  "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}
+                 for i, (n, a) in enumerate(plan["steps"])]
+        outer, task.messages = task.messages, []
+        hands = any(self._is_hands(c) for c in calls)
+        done, why = 0, ""
+        try:
+            if hands:
+                task.needs_hands = True
+                wins = self._windows_of(calls)
+                self._wait_windows(task, wins)
+                self._take_hands(task)
+                task.windows |= wins
+            for call in calls:
+                self._checkpoint(task)
+                task.turn = []
+                task.messages.append({"role": "assistant", "content": None, "tool_calls": [call]})
+                stop = self._one_tool(task, call, repeats)
+                if stop or not task.turn or not task.turn[-1][2]:
+                    why = str(task.messages[-1].get("content") or "")[:200]
+                    break
+                done += 1
+            if hands:
+                w = getattr(desktop, "_target_xid", 0)
+                if w:
+                    task.window = w
+                    task.windows.add(f"{w:#x}")
+        finally:
+            if hands:
+                self.sched.hands.release(task)
+            msgs, task.messages = task.messages, outer
+        ok = done == len(calls)
+        ms = (time.monotonic() - t0) * 1000
+        try:
+            memory.replay_result(plan["id"], ok, done, ms, plan.get("llm_calls") or 0, task=task.id, why=why)
+        except Exception:  # noqa: BLE001
+            pass
+        if ok:
+            answer = clean_speech(plan.get("answer") or "")
+            if not answer or len(answer) > ACK_MAX or INTENT.match(answer) or SILENT.match(answer):
+                answer = "Listo."
+            self.log(f"  [{task.id}] receta repetida sin el modelo ({done} pasos, {ms:.0f} ms): {answer[:60]}")
+            self._finish(task, answer, "")
+            return True, [], plan["id"]
+        self.log(f"  [{task.id}] receta: falló el paso {done + 1}; sigue el modelo")
+        msgs.append({"role": "user", "content": f"[Memoria] Repetí lo que funcionó la otra vez y el paso {done + 1} "
+                                                "no salió: sigue desde ahí sin repetir lo que ya salió bien."})
+        return False, msgs, plan["id"]
 
     @staticmethod
     def _closes(task: Task, calls: list, content: str) -> bool:

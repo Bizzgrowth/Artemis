@@ -2238,18 +2238,64 @@ def comando(a: dict, confirm=None) -> dict:
     cmd = (a.get("comando") or "").strip()
     if not cmd:
         return R("Falta el comando.", False)
-    if not is_safe(cmd):
-        if confirm is None or not confirm(f"Ejecutar: {cmd[:80]}"):
+    admin = comun.yes(a.get("admin"))
+    if admin or not is_safe(cmd):
+        what = "Ejecutar como administrador" if admin else "Ejecutar"
+        if confirm is None or not confirm(f"{what}: {cmd[:80]}"):
             return R("El usuario no confirmó el comando; no lo ejecuté.", False)
     cwd = os.path.expandvars(os.path.expanduser(a.get("carpeta") or "~"))
     try:
         timeout = max(1, min(int(a.get("timeout") or 30), 600))
     except ValueError:
         timeout = 30
+    if admin:
+        return _comando_admin(cmd, cwd, timeout, a.get("_cancel"), a.get("_progress"))
     # Streamed: _progress(seconds, last output line) every 2 s; _cancel() stops it and everything it started.
     argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", PS_PRELUDE + cmd]
     return comun.run_streamed(argv, cwd, timeout, a.get("_cancel"), a.get("_progress"), _kill,
                               creationflags=0x08000000)  # CREATE_NO_WINDOW
+
+
+def _comando_admin(cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict:
+    """As administrator: Windows shows its own UAC prompt (the user approves or cancels it, never Aura). The
+    elevated PowerShell writes its output and exit code to files we read back (it cannot write into our pipe)."""
+    import tempfile
+    from pathlib import Path
+    d = Path(tempfile.mkdtemp(prefix="aura-admin-"))
+    out, rc_f, script = d / "salida.txt", d / "codigo.txt", d / "orden.ps1"
+    folder = cwd if os.path.isdir(cwd) else str(Path.home())
+    script.write_text(
+        PS_PRELUDE + f"Set-Location -LiteralPath '{folder.replace(chr(39), chr(39) * 2)}'\n"
+        f"$code = 0\ntry {{\n& {{\n{cmd}\n}} *> '{out}'\nif ($LASTEXITCODE) {{ $code = $LASTEXITCODE }}\n}} "
+        f"catch {{ $_ | Out-File -Append -Encoding utf8 '{out}'; $code = 1 }}\n"
+        f"Set-Content -Encoding ascii '{rc_f}' $code\n", encoding="utf-8-sig")
+    launch = (f"try {{ Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
+              f"'-NoProfile','-ExecutionPolicy','Bypass','-File','\"{script}\"' -ErrorAction Stop }} "
+              f"catch {{ Write-Output 'AURA_UAC_CANCELADO'; exit 2 }}")
+    res = comun.run_streamed(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", launch], None, timeout,
+                             cancel, progress, _kill, creationflags=0x08000000)
+    text = ""
+    try:
+        text = comun.decode_output(out.read_bytes()).strip() if out.exists() else ""
+        rc = int((rc_f.read_text(encoding="ascii", errors="ignore").strip() or "1")) if rc_f.exists() else None
+    except (OSError, ValueError):
+        rc = None
+    finally:
+        for f in (out, rc_f, script):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    if "AURA_UAC_CANCELADO" in res.get("text", ""):
+        return R("No se ejecutó: el aviso de administrador de Windows se canceló (o no lo aprobaste).", False)
+    if rc is None:
+        return R(res.get("text") or "No pude ejecutarlo como administrador.", False)
+    return R(f"(código {rc}, como administrador)\n{text[-5000:]}" if text else f"(código {rc}, como administrador, "
+             "sin salida)", rc == 0)
 
 
 def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict | None:
@@ -2451,4 +2497,4 @@ comun.instalar(globals(), {
     "anclar": anclar, "desanclar": desanclar, "mover_icono": mover_icono, "leer_pagina": leer_pagina,
     "borrar_dibujos": borrar_dibujos,
     "buscar_archivos": _wrap(st.buscar_archivos), "abrir_archivo": _wrap(st.abrir_archivo),
-}, st.norm, comando, ver_pantalla, overrides={"comando": "Comando de PowerShell; si cambia algo pide confirmación."})
+}, st.norm, comando, ver_pantalla, overrides={"comando": "Comando de PowerShell; si cambia algo pide confirmación; admin=si como administrador."})

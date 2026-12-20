@@ -496,6 +496,9 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
         return "lectura"
     if name in ("comando", "terminal_escribir"):
         cat = classify_command(str(a.get("comando") or a.get("texto") or ""), safe_cmd)
+        if name == "comando" and _fold(str(a.get("admin") or "")) in ("si", "true", "1", "yes") \
+                and cat in ("comando", "comando_lectura"):
+            cat = "ajustes_sistema"  # as administrator: a system change, whatever the command
         return cat
     if name == "agente_terminal":
         return "agente"

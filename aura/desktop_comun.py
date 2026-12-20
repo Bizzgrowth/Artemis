@@ -88,7 +88,8 @@ SPECS: dict[str, tuple[str, dict]] = {
     "apps_instaladas": ("Apps instaladas.", P(filtro="?")),
     "archivos": ("Busca (nombre) o abre (ruta) archivos.", P(buscar="?", abrir="?")),
     "portapapeles": ("Lee o copia (texto) el portapapeles.", P(texto="?")),
-    "comando": ("Comando bash; si cambia algo pide confirmación.", P(comando="", carpeta="?", timeout="?")),
+    "comando": ("Comando bash; si cambia algo pide confirmación; admin=si como administrador.",
+                P(comando="", carpeta="?", timeout="?", admin="?")),
     "terminal_escribir": ("Teclea una orden en la terminal que el usuario nombró (+Intro); no mensajes a quien te "
                           "programa (canal).", P(texto="", ventana="", enter="?no")),
 }

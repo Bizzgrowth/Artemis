@@ -28,7 +28,8 @@ Developer CLI (read-only):
     python3 store.py sql "SELECT kind, count(*) FROM events GROUP BY 1"
     python3 store.py tail [kind] [-n 30]      python3 store.py task <id>      python3 store.py search <text>
     python3 store.py stats                    python3 store.py tasks [-n 20]  python3 store.py mejoras
-Views for SQL: v_events, v_tools, v_llm, v_cost_daily, v_tasks.
+    python3 store.py lugares [-n 30]          python3 store.py recetas [-n 30]   (memory.py: places, recipes)
+Views for SQL: v_events, v_tools, v_llm, v_cost_daily, v_tasks. Tables: places, recipes (memory.py).
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ from pathlib import Path
 import rutas  # noqa: E402
 
 DB_PATH = Path(os.environ.get("AURA_DB") or rutas.data("aura.db"))
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 TEXT_MAX = 4000  # event text kept whole up to this; longer: head + tail
 TEXT_HEAD, TEXT_TAIL = 2500, 1000
 DATA_STR_MAX = 2000  # each string inside data
@@ -150,6 +151,41 @@ MIGRATIONS: list[str] = [
     ALTER TABLE improvements ADD COLUMN kind TEXT;
     ALTER TABLE improvements ADD COLUMN effort TEXT;
     CREATE INDEX IF NOT EXISTS imp_job ON improvements(job, id);
+    """,
+    # 3: memory that makes her faster (memory.py): places she found or opened, recipes (tool sequences that
+    # worked for a request). Lessons are memories of kind 'lesson' (no new table). Rows are never deleted:
+    # «olvidar» / a stale place / a wrong recipe only set active = 0.
+    """
+    CREATE TABLE IF NOT EXISTS places(
+        id INTEGER PRIMARY KEY, ts REAL, kind TEXT, target TEXT NOT NULL, tnorm TEXT, names TEXT, tool TEXT,
+        args TEXT, uses INTEGER DEFAULT 1, last_used REAL, missing INTEGER DEFAULT 0, active INTEGER DEFAULT 1,
+        source TEXT, data TEXT, UNIQUE(kind, tnorm));
+    CREATE INDEX IF NOT EXISTS places_active ON places(active, last_used);
+    CREATE VIRTUAL TABLE IF NOT EXISTS places_fts USING fts5(
+        names, target, content='places', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+    CREATE TRIGGER IF NOT EXISTS places_ai AFTER INSERT ON places BEGIN
+        INSERT INTO places_fts(rowid, names, target) VALUES (new.id, new.names, new.target);
+    END;
+    CREATE TRIGGER IF NOT EXISTS places_au AFTER UPDATE OF names, target ON places BEGIN
+        INSERT INTO places_fts(places_fts, rowid, names, target) VALUES ('delete', old.id, old.names, old.target);
+        INSERT INTO places_fts(rowid, names, target) VALUES (new.id, new.names, new.target);
+    END;
+
+    CREATE TABLE IF NOT EXISTS recipes(
+        id INTEGER PRIMARY KEY, ts REAL, request TEXT, tmpl TEXT UNIQUE, slots TEXT, steps TEXT, answer TEXT,
+        task TEXT, llm_calls INTEGER DEFAULT 0, ok INTEGER DEFAULT 1, fails INTEGER DEFAULT 0,
+        replay INTEGER DEFAULT 1, replays INTEGER DEFAULT 0, hints INTEGER DEFAULT 0, saved_calls INTEGER DEFAULT 0,
+        last_used REAL, active INTEGER DEFAULT 1, data TEXT);
+    CREATE INDEX IF NOT EXISTS recipes_task ON recipes(task);
+    CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5(
+        request, content='recipes', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+    CREATE TRIGGER IF NOT EXISTS recipes_ai AFTER INSERT ON recipes BEGIN
+        INSERT INTO recipes_fts(rowid, request) VALUES (new.id, new.request);
+    END;
+    CREATE TRIGGER IF NOT EXISTS recipes_au AFTER UPDATE OF request ON recipes BEGIN
+        INSERT INTO recipes_fts(recipes_fts, rowid, request) VALUES ('delete', old.id, old.request);
+        INSERT INTO recipes_fts(rowid, request) VALUES (new.id, new.request);
+    END;
     """,
 ]
 
@@ -559,7 +595,7 @@ def task_state(task, state: str, **fields) -> int:
 
 def _target(args: dict) -> str:
     for k in ("nombre", "url_o_busqueda", "app", "ventana", "titulo", "pestana", "archivo", "id", "que", "xid",
-              "comando", "agente", "accion"):
+              "comando", "agente", "accion", "abrir", "buscar", "ruta", "url", "filtro"):
         v = (args or {}).get(k)
         if v not in (None, ""):
             return str(v)[:80]
@@ -710,6 +746,8 @@ def stats() -> dict:
             "session": _S.session, "tasks": con.execute("SELECT count(*) FROM tasks").fetchone()[0],
             "memories": con.execute("SELECT count(*) FROM memories WHERE active = 1").fetchone()[0],
             "improvements": con.execute("SELECT count(*) FROM improvements").fetchone()[0],
+            "places": con.execute("SELECT count(*) FROM places WHERE active = 1").fetchone()[0],
+            "recipes": con.execute("SELECT count(*) FROM recipes WHERE active = 1").fetchone()[0],
             "write_errors": _S.errors}
 
 
@@ -780,6 +818,12 @@ def _cli(argv: list[str]) -> int:
         _print_rows(query("SELECT id, coalesce(job, 'mejora') AS job, datetime(ts,'unixepoch','localtime') AS time, "
                           "state, provider, model, effort, kind, reason, cost_usd, changed, error FROM improvements "
                           "ORDER BY id DESC LIMIT ?", (n,)), 300)
+    elif cmd == "lugares":
+        _print_rows(query("SELECT id, kind, active, missing, uses, datetime(last_used,'unixepoch','localtime') AS used, "
+                          "names, target FROM places ORDER BY last_used DESC LIMIT ?", (n,)), 260)
+    elif cmd == "recetas":
+        _print_rows(query("SELECT id, active, replay, ok, fails, replays, hints, saved_calls, llm_calls, tmpl, steps "
+                          "FROM recipes ORDER BY coalesce(last_used, ts) DESC LIMIT ?", (n,)), 300)
     elif cmd == "stats":
         s = stats()
         s["first"], s["last"] = _fmt_ts(s["first"]), _fmt_ts(s["last"])

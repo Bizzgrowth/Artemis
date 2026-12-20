@@ -7,6 +7,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if sys.platform != "linux":  # the Linux tab switcher (AT-SPI + xdotool); Windows' is in test_windows_desktop.py
+    print("skip: solo Linux")
+    sys.exit(0)
 import system_tools as st  # noqa: E402
 
 FAILS = 0

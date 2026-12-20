@@ -5,6 +5,16 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 1.3.0 · 2026-12-20
+- [permisos] Comandos como administrador (admin=si): el sistema te pide permiso con su propio aviso (UAC en Windows, contraseña de polkit en Linux); Aura nunca se lo salta y sus 3 modos siguen decidiendo si pregunta antes.
+- [memoria] Lugares: recuerda dónde está lo que abrió o encontró (archivos, carpetas, apps, webs, ventanas) con las palabras con que se lo pediste; antes de usarlo comprueba que sigue ahí y, si ya no está, lo busca y, si no aparece, te pregunta.
+- [memoria] Recetas: lo que funcionó para un pedido se repite. Si pides exactamente lo mismo y son pasos seguros (abrir, enfocar, música, volumen), lo hace sin consultar al modelo (0 llamadas); si algo sale distinto, sigue pensando desde ahí. Para pedidos parecidos le llega una pista corta («Lo resolviste así antes: …»).
+- [memoria] Lecciones: guarda qué falló, por qué y qué funcionó después (también cuando la corriges) y lo consulta antes de actuar en pedidos parecidos para no repetir el error.
+- [mejoras] Una mejora que falla ya no avisa a la primera: lo reintenta sola con el error a la vista (más turnos y esfuerzo, luego otro agente; 2 reintentos, ajuste «mejora_reintentos»). Solo si se agotan dice en una o dos frases qué falló, qué probó y qué necesita.
+- [mejoras] Cada mejora se verifica antes de darla por buena: que cambió algo, que compila, sus pruebas (TEST:, y las PRUEBA: que escriba el agente) y que el fallo ya no se reproduce (REPRO:); si no, se deshace y se reintenta.
+- [mejoras] Se aplican de verdad: al terminar se reinicia en el siguiente momento tranquilo (como mucho 2 min sin conversación, nunca con una tarea, una pregunta o mientras habla), y al arrancar comprueba que lo que corre es el cambio y dice «Hecho y aplicado: …»; si no, se reinicia una vez más y, si sigue sin estar, lo dice con la causa.
+- [mejoras] El semáforo de cada mejora llega siempre a la conversación (reintentos, lista, reiniciándose, aplicada); lo que no alcanzó a decir lo repite. «¿Qué pasó con la mejora?» se contesta desde su registro (intentos, pruebas, causa); «reintenta la mejora mN» la vuelve a lanzar.
+
 ## 1.2.0 · 2026-12-20
 - [windows] Aura funciona en Windows con las APIs del propio sistema: ventanas, botones y campos (UI Automation), teclado y ratón, volumen y lo que suena (Core Audio), barra de tareas, apps del menú Inicio y comandos de PowerShell.
 - [windows] Oído y voz en Windows: micrófono y altavoces por winmm, con la cancelación de eco del propio Windows (su voz y lo que suena en el PC no le llegan al micrófono).

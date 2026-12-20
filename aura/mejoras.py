@@ -15,10 +15,21 @@ starts, and a change that does not compile (or fails its tests) is undone.
     mejoras.should_improve() / decide(mode)   (cheap: SQL over the store)
     mejoras.TOOLS                  "mejora", "encargo", "uso_membresia" (self_tools.TOOLS format)
 
-on_event(kind, data): kinds started, thinking, tool, file_edited, tool_error, usage, fallback, checking, finished,
-failed, reverted, cancelled. data always has "id", "job" (mejora|encargo), "tag" (m3|e4), "provider" and "text"
-(one short Spanish line, fit for the HUD or for speech); "finished"/"failed" carry "result" (the agent's summary).
+on_event(kind, data): kinds started, thinking, tool, file_edited, tool_error, usage, fallback, checking, retrying,
+finished, failed, reverted, cancelled, restarting, apply_retry, applied, not_applied, notice. data always has "id",
+"job" (mejora|encargo), "tag" (m3|e4), "provider" and "text" (one short Spanish line, fit for the HUD); "say" (when
+present) is the one or two sentences to SAY to the user (final outcomes only); "finished"/"failed" carry "result".
 Called from a background thread: the GUI must hop to GTK itself (GLib.idle_add).
+
+A mejora's lifecycle (Aura's own code; encargos keep one attempt):
+    diagnose (REPRO: lines in the brief run first: the failure must reproduce) -> change (the agent) -> verify
+    (something changed, compiles, TEST: lines of the brief and PRUEBA: lines of the agent's summary, REPRO: lines
+    now pass) -> on failure: undo, and a focused retry with the concrete failure in view (more turns / effort, then
+    another membership), up to SETTINGS["mejora_retries"]; only then ONE report (what failed, what she tried, what
+    next) -> finished (apply.state "pending" in the row's data) -> the app restarts at a quiet moment
+    (restart_due) -> at startup confirm_applied() compares the running code (BOOT_SHAS) with the change's hashes ->
+    «Hecho y aplicado: …» (or one more restart, then a precise report). Every outcome to tell is kept in the row
+    (data.aviso) until the app says it (mark_told): renotify() repeats what was lost.
 
 Every CLI runs under `nice -n 10` in its own process group, with every paid key (ANTHROPIC_, OPENAI_, XAI_, GEMINI_,
 GOOGLE_API...) removed from its environment; a run whose init says it would use an API key is stopped at once.
@@ -97,6 +108,11 @@ SETTINGS: dict = {
     "lock_ttl_min": 30,  # edit lock of Aura's code: expires unless refreshed (it is, every minute, while a job runs)
     "lock_wait_min": 120,  # a mejora waits this long for another writer to finish, then gives up
     "lock_poll_s": 3,
+    "mejora_retries": 2,  # a mejora that fails (or fails its checks) is retried this many times before telling
+    "turns_cap": 200,  # a retry after "max turns" doubles the turns, up to this
+    "restart_quiet_s": 20,  # a finished mejora restarts Aura after this long without talking to her ...
+    "restart_deadline_s": 120,  # ... and at the latest after this long without conversation (noise/TV ignored)
+    "restart_max": 2,  # restarts tried to get a change running before reporting it is not
 }
 HOOKS: dict = {"on_event": None}  # the GUI sets a default on_event(id, kind, data) for tool-started runs
 PAID_ENV = re.compile(r"(?i)(API_KEY|_TOKEN|SECRET|PASSWORD|^ANTHROPIC_|^OPENAI_|^GEMINI_|^GOOGLE_API|^DEEPSEEK|"
@@ -1228,7 +1244,11 @@ Reglas:
 - Los eventos de Aura están en SQLite: `python3 aura/store.py tail tool -n 40`, `store.py task <id>`,
   `store.py search <texto>`, `store.py sql "SELECT ..."` (solo lectura).
 - Si cumples un requisito, márcalo en aura/REQUISITOS.md.
-- Termina con 2-3 frases en español: qué cambiaste y cómo lo comprobaste.
+- Si puedes reproducir el fallo con un comando o una prueba (falla antes, pasa después), escríbela y nómbrala en
+  tu resumen en una línea `PRUEBA: <comando>`: Aura la ejecuta para verificar (y deshace si no pasa).
+- Si de verdad no hace falta cambiar nada, empieza tu resumen con «SIN CAMBIOS:» y explica por qué.
+- Termina con 2-3 frases en español. La PRIMERA, para el usuario, sin rutas ni nombres de archivo: qué mejoró
+  (p. ej. «Ahora las descargas largas avisan cada minuto.»); luego qué cambiaste y cómo lo comprobaste.
 
 """
 PREAMBLE_JOB = """Eres un agente de programación ({agent}). Aura, la asistente de escritorio por voz del usuario (Linux
@@ -1281,6 +1301,14 @@ class Run:
         self.pending: dict = {}  # tool call id -> [paths]: hashed when that call completes
         self.left: dict[str, str | None] = {}  # path -> sha the agent left it with (None = it deleted it)
         self.lock_owner = f"aura-{self.job}-{imp}"
+        # the mejora lifecycle: attempts, the original brief (retries add the failure to it), reproductions
+        self.brief0 = brief
+        self.attempt = 0
+        self.attempts: list[dict] = []
+        self.repros: list[str] = []
+        self.auto = False  # started by Aura on her own (stricter membership margins when choosing another agent)
+        self.fixed: str | None = None  # the provider the user named: retries never switch away from it
+        self.announced = False  # its "started" was emitted (later launches are "relaunched": said once)
 
     provider = property(lambda self: self.plan.get("provider") or "claude")
     tag = property(lambda self: f"{'m' if self.job == 'mejora' else 'e'}{self.id}")
@@ -1303,7 +1331,7 @@ class Run:
 
     def emit(self, kind: str, text: str, **data) -> None:
         data = {"id": self.id, "job": self.job, "tag": self.tag, "ev": kind, "text": text, "provider": self.provider,
-                **data}
+                **({"attempt": self.attempt} if self.attempt > 1 else {}), **data}
         store.event(self.ev_kind, data, f"[{kind}] {text}", task=self.tkey)
         for fn in (self.on_event, HOOKS.get("on_event")):
             if fn:
@@ -1401,6 +1429,7 @@ def _begin(brief: str, reason: str, on_event, tests, *, job: str, cwd: Path, for
              job, str(cwd), plan["kind"], top["effort"])).lastrowid).result(5)
         run = Run(imp, brief, reason, on_event, [*(tests or []), *_tests_in(brief)], chain, job=job, cwd=cwd,
                   mode=mode, kind=plan["kind"])
+        run.auto, run.fixed = auto, provider
         RUNS[imp] = run
         run.set_state("starting")
         run.thread = threading.Thread(target=_work, args=(run,), name=f"aura-{job}-{imp}", daemon=True)
@@ -1679,8 +1708,10 @@ def _started(run: Run, session_id, model, **extra) -> None:
     run.session_id = session_id
     _update(run.id, session_id=session_id, model=model or run.plan.get("model"), provider=run.provider)
     what = "empezó" + (" (solo lectura)" if run.mode == "plan" else "")
-    run.emit("started", f"{run.agent} ({model or run.plan.get('model') or 'modelo por defecto'}) {what} "
-                        f"{run.name}: {run.reason}", session_id=session_id, model=model, effort=run.plan.get("effort"),
+    kind = "relaunched" if run.announced else "started"  # a retry / fallback launch is not a new «Empiezo…»
+    run.announced = True
+    run.emit(kind, f"{run.agent} ({model or run.plan.get('model') or 'modelo por defecto'}) {what} "
+                   f"{run.name}: {run.reason}", session_id=session_id, model=model, effort=run.plan.get("effort"),
              mode=run.mode, cwd=str(run.cwd), **extra)
 
 
@@ -1903,22 +1934,34 @@ def _compile(paths: list[str]) -> dict[str, str]:
 
 
 def _run_tests(run: Run) -> list[dict]:
+    return _run_cmds(run, run.tests)
+
+
+def _run_cmds(run: Run, cmds: list[str]) -> list[dict]:
+    """Run check commands in the job's folder. Python bytecode goes to a fresh folder: a stale .pyc (same size,
+    same second as the agent's edit) must never make a check pass or fail."""
+    import tempfile
     out = []
-    for cmd in run.tests[:8]:
-        t0 = time.monotonic()
-        try:
-            if WINDOWS:  # PowerShell in its own kill-on-close job: a timeout stops the whole tree
-                import rutinas
-                p = proc_win.run(rutinas._ps_argv(rutinas._ps_command(cmd)), cwd=run.cwd, env=clean_env(),
-                                 capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
-                                 encoding="utf-8", errors="replace")
-            else:
-                p = subprocess.run(["nice", "-n", "10", "bash", "-c", cmd], cwd=run.cwd, env=clean_env(),
-                                   capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
-            rc, txt = p.returncode, (p.stdout + p.stderr)[-1500:]
-        except subprocess.TimeoutExpired:
-            rc, txt = -9, "timeout 300 s"
-        out.append({"cmd": cmd, "rc": rc, "ok": rc == 0, "secs": round(time.monotonic() - t0, 1), "tail": txt})
+    pyc = tempfile.mkdtemp(prefix="aura-check-pyc-")
+    env = {**clean_env(), "PYTHONPYCACHEPREFIX": pyc}
+    try:
+        for cmd in cmds[:8]:
+            t0 = time.monotonic()
+            try:
+                if WINDOWS:  # PowerShell in its own kill-on-close job: a timeout stops the whole tree
+                    import rutinas
+                    p = proc_win.run(rutinas._ps_argv(rutinas._ps_command(cmd)), cwd=run.cwd, env=env,
+                                     capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+                                     encoding="utf-8", errors="replace")
+                else:
+                    p = subprocess.run(["nice", "-n", "10", "bash", "-c", cmd], cwd=run.cwd, env=env,
+                                       capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+                rc, txt = p.returncode, (p.stdout + p.stderr)[-1500:]
+            except subprocess.TimeoutExpired:
+                rc, txt = -9, "timeout 300 s"
+            out.append({"cmd": cmd, "rc": rc, "ok": rc == 0, "secs": round(time.monotonic() - t0, 1), "tail": txt})
+    finally:
+        shutil.rmtree(pyc, ignore_errors=True)
     return out
 
 
@@ -2036,7 +2079,9 @@ def _work(run: Run) -> None:
                 else:
                     err = (run.result or {}).get("error") or "no pude tomar el cerrojo de mi código"
                     _update(run.id, error=err, ended=_now())
-                    run.emit("failed", f"{run.name.capitalize()} no empezó: {err}.", error=err)
+                    say = (f"{run.name.capitalize()} no pudo empezar: {err}. Cuando el otro suelte mi código, dime "
+                           f"«reintenta la mejora {run.tag}».")
+                    _announce(run, "failed", say, say, error=err)
                     run.set_state("failed", result=err)
                 return
             threading.Thread(target=_keep_lock, args=(run,), daemon=True, name=f"aura-lock-{run.id}").start()
@@ -2045,35 +2090,727 @@ def _work(run: Run) -> None:
             _update(run.id, data={**_row_data(run.id), "files": len(run.before)})
         else:
             run.before = _scan(run.cwd)
-        rc = 0
-        for i, plan in enumerate(run.chain):
-            run.plan = plan
-            rc = _launch(run)
-            if run.cancelled:
-                break
-            touched = bool(_mine_changed(run)) if run.aura else _state_now(run) != run.before
-            failed = not (rc == 0 and (run.result or {}).get("subtype") == "success"
-                          and not (run.result or {}).get("is_error"))
-            limited = failed and _limit_hit(run, rc)
-            if limited:
-                _mark_limited(run.provider, None, "avisó de límite")
-            # fall back down the list only when this one could not even work (limit / paid key) and changed nothing
-            if failed and (limited or run.aborted) and not touched and i + 1 < len(run.chain):
-                nxt = run.chain[i + 1]
-                run.emit("fallback", f"{run.agent} no pudo ({(run.result or {}).get('error') or 'límite'}); sigo con "
-                                     f"{LABEL.get(nxt['provider'], nxt['provider'])}.", next=nxt["provider"])
-                continue
-            break
-        _finish(run, rc)
+        if run.job == "mejora" and run.aura and run.mode == "edit":
+            _cycle(run)  # diagnose -> change -> verify -> retry with the failure in view -> finished / one report
+        else:
+            _finish(run, _attempt_chain(run))
     except Exception as exc:  # noqa: BLE001
         msg = f"{type(exc).__name__}: {exc}"
         LOG("run:", msg)
         _update(run.id, error=msg, ended=_now())
-        run.emit("failed", f"{run.name.capitalize()} falló: {msg[:120]}", error=msg)
+        restored = []
+        if run.aura and run.mode == "edit":
+            try:  # never leave half a change behind an internal error
+                _settle(run, everything=True)
+                restored = _undo(run, _mine_changed(run))
+            except Exception as exc2:  # noqa: BLE001
+                LOG("run undo:", exc2)
+        say = (f"{run.name.capitalize()} se cortó por un error mío ({msg[:120]})"
+               + (" y deshice lo que había cambiado" if restored else "") + f"; dime «reintenta la mejora {run.tag}» y "
+               "la empiezo de nuevo.") if run.job == "mejora" else ""
+        if say:
+            _announce(run, "failed", say, say, error=msg, restored=restored)
+        else:
+            run.emit("failed", f"{run.name.capitalize()} falló: {msg[:120]}", error=msg)
         run.set_state("failed", result=msg)
     finally:
         if locked:
             release_lock(run.lock_owner)
+
+
+def _attempt_chain(run: Run) -> int:
+    """One attempt: the current plan's CLI; down run.chain only when it could not even work (membership limit /
+    paid key) and changed nothing. Returns the exit code."""
+    rc = 0
+    for i, plan in enumerate(run.chain):
+        run.plan = plan
+        rc = _launch(run)
+        if run.cancelled:
+            break
+        touched = bool(_mine_changed(run)) if run.aura else _state_now(run) != run.before
+        failed = not (rc == 0 and (run.result or {}).get("subtype") == "success"
+                      and not (run.result or {}).get("is_error"))
+        limited = failed and _limit_hit(run, rc)
+        if limited:
+            _mark_limited(run.provider, None, "avisó de límite")
+        if failed and (limited or run.aborted) and not touched and i + 1 < len(run.chain):
+            nxt = run.chain[i + 1]
+            run.emit("fallback", f"{run.agent} no pudo ({(run.result or {}).get('error') or 'límite'}); sigo con "
+                                 f"{LABEL.get(nxt['provider'], nxt['provider'])}.", next=nxt["provider"])
+            continue
+        break
+    return rc
+
+
+# ------------------------------------------------------------------ the mejora lifecycle (retries, verification)
+
+RX_TURNS = re.compile(r"(?i)max(?:imum)?[ _-]?turns|turn limit|turns? exhausted|l[ií]mite de turnos|sin turnos")
+RX_REPRO = re.compile(r"(?m)^\s*(?:REPRO|REPRODUCE|REPRODUCIR):\s*(.+)$")
+SIGNALS = {143: "SIGTERM", -15: "SIGTERM", 137: "SIGKILL", -9: "SIGKILL", 130: "SIGINT", -2: "SIGINT"}
+
+
+def _repros_in(brief: str) -> list[str]:
+    return [m.group(1).strip() for m in RX_REPRO.finditer(brief or "")]
+
+
+def _data_set(imp: int, path: str, value) -> None:
+    """One key of the row's data JSON, atomically (json_set): the run thread and the app may both write it."""
+    store.call(lambda con: con.execute(
+        "UPDATE improvements SET data = json_set(CASE WHEN json_valid(data) THEN data ELSE '{}' END, ?, json(?)) "
+        "WHERE id = ?", (path, json.dumps(value, ensure_ascii=False), imp))).result(10)
+
+
+def _emit_row(imp: int, kind: str, text: str, **data) -> None:
+    """An event of a mejora that has no live Run (startup checks, restarts): store + the app's hook."""
+    data = {"id": imp, "job": "mejora", "tag": f"m{imp}", "ev": kind, "text": text, **data}
+    store.event("improvement", data, f"[{kind}] {text}", task=f"mejora:{imp}")
+    fn = HOOKS.get("on_event")
+    if fn:
+        try:
+            fn(imp, kind, data)
+        except Exception as exc:  # noqa: BLE001
+            LOG("on_event:", exc)
+
+
+def _announce(run, kind: str, text: str, say: str, **data) -> None:
+    """An outcome the user must hear: kept in the row (data.aviso) until the app says it (mark_told), then emitted.
+    run: a Run or a mejora id."""
+    imp = run.id if isinstance(run, Run) else int(run)
+    try:
+        _data_set(imp, "$.aviso", {"kind": kind, "say": say, "ts": _now(), "told": 0, "tries": 0})
+    except Exception as exc:  # noqa: BLE001
+        LOG("aviso:", exc)
+    if isinstance(run, Run):
+        run.emit(kind, text, say=say, **data)
+    else:
+        _emit_row(imp, kind, text, say=say, **data)
+
+
+def mark_told(imp) -> None:
+    """The app said this mejora's outcome (spoken and in the conversation)."""
+    try:
+        _data_set(int(imp), "$.aviso.told", 1)
+    except Exception as exc:  # noqa: BLE001
+        LOG("told:", exc)
+
+
+def pending_notices(min_age: float = 0.0, max_age_h: float = 24.0) -> list[dict]:
+    """Outcomes not yet told (the app was not there, or the event was lost): [{id, kind, say, tries}]."""
+    now = _now()
+    rows = store.query("SELECT id, json_extract(data, '$.aviso') AS a FROM improvements WHERE json_valid(data) AND "
+                       "json_extract(data, '$.aviso.told') = 0 AND json_extract(data, '$.aviso.ts') BETWEEN ? AND ?",
+                       (now - max_age_h * 3600, now - min_age))
+    out = []
+    for r in rows:
+        a = json.loads(r["a"]) if isinstance(r["a"], str) else (r["a"] or {})
+        if a.get("say") and int(a.get("tries") or 0) < 3:
+            out.append({"id": r["id"], "kind": a.get("kind"), "say": a["say"], "tries": int(a.get("tries") or 0)})
+    return out
+
+
+def renotify(min_age: float = 60.0) -> int:
+    """Say again (through the app's hook) what was not told: at startup and every few minutes. Returns how many."""
+    n = 0
+    for p in pending_notices(min_age):
+        _data_set(p["id"], "$.aviso.tries", p["tries"] + 1)
+        _emit_row(p["id"], "notice", p["say"], say=p["say"], of=p["kind"])
+        n += 1
+    return n
+
+
+def _more_effort(plan: dict) -> str | None:
+    """One step up (to xhigh at most: max only when the user asks), within what the model accepts."""
+    cur = plan.get("effort")
+    nxt = EFFORTS[min(EFFORTS.index(cur) + 1, EFFORTS.index("xhigh"))] if cur in EFFORTS else "high"
+    try:
+        m = next((m for m in catalog().get(plan.get("provider") or "", []) if m["id"] == plan.get("model")), None)
+    except Exception:  # noqa: BLE001
+        m = None
+    return _clamp_effort(nxt, (m or {}).get("efforts")) if m else nxt
+
+
+def _more_turns(run: Run, plan: dict) -> int:
+    base = plan.get("max_turns") or KINDS.get(run.kind or "", KINDS["feature"])[1]
+    return int(min(SETTINGS["turns_cap"], max(base * 2, base + 10)))
+
+
+def _other_agent(run: Run, exclude: set) -> dict | None:
+    """Another membership agent for this job (plan_delegation: headroom, fit), never one in exclude."""
+    try:
+        p = plan_delegation(run.brief0, run.kind, auto=run.auto, exclude=tuple(exclude), job="mejora")
+    except Exception as exc:  # noqa: BLE001
+        LOG("other agent:", exc)
+        return None
+    return next((dict(c) for c in p.get("chain") or [] if c.get("provider") not in exclude), None)
+
+
+def _classify(run: Run, rc: int, changed: list[str]) -> tuple[str, str]:
+    """Why an attempt of the agent did not finish well: (kind, one precise Spanish clause)."""
+    res = run.result or {}
+    err = str(res.get("error") or (res.get("result") if res.get("is_error") else "") or "").strip()
+    sub = str(res.get("subtype") or "")
+    tail = " | ".join(run.stderr[-3:])
+    if run.aborted:
+        return "aborted", run.aborted
+    if _limit_hit(run, rc):
+        return "limit", f"{run.agent} llegó al límite de la membresía"
+    if "max_turns" in sub or RX_TURNS.search(f"{err} {tail}"):
+        n = res.get("num_turns") or run.plan.get("max_turns")
+        return "turns", (f"a {run.agent} se le acabaron los turnos{f' ({n})' if n else ''} antes de terminar"
+                         + ("" if changed else " y no dejó cambios"))
+    if "pasó de" in err:
+        return "timeout", f"{run.agent} {err} sin terminar"
+    if rc in SIGNALS and not WINDOWS:
+        return "killed", (f"a {run.agent} lo paró desde fuera una señal {SIGNALS[rc]} (código {rc}: un cierre o un "
+                          "reinicio) antes de terminar")
+    if err:
+        return "agent_error", f"{run.agent} falló: {' '.join(err.split())[:160]}"
+    if sub and sub != "success":
+        return "agent_error", f"{run.agent} terminó con «{sub}»"
+    return "agent_error", (f"{run.agent} salió con código {rc}"
+                           + (f": {' '.join(tail.split())[:160]}" if tail else " sin dar ningún resultado"))
+
+
+def _diff_text(run: Run, paths: list[str], limit: int = 4000) -> str:
+    """What the agent changed (unified diff against the snapshot), for the next attempt's brief."""
+    import difflib
+    out = []
+    for k in paths:
+        sha = run.before.get(k)
+        try:
+            old = _blob(sha).decode("utf-8", "replace") if sha else ""
+        except (IndexError, OSError, zlib.error):
+            old = ""
+        f = ROOT / k
+        try:
+            new = f.read_text(encoding="utf-8", errors="replace") if f.is_file() else ""
+        except OSError:
+            new = ""
+        out += difflib.unified_diff(old.splitlines(), new.splitlines(), f"a/{k}", f"b/{k}", n=2, lineterm="")
+        if sum(len(x) + 1 for x in out) > limit:
+            break
+    txt = "\n".join(out)
+    return txt if len(txt) <= limit else txt[:limit] + "\n[…diff recortado]"
+
+
+def _undo(run: Run, paths: list[str]) -> list[str]:
+    """Put back what this agent changed (only what it left as it left it). Returns what was restored."""
+    if not paths:
+        return []
+    done, _kept = _restore_mine(run, paths)
+    for k in done:
+        run.left[k] = run.before.get(k)
+    return done
+
+
+def _fail_detail(run: Run) -> str:
+    res = run.result or {}
+    parts = []
+    if res.get("result"):
+        parts.append(f"Su último mensaje: {' '.join(str(res['result']).split())[:600]}")
+    if run.last:
+        parts.append(f"Lo último que hacía: {run.last}")
+    if run.stderr:
+        parts.append("stderr: " + " | ".join(run.stderr[-4:])[:600])
+    return "\n".join(parts)
+
+
+def _verify(run: Run, rc: int) -> dict:
+    """After one attempt: did the agent finish, change something, compile, pass the tests and the reproduction?
+    A failure undoes the attempt (except unfinished work cut by turns / time: the next attempt continues it).
+    -> {ok, kind, why, detail, changed, restored, kept, diff, checks, summary}"""
+    res = run.result or {}
+    _settle(run, everything=True)
+    changed = _mine_changed(run)
+    summary = " ".join(str(res.get("result") or "").split())
+    v = {"ok": False, "kind": "ok", "why": "", "detail": "", "changed": changed, "restored": [], "kept": False,
+         "diff": "", "checks": {}, "summary": summary}
+    if not (rc == 0 and res.get("subtype") == "success" and not res.get("is_error")):
+        kind, why = _classify(run, rc, changed)
+        v.update(kind=kind, why=why, detail=_fail_detail(run), diff=_diff_text(run, changed))
+        if changed and kind in ("turns", "timeout"):
+            v["kept"] = True
+        else:
+            v["restored"] = _undo(run, changed)
+        return v
+    if not changed:
+        if re.match(r"\W*sin cambios\b", store.norm(summary)):
+            v.update(ok=True, kind="nothing", why="no hacía falta cambiar nada")
+        else:
+            v.update(kind="empty", why=f"{run.agent} dijo que había terminado pero no cambió ningún archivo",
+                     detail=_fail_detail(run))
+        return v
+    run.state = "checking"
+    run.emit("checking", f"Compruebo {len(changed)} archivos cambiados.", changed=changed[:50])
+    store.task_state(run.tkey, "running", last="comprobando")
+    bad = _compile(changed)
+    extra = [t for t in _tests_in(str(res.get("result") or "")) if t not in run.tests]
+    tests = _run_cmds(run, [*run.tests, *extra]) if not bad else []
+    repro = _run_cmds(run, run.repros) if not bad and run.repros else []
+    checks = {"compile": bad or "ok", "tests": tests, "repro": repro, "agent_tests": extra}
+    v["checks"] = checks
+    failed_tests = [t for t in tests if not t["ok"]]
+    failed_repro = [t for t in repro if not t["ok"]]
+    if bad:
+        f, e = next(iter(bad.items()))
+        v.update(kind="compile", why=f"su cambio no compila ({f}: {e[:120]})", detail="\n".join(
+            f"{k}: {x}" for k, x in bad.items()))
+    elif failed_repro:
+        t = failed_repro[0]
+        v.update(kind="repro", why=f"el fallo se sigue reproduciendo («{t['cmd'][:80]}» sale con código {t['rc']})",
+                 detail=f"$ {t['cmd']}\n{t['tail']}")
+    elif failed_tests and SETTINGS.get("revert_on_test_fail", True):
+        t = failed_tests[0]
+        v.update(kind="tests", why=f"no pasa la prueba «{t['cmd'][:80]}» (código {t['rc']})",
+                 detail="\n".join(f"$ {x['cmd']} -> código {x['rc']}\n{x['tail'][-900:]}" for x in failed_tests[:3]))
+    else:
+        v.update(ok=True, failed_tests=len(failed_tests))
+        return v
+    v["diff"] = _diff_text(run, changed)
+    v["restored"] = _undo(run, changed)
+    return v
+
+
+def _next_plan(run: Run, v: dict) -> tuple[dict | None, str]:
+    """How to try again: first the same agent with more turns and effort, then another membership agent (unless
+    the user named one). (None, why) when there is no way."""
+    cur = dict(run.plan)
+    tried = [a["provider"] for a in run.attempts]
+    if v["kind"] in ("limit", "aborted"):
+        o = _other_agent(run, set(tried)) if not run.fixed else None
+        return (o, f"con {LABEL.get(o['provider'], o['provider'])}") if o else \
+            (None, "no hay otra membresía con margen" if not run.fixed else f"pediste {run.agent}")
+    if tried.count(cur.get("provider")) >= 2 and not run.fixed:
+        o = _other_agent(run, {cur.get("provider")})
+        if o:
+            o["max_turns"] = max(o.get("max_turns") or 0, cur.get("max_turns") or 0) or o.get("max_turns")
+            return o, f"con otro agente, {LABEL.get(o['provider'], o['provider'])}"
+    nxt = {**cur, "max_turns": _more_turns(run, cur), "effort": _more_effort(cur)}
+    bits = []
+    if run.provider != "agy" and nxt["max_turns"] != cur.get("max_turns"):
+        bits.append(f"{nxt['max_turns']} turnos")
+    if nxt["effort"] != cur.get("effort"):
+        bits.append(f"esfuerzo {nxt['effort']}")
+    return nxt, f"con {run.agent}, " + (" y ".join(bits) or "con el error a la vista") + \
+        (" y el error a la vista" if bits else "")
+
+
+def _retry_brief(run: Run, v: dict, n: int, plan: dict) -> str:
+    """The next attempt's brief: the original request + exactly what failed (output, diff), focused."""
+    p = [run.brief0, "", f"## Intento {n} ({run.agent}, {run.plan.get('model') or 'modelo por defecto'}, esfuerzo "
+                         f"{run.plan.get('effort') or 'por defecto'}): no sirvió: {v['why']}"]
+    if len(run.attempts) > 1:
+        p.append("Intentos anteriores: " + "; ".join(f"{a['n']}) {a['agent']}: {a['why']}" for a in run.attempts[:-1]))
+    if v.get("detail"):
+        p += ["```", v["detail"][-2500:], "```"]
+    if v.get("kept"):
+        p.append("Sus cambios SIGUEN en disco (diff abajo): continúa desde ahí, no empieces de cero.")
+    elif v.get("restored"):
+        p.append("Aura deshizo sus cambios (diff abajo): no repitas lo que falló.")
+    if v.get("diff"):
+        p += ["```diff", v["diff"], "```"]
+    p += ["", "## Ahora"]
+    if v["kind"] == "turns":
+        p.append("Ve directo a la causa: no repitas la exploración, lee solo lo necesario y cambia el código pronto.")
+    if v["kind"] == "empty":
+        p.append("El intento anterior no cambió ningún archivo. Haz el cambio; si de verdad no hace falta ninguno, "
+                 "empieza tu resumen con «SIN CAMBIOS:» y di por qué.")
+    if v["kind"] in ("compile", "tests", "repro"):
+        p.append("Arregla eso: tu cambio debe compilar y pasar estas comprobaciones, que Aura ejecuta al terminar: "
+                 + "; ".join(f"`{c}`" for c in [*run.tests, *run.repros][:8]) if (run.tests or run.repros)
+                 else "Arregla eso: tu cambio debe compilar y pasar sus pruebas.")
+    p.append("Usa lo de arriba para ir a la causa. Comprueba tú mismo antes de terminar.")
+    return fit_brief("\n".join(p), plan.get("brief_tokens") or SETTINGS["brief_tokens_unknown"])
+
+
+def _learned_turns(run: Run) -> None:
+    """A provider that needed more turns for this kind of job before starts with them (learned, kv)."""
+    want = (store.kv_get("mejora_turnos") or {}).get(f"{run.provider}:{run.kind}")
+    if want and int(want) > int(run.plan.get("max_turns") or 0):
+        run.plan = {**run.plan, "max_turns": int(want)}
+        run.chain = [run.plan, *run.chain[1:]]
+
+
+def _attempt_rec(run: Run, n: int, v: dict, secs: float) -> dict:
+    return {"n": n, "provider": run.provider, "agent": run.agent, "model": run.plan.get("model"),
+            "effort": run.plan.get("effort"), "max_turns": run.plan.get("max_turns"),
+            "num_turns": (run.result or {}).get("num_turns"), "ok": v["ok"], "kind": v["kind"], "why": v["why"],
+            "changed": v["changed"][:20], "restored": v["restored"][:20], "kept": v["kept"], "secs": round(secs),
+            "tests": [{"cmd": t["cmd"], "ok": t["ok"], "rc": t["rc"]} for t in v["checks"].get("tests") or []]}
+
+
+def _cycle(run: Run) -> None:
+    """A mejora: diagnose (reproduce) -> change -> verify -> (retry with the failure in view) -> finished / report."""
+    retries = max(0, int(SETTINGS.get("mejora_retries", 2)))
+    _learned_turns(run)
+    run.repros = _repros_in(run.brief)
+    if run.repros:  # diagnose: does the failure reproduce now? (the agent sees the output; after, it must pass)
+        before = _run_cmds(run, run.repros)
+        _data_set(run.id, "$.repro_before", [{k: t[k] for k in ("cmd", "rc", "ok")} for t in before])
+        run.brief += "\n\n## Reproducción del fallo (Aura la ejecutó antes de empezar; al terminar debe pasar)\n" + \
+            "\n".join(f"$ {t['cmd']}  -> código {t['rc']}" + (" (ya pasaba: no se reproduce)" if t["ok"] else "")
+                      + f"\n{t['tail'][-700:]}" for t in before)
+        run.brief0 = run.brief
+    first_chain = [dict(c) for c in run.chain]
+    v: dict = {}
+    for n in range(1, retries + 2):
+        run.attempt = n
+        t0 = _now()
+        rc = _attempt_chain(run)
+        if run.cancelled:
+            _finish(run, rc)
+            return
+        v = _verify(run, rc)
+        run.attempts.append(_attempt_rec(run, n, v, _now() - t0))
+        _data_set(run.id, "$.attempts", run.attempts)
+        if run.cancelled:
+            _finish(run, rc)
+            return
+        if v["ok"]:
+            _done(run, v)
+            return
+        if n > retries:
+            break
+        nxt, how = _next_plan(run, v)
+        if nxt is None:
+            v["why"] += f" (no reintento: {how})"
+            break
+        run.brief = _retry_brief(run, v, n, nxt)
+        run.chain = [nxt, *[c for c in first_chain if c.get("provider") != nxt.get("provider")]]
+        run.plan = nxt
+        run.emit("retrying", f"Intento {n} de {run.name}: {v['why']}. Lo intento otra vez {how}.", failure=v["kind"],
+                 why=v["why"], how=how, next=nxt.get("provider"), next_attempt=n + 1)
+        run.set_state("running", last=f"reintento {n + 1}: {how}"[:160])
+    _give_up(run, v)
+
+
+def _what_sentence(summary: str, reason: str) -> str:
+    """The one sentence for «Hecho y aplicado: …»: the first sentence of the agent's summary (no paths)."""
+    for ln in re.split(r"(?<=[.!?])\s+|\n", summary or ""):
+        ln = ln.strip(" -*·")
+        if not ln or re.match(r"(?i)(test|prueba|sin cambios)\s*:", ln) or "`" in ln \
+                or re.search(r"\w[/\\]\w+\.\w|\b\w+\.(py|md|sh|json)\b", ln):
+            continue
+        ln = ln.rstrip(".! ")
+        if len(ln) > 170:
+            ln = ln[:170].rsplit(" ", 1)[0] + "…"
+        first = ln.split(" ", 1)[0]
+        names = {"Aura", "Claude", "Grok", "Antigravity", "Windows", "Linux", "Qt", "GTK", "Gemini", "DeepSeek"}
+        return ln[0].lower() + ln[1:] if first.istitle() and first not in names else ln
+    return (reason or "el cambio que pediste").rstrip(". ")[:170]
+
+
+def needs_restart(paths) -> bool:
+    """Does a change to these files need a restart to run? (code yes; docs, scripts and tests no)"""
+    for p in paths or []:
+        p = str(p).replace("\\", "/")
+        if re.search(r"(^|/)tests/", p) or p.endswith((".md", ".sh", ".txt")):
+            continue
+        return True
+    return False
+
+
+def _usage(run: Run) -> tuple[dict, float | None]:
+    res = run.result or {}
+    usage_ = {"usage": res.get("usage"), "modelUsage": res.get("modelUsage"), "num_turns": res.get("num_turns"),
+              "duration_ms": res.get("duration_ms"), "provider": run.provider, "model": run.plan.get("model"),
+              "effort": run.plan.get("effort")}
+    cost = res.get("total_cost_usd")
+    if run.provider == "grok":
+        gu = _grok_session_usage(run.session_id)
+        if gu:
+            usage_["grok"] = gu
+            cost = gu.get("cost_usd_list")
+    if run.provider == "agy":
+        _cache.pop("agy_usage", None)
+    return usage_, cost
+
+
+def _remember(text: str, kind: str, source: str, data: dict | None = None) -> None:
+    """Long-term memory (lesson / failure), so the same failure is recognised next time. Never raises."""
+    try:
+        import memory
+        kinds = getattr(memory, "KINDS", ())
+        alts = {"lesson": ("lesson", "leccion", "lección", "correction"), "failure": ("failure", "correction")}
+        k = next((x for x in alts.get(kind, (kind,)) if x in kinds), "fact")
+        memory.remember(text, kind=k, source=source, data=data)
+    except Exception as exc:  # noqa: BLE001
+        LOG("remember:", exc)
+
+
+def _tried_text(attempts: list[dict]) -> str:
+    """«Claude Code 2 veces y Grok CLI 1»."""
+    counts: dict[str, int] = {}
+    for a in attempts:
+        counts[a["agent"]] = counts.get(a["agent"], 0) + 1
+    parts = [f"{k} {'una vez' if c == 1 else f'{c} veces'}" for k, c in counts.items()]
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " y " + parts[-1]
+
+
+def _done(run: Run, v: dict) -> None:
+    """A verified mejora: record it, learn from it, and either tell «Hecho y aplicado» (no restart needed) or leave
+    it pending for the app's restart (confirm_applied says it once it runs)."""
+    res = run.result or {}
+    summary = v["summary"]
+    usage_, cost = _usage(run)
+    changed = v["changed"]
+    if v["kind"] == "nothing":
+        _update(run.id, ended=_now(), result=str(res.get("result") or "")[:4000], cost_usd=cost, usage=usage_,
+                changed=[], checks={"nothing": True}, provider=run.provider)
+        why = re.sub(r"(?i)^\W*sin cambios\W*", "", summary)[:200].rstrip(". ")
+        say = f"Revisé lo de {run.tag} y no hacía falta cambiar nada" + (f": {why}." if why else ".")
+        _announce(run, "finished", say, say, needs_restart=False, nothing=True, result=summary[:1500])
+        run.set_state("done", result=summary[:500] or "sin cambios")
+        return
+    after = {}
+    for rel in changed:
+        p = ROOT / rel
+        after[rel] = p.read_bytes() if p.exists() else None
+    if after:
+        _save_versions(run.id, "after", after)
+    _update(run.id, ended=_now(), result=str(res.get("result") or "")[:4000], cost_usd=cost, usage=usage_,
+            changed=changed[:500], checks=v["checks"], provider=run.provider, error=None)
+    what = _what_sentence(summary, run.reason)
+    restart = needs_restart(changed)
+    apply = {"state": "pending" if restart else "applied", "files": {k: (_sha(b) if b is not None else None)
+                                                                       for k, b in after.items()},
+             "restarts": 0, "missed": 0, "ready": _now(), "what": what, **({} if restart else {"at": _now()})}
+    _data_set(run.id, "$.apply", apply)
+    _learn(run, v, what)
+    nt = len(run.attempts)
+    extra = dict(changed=changed[:50], cost_usd=cost, num_turns=res.get("num_turns"), checks=v["checks"],
+                 result=summary[:1500], cwd=str(run.cwd), failed_tests=v.get("failed_tests", 0), what=what,
+                 attempts=nt)
+    if restart:
+        run.emit("finished", f"{run.name.capitalize()} lista y comprobada ({run.agent}"
+                             + (f", intento {nt}" if nt > 1 else "") + f"): {what}. La aplico al reiniciarme en el "
+                             "próximo momento tranquilo.", needs_restart=True, **extra)
+    else:
+        say = f"Hecho y aplicado: {what}."
+        _announce(run, "finished", say, say, needs_restart=False, applied=True, **extra)
+    run.set_state("done", result=summary[:500] or "hecho")
+
+
+def _learn(run: Run, v: dict, what: str) -> None:
+    first = run.attempts[0] if run.attempts else {}
+    if len(run.attempts) > 1 and any(a["kind"] == "turns" for a in run.attempts[:-1]) and run.plan.get("max_turns"):
+        learned = store.kv_get("mejora_turnos") or {}
+        key = f"{run.provider}:{run.kind}"
+        if int(learned.get(key) or 0) < int(run.plan["max_turns"]):
+            store.kv_set("mejora_turnos", {**learned, key: int(run.plan["max_turns"])})
+    if run.kind == "bug_investigation" or "## Evidencia" in run.brief0 or len(run.attempts) > 1:
+        txt = f"Lección (mejora {run.tag}): «{run.reason[:140]}» se arregló así: {what}."
+        if len(run.attempts) > 1:
+            txt += (f" El primer intento falló ({first.get('why', '')[:120]}); funcionó con {run.agent}, "
+                    f"{run.plan.get('max_turns') or '?'} turnos, esfuerzo {run.plan.get('effort') or 'por defecto'}.")
+        _remember(txt, "lesson", f"mejora:{run.id}", {"mejora": run.id, "changed": v["changed"][:10]})
+
+
+def _next_step(run: Run, v: dict) -> str:
+    """What she will do next / what she needs from him, after the attempts ran out."""
+    k, tag = v.get("kind"), run.tag
+    again = f"dime «reintenta la mejora {tag}»"
+    if k == "limit":
+        return f"cuando la membresía tenga margen otra vez, {again}"
+    if k == "aborted":
+        return f"{run.agent} quería usar una clave de API de pago: revisa que tenga iniciada la sesión de la membresía"
+    if k in ("tests", "repro"):
+        cmd = (v.get("detail") or "").removeprefix("$ ").split(" -> ")[0].split("\n")[0][:80]
+        return f"mira si la prueba «{cmd}» es correcta, o {again} con más detalle de lo que falla"
+    if k == "compile":
+        return f"{again} con más detalle de lo que falla"
+    if k in ("turns", "empty"):
+        return f"dame un ejemplo exacto de cuándo falla y {again}"
+    return f"{again} y lo vuelvo a intentar"
+
+
+def _give_up(run: Run, v: dict) -> None:
+    """The attempts ran out: undo whatever is left, then ONE report: what failed, what she tried, what next."""
+    _settle(run, everything=True)
+    left = _mine_changed(run)
+    restored = _undo(run, left)
+    usage_, cost = _usage(run)
+    ever = sorted({p for a in run.attempts for p in a.get("changed") or []})
+    n = len(run.attempts)
+    did = "deshice lo que había cambiado" if ever else "no cambié nada"
+    still = _mine_changed(run)
+    if still:
+        did = f"no pude deshacer {', '.join(still[:3])} (alguien lo cambió después)"
+    say = (f"La mejora {run.tag} no quedó: {v.get('why') or 'no terminó'}. Lo intenté {n} "
+           f"{'vez' if n == 1 else 'veces'} ({_tried_text(run.attempts) if run.attempts else run.agent}) y {did}; "
+           f"{_next_step(run, v)}.")
+    _update(run.id, ended=_now(), result=str((run.result or {}).get("result") or "")[:4000], cost_usd=cost,
+            usage=usage_, changed=ever[:500], error=(v.get("why") or "")[:1000],
+            checks={**(v.get("checks") or {}), "restored": restored, "attempts": n})
+    _announce(run, "failed", say, say, error=v.get("why"), failure=v.get("kind"), attempts=run.attempts,
+              restored=restored, result=v.get("summary", "")[:1500])
+    _remember(f"La mejora {run.tag} («{run.reason[:120]}») no quedó: {v.get('why')} (probé {n} "
+              f"{'vez' if n == 1 else 'veces'}: {_tried_text(run.attempts) if run.attempts else run.agent}).",
+              "failure", f"mejora:{run.id}", {"mejora": run.id, "kind": v.get("kind")})
+    run.set_state("reverted" if ever and v.get("kind") in ("compile", "tests", "repro") else "failed",
+                  result=(v.get("why") or "")[:300])
+
+
+# ------------------------------------------------------------------ applying: restart and confirm it runs
+
+def _py_shas() -> dict[str, str]:
+    out = {}
+    for p in _files():
+        if p.suffix == ".py":
+            try:
+                out[_rel(p)] = _sha(p.read_bytes())
+            except OSError:
+                pass
+    return out
+
+
+BOOT_TS = time.time()  # when this process loaded Aura's code (mejoras is imported at startup by the app)
+try:
+    BOOT_SHAS = _py_shas()  # the code this process runs (a later edit on disk is not running until a restart)
+except Exception:  # noqa: BLE001
+    BOOT_SHAS = {}
+
+
+def restart_due(ctx: dict, now: float | None = None) -> tuple[bool, str]:
+    """Is this a moment to restart Aura to apply a finished mejora? ctx: busy (a task), confirm (a question
+    pending), she_speaking, user_speaking (VAD / transcribing / pieces pending), in_conversation (follow-up
+    window), jobs (mejoras / encargos running), last_talk (time.time() he last spoke to her).
+    Never during a task, a question, her voice or another job. At once if she is idle (restart_quiet_s without
+    talking); at the latest after restart_deadline_s without conversation even with background speech (a TV), and
+    after twice that even if the speech detector keeps firing."""
+    now = time.time() if now is None else now
+    for k, why in (("busy", "hay una tarea en marcha"), ("confirm", "hay una pregunta pendiente"),
+                   ("she_speaking", "estoy hablando"), ("jobs", "hay otro trabajo de fondo en marcha")):
+        if ctx.get(k):
+            return False, why
+    quiet = now - float(ctx.get("last_talk") or 0)
+    dl = float(SETTINGS["restart_deadline_s"])
+    if quiet >= 2 * dl:
+        return True, f"{int(quiet)} s sin conversación"
+    if ctx.get("user_speaking"):
+        return False, "alguien está hablando"
+    if quiet >= dl:
+        return True, f"{int(quiet)} s sin conversación"
+    if ctx.get("in_conversation"):
+        return False, "estamos conversando"
+    if quiet >= float(SETTINGS["restart_quiet_s"]):
+        return True, "estoy libre"
+    return False, "hace poco que hablamos"
+
+
+def restart_precheck() -> tuple[bool, str]:
+    """Before restarting: does all of her code compile? (the restart scripts refuse otherwise)"""
+    paths = [_rel(p) for pat in ("*.py", "ui_qt/*.py") for p in CODE.glob(pat)]
+    bad = _compile(paths)
+    if bad:
+        f, e = next(iter(bad.items()))
+        return False, f"{f} no compila ({e[:100]}), y con eso no puedo reiniciarme"
+    return True, ""
+
+
+def _apply_get(imp: int) -> dict:
+    return dict(_row_data(imp).get("apply") or {})
+
+
+def mark_restarting(imp) -> None:
+    """The app is about to restart to apply this mejora (counted: confirm_applied retries at most restart_max)."""
+    imp = int(imp)
+    ap = _apply_get(imp)
+    ap.update(state="restarting", restarts=int(ap.get("restarts") or 0) + 1, restart_at=_now())
+    _data_set(imp, "$.apply", ap)
+    _emit_row(imp, "restarting", f"Me reinicio para aplicar la mejora m{imp}.", restarts=ap["restarts"])
+    store.flush(2)
+
+
+def apply_declined(imp) -> None:
+    """Manual mode: he did not want the restart now. It stays ready; the next restart applies it (and says so)."""
+    imp = int(imp)
+    ap = _apply_get(imp)
+    ap["state"] = "declined"
+    _data_set(imp, "$.apply", ap)
+    _emit_row(imp, "waiting_restart", f"La mejora m{imp} queda lista; se aplica la próxima vez que me reinicie.")
+
+
+def restart_missed(imp, why: str) -> bool:
+    """A restart to apply this mejora did not happen (could not launch, the code does not compile, or Aura is still
+    the same process long after). Try once more (-> True: the app arms the restart again), else report precisely."""
+    imp = int(imp)
+    ap = _apply_get(imp)
+    ap["missed"] = int(ap.get("missed") or 0) + 1
+    tries = max(int(ap.get("restarts") or 0), ap["missed"])
+    if tries < SETTINGS["restart_max"]:
+        ap["state"] = "pending"
+        _data_set(imp, "$.apply", ap)
+        _emit_row(imp, "apply_retry", f"El reinicio para aplicar m{imp} no ocurrió ({why}); lo intento otra vez.",
+                  needs_restart=True, why=why)
+        return True
+    ap.update(state="not_applied", why=why)
+    _data_set(imp, "$.apply", ap)
+    _update(imp, error=f"hecha pero no en marcha: {why}"[:1000])
+    say = (f"La mejora m{imp} está hecha y comprobada, pero no está en marcha: {why}. "
+           "Necesito que me reinicies tú (cierra Aura y ábrela) o que me digas «reiníciate».")
+    _announce(imp, "not_applied", say, say, why=why)
+    return False
+
+
+def confirm_applied(boot: dict | None = None, boot_ts: float | None = None) -> list[str]:
+    """At startup: every finished mejora waiting to be applied -> is its code what THIS process runs?
+    Yes: «Hecho y aplicado: …». No: one more restart (apply_retry), then a precise report. Returns what it did."""
+    boot = BOOT_SHAS if boot is None else boot
+    bts = BOOT_TS if boot_ts is None else boot_ts
+    out = []
+    rows = store.query("SELECT id, ended FROM improvements WHERE state = 'done' AND json_valid(data) AND "
+                       "json_extract(data, '$.apply.state') IN ('pending', 'restarting', 'declined') ORDER BY id")
+    disk = _current()
+    for r in rows:
+        imp = r["id"]
+        if float(r["ended"] or 0) > bts:
+            continue  # finished in this process: not restarted since
+        ap = _apply_get(imp)
+        files = ap.get("files") or {}
+        stale, later = [], []
+        for rel, sha in files.items():
+            if not needs_restart([rel]) or not rel.endswith(".py"):
+                continue
+            if boot.get(rel) == sha:
+                continue
+            if disk.get(rel) != sha:
+                later.append(rel)  # changed again on disk since (another mejora, someone): the newer one runs
+            else:
+                stale.append(rel)
+        if stale:
+            rel = stale[0]
+            nr = int(ap.get("restarts") or 0)
+            short = (f"me reinicié {nr} {'vez' if nr == 1 else 'veces'} y {Path(rel).name} sigue con la versión vieja"
+                     if nr else f"{Path(rel).name} en marcha es la versión vieja")
+            why = (f"{short} ({rel}: en marcha {str(boot.get(rel) or 'ninguna')[:12]}, en disco y esperado "
+                   f"{str(files[rel])[:12]})")
+            if int(ap.get("restarts") or 0) < SETTINGS["restart_max"]:
+                ap["state"] = "pending"
+                _data_set(imp, "$.apply", ap)
+                _emit_row(imp, "apply_retry", f"Me reinicié pero la mejora m{imp} no está en marcha ({rel}); me "
+                                              "reinicio otra vez.", needs_restart=True, why=why)
+                out.append(f"m{imp}: no en marcha, otro reinicio")
+            else:
+                ap.update(state="not_applied", why=why)
+                _data_set(imp, "$.apply", ap)
+                _update(imp, error=f"hecha pero no en marcha: {why}"[:1000])
+                say = (f"La mejora m{imp} está hecha pero no en marcha: {short}. Puede que me arranque otra copia de "
+                       "mi carpeta; necesito que me reinicies tú desde el lanzador.")
+                _announce(imp, "not_applied", say, say, why=why, files=stale)
+                out.append(f"m{imp}: no en marcha")
+            continue
+        ap.update(state="applied" if not later else "superseded", at=_now(), later=later)
+        _data_set(imp, "$.apply", ap)
+        if later and len(later) == len([k for k in files if needs_restart([k]) and k.endswith(".py")]):
+            _emit_row(imp, "applied", f"La mejora m{imp}: sus archivos cambiaron después ({', '.join(later[:3])}); "
+                                      "en marcha está la versión más nueva.", superseded=True)
+            out.append(f"m{imp}: sustituida por cambios posteriores")
+            continue
+        say = f"Hecho y aplicado: {ap.get('what') or 'la mejora m' + str(imp)}."
+        _announce(imp, "applied", say, say, files=sorted(files))
+        out.append(f"m{imp}: aplicada")
+    return out
 
 
 # ------------------------------------------------------------------ edit lock (one writer of Aura's code at a time)
@@ -2389,22 +3126,100 @@ def status(imp=None, job: str | None = None) -> dict:
     tag = f"{'e' if r.get('job') == 'encargo' else 'm'}{imp}"
     agent = LABEL.get(r.get("provider") or "", r.get("provider") or "?")
     run = RUNS.get(imp)
+    d = _row_data(imp)
+    attempts = d.get("attempts") or []
+    tries = ("Intentos: " + "; ".join(f"{a['n']}) {a['agent']}"
+                                      + (f" ({a['max_turns']} turnos)" if a.get("max_turns") else "")
+                                      + f": {'bien' if a.get('ok') else a.get('why') or a.get('kind')}"
+                                      for a in attempts) + ". ") if attempts else ""
     if run and run.state in ACTIVE:
         r.update(state=run.state, last=run.last, edited=run.edited, secs=round(_now() - run.started))
-        r["text"] = (f"{tag} ({run.agent}) en marcha hace {r['secs'] // 60} min ({run.state}); ahora: "
-                     f"{run.last or '…'}; archivos tocados: {', '.join(run.edited[:8]) or 'ninguno aún'}.")
+        r["text"] = (f"{tag} ({run.agent}) en marcha hace {r['secs'] // 60} min ({run.state}"
+                     + (f", intento {run.attempt} de {int(SETTINGS['mejora_retries']) + 1}" if run.attempt > 1 else "")
+                     + f"); ahora: {run.last or '…'}; archivos tocados: {', '.join(run.edited[:8]) or 'ninguno aún'}. "
+                     + tries)
     else:
         word = {"done": "terminado", "failed": "fallido", "reverted": "deshecho", "cancelled": "cancelado",
                 "running": "interrumpido (Aura se reinició)", "starting": "interrumpido"}.get(r["state"], r["state"])
         if r.get("job") != "encargo":  # la mejora
             word = re.sub(r"\b(terminad|fallid|cancelad|interrumpid)o\b", r"\1a", word).replace("deshecho", "deshecha")
         ch = r.get("changed") or []
+        ck = r.get("checks") if isinstance(r.get("checks"), dict) else {}
+        tests = ck.get("tests") or []
+        checks = ""
+        if r["state"] == "done" and (tests or ck.get("compile")):
+            checks = ("Comprobado: " + ("compila" if ck.get("compile") == "ok" else "")
+                      + (f", {sum(1 for t in tests if t.get('ok'))} de {len(tests)} pruebas bien" if tests else "")
+                      + ". ")
+        ap = d.get("apply") or {}
+        applied = {"applied": "Aplicada y en marcha. ", "superseded": "Aplicada (luego la cambió otra). ",
+                   "pending": "Lista; se aplica al reiniciarme en un momento tranquilo. ",
+                   "restarting": "Reiniciándome para aplicarla. ",
+                   "declined": "Lista; se aplica la próxima vez que me reinicie. ",
+                   "not_applied": f"Hecha pero NO en marcha: {ap.get('why') or ''}. "}.get(ap.get("state"), "")
         r["text"] = (f"{tag} {word} ({agent}): {r.get('reason')}. "
                      + (f"Cambió {', '.join(ch[:8])}{' …' if len(ch) > 8 else ''}. " if ch else "")
                      + (f"Carpeta: {r['cwd']}. " if r.get("job") == "encargo" and r.get("cwd") else "")
+                     + checks + applied + tries
                      + (f"{(r.get('result') or '')[:600]} " if r["state"] == "done" else "")
-                     + (f"Motivo: {r['error'][:160]}" if r.get("error") else ""))
+                     + (f"Motivo: {r['error'][:300]}" if r.get("error") and r["state"] != "done" else ""))
+    r["attempts"], r["apply"] = attempts, d.get("apply")
     return r
+
+
+def fondo_text(limit: int = 3) -> str:
+    """Her background jobs for the router's context («Trabajos de fondo»): running (attempt), finished and applied,
+    waiting to be applied, failed with the reason. Running ones, ones not yet applied, and the last day's."""
+    try:
+        rows = store.query("SELECT id, coalesce(job, 'mejora') AS job, state, reason, error, ended, data "
+                           "FROM improvements WHERE state IN ('starting', 'waiting', 'running', 'checking') "
+                           "OR coalesce(ended, ts) > ? OR (state = 'done' AND json_valid(data) AND "
+                           "json_extract(data, '$.apply.state') IN ('pending', 'restarting', 'declined')) "
+                           "ORDER BY id DESC LIMIT ?", (_now() - 24 * 3600, int(limit)))
+    except Exception:  # noqa: BLE001
+        return ""
+    out = []
+    for r in rows:
+        tag = f"{'m' if r['job'] == 'mejora' else 'e'}{r['id']}"
+        try:
+            d = json.loads(r["data"]) if isinstance(r["data"], str) else (r["data"] or {})
+        except ValueError:
+            d = {}
+        run = RUNS.get(r["id"])
+        if run and run.state in ACTIVE:
+            st = {"waiting": "esperando a que otro suelte mi código", "checking": "comprobando el cambio"}.get(
+                run.state, "en marcha") + f" ({run.agent}" + (f", intento {run.attempt}" if run.attempt > 1 else "") + ")"
+        elif r["state"] == "done":
+            ap = (d.get("apply") or {}) if isinstance(d, dict) else {}
+            st = {"applied": "hecha y aplicada", "superseded": "hecha y aplicada",
+                  "pending": "hecha y comprobada, se aplica al reiniciarme",
+                  "restarting": "hecha, reiniciándome para aplicarla",
+                  "declined": "hecha, se aplica cuando me reinicie",
+                  "not_applied": f"hecha pero NO en marcha ({str(ap.get('why') or '')[:80]})"}.get(
+                ap.get("state"), "terminada")
+        elif r["state"] in ("failed", "reverted"):
+            st = f"falló: {str(r['error'] or '')[:110]}"
+        else:
+            st = {"cancelled": "cancelada", "starting": "interrumpida"}.get(r["state"], r["state"])
+        out.append(f"{tag} {r['job']} {st}: {str(r['reason'] or '')[:70]}")
+    return "; ".join(out)
+
+
+def retry(imp=None, provider: str | None = None) -> int:
+    """«Reintenta la mejora m6»: a new mejora with the same request and what failed last time in view."""
+    imp = _resolve(imp, "mejora")
+    r = _row(imp) if imp else None
+    if not r:
+        raise RuntimeError("No encuentro esa mejora.")
+    run = RUNS.get(imp)
+    if run and run.state in ACTIVE:
+        raise RuntimeError(f"La mejora m{imp} sigue en marcha.")
+    brief = (store.query("SELECT brief FROM improvements WHERE id = ?", (imp,)) or [{}])[0].get("brief") or r["reason"]
+    brief = re.sub(r"(?s)\n## Reintento de la mejora m\d+.*$", "", brief)
+    attempts = _row_data(imp).get("attempts") or []
+    note = (f"\n\n## Reintento de la mejora m{imp}\nLa vez anterior no quedó: {r.get('error') or r['state']}.\n"
+            + "".join(f"- intento {a['n']} ({a['agent']}): {a.get('why') or a.get('kind')}\n" for a in attempts))
+    return start(brief + note, r["reason"], provider=provider)
 
 
 def cancel(imp=None, job: str | None = None) -> str:
@@ -2654,15 +3469,35 @@ def recover() -> list[str]:
         cur = _current()
         changed = sorted(k for k in mine if cur.get(k) != before.get(k) and (k in cur or k in before))
         bad = _compile(changed)
-        restored = _restore(imp, [k for k in changed if k in before or k in cur]) if bad else []
+        failing = []
+        if changed and not bad:  # its own checks (TEST: lines of the brief): a half change that breaks them goes
+            brief = (store.query("SELECT brief FROM improvements WHERE id = ?", (imp,)) or [{}])[0].get("brief") or ""
+            if _tests_in(brief):
+                probe = Run(imp, brief, "", None, _tests_in(brief), [], job="mejora", cwd=ROOT)
+                failing = [t for t in _run_cmds(probe, probe.tests) if not t["ok"]]
+        restored = _restore(imp, [k for k in changed if k in before or k in cur]) if bad or failing else []
+        why = "se cortó porque me reinicié antes de que terminara"
         _update(imp, state="failed", ended=_now(), changed=changed,
-                error="interrumpida (Aura se reinició)" + (f"; no compilaba: deshecha" if bad else ""))
+                error="interrumpida (Aura se reinició)" + ("; no compilaba: deshecha" if bad else
+                                                             "; fallaban sus pruebas: deshecha" if failing else ""))
         try:
             if (lock_info() or {}).get("owner") == f"aura-{r['job']}-{imp}":
                 lock_path().unlink()  # its lock died with it
         except OSError:
             pass
         store.task_state(f"{r['job']}:{imp}", "failed", result="interrumpida")
+        if restored:
+            say = (f"La mejora m{imp} {why}; su cambio a medias {'no compilaba' if bad else 'no pasaba sus pruebas'} y "
+                   f"lo deshice. Dime «reintenta la mejora m{imp}» y la empiezo de nuevo.")
+        elif changed:
+            say = (f"La mejora m{imp} {why}: dejó cambios sin comprobar del todo en {', '.join(changed[:3])} (compilan). "
+                   f"Dime «reintenta la mejora m{imp}» para terminarla o «revierte la mejora m{imp}».")
+        else:
+            say = f"La mejora m{imp} {why} y no había cambiado nada. Dime «reintenta la mejora m{imp}» y la empiezo de nuevo."
+        try:
+            _data_set(imp, "$.aviso", {"kind": "failed", "say": say, "ts": _now(), "told": 0, "tries": 0})
+        except Exception as exc:  # noqa: BLE001
+            LOG("aviso:", exc)  # renotify() at startup says it
         out.append(f"m{imp}: interrumpida" + (f", deshice {', '.join(restored)}" if restored else ""))
     return out
 
@@ -2821,6 +3656,12 @@ def mejora_tool(a: dict) -> dict:
         except RuntimeError as exc:
             return R(str(exc), False)
         return R(_started_text(n, "Empecé la mejora"))
+    if acc.startswith("reint") or acc.startswith("retom") or acc.startswith("repet"):
+        try:
+            n = retry(imp or a.get("pedido"), provider=who)
+        except RuntimeError as exc:
+            return R(str(exc), False)
+        return R(_started_text(n, "Reintento como la mejora"))
     if acc.startswith("cancel"):
         return R(cancel(imp, "mejora"))
     if acc.startswith("revert") or acc.startswith("deshac"):
@@ -2829,8 +3670,11 @@ def mejora_tool(a: dict) -> dict:
         rows = list(5)
         if not rows:
             return R("No hay mejoras todavía.")
-        return R("\n".join(f"m{r['id']} {r['time']} {r['state']} ({r.get('provider') or '?'}): {r['reason'][:80]}"
-                           for r in rows))
+        apl = {"applied": " aplicada", "superseded": " aplicada", "pending": " sin aplicar aún",
+               "restarting": " aplicándose", "declined": " sin aplicar aún", "not_applied": " NO en marcha"}
+        return R("\n".join(f"m{r['id']} {r['time']} {r['state']}"
+                           + apl.get((_row_data(r["id"]).get("apply") or {}).get("state"), "")
+                           + f" ({r.get('provider') or '?'}): {r['reason'][:80]}" for r in rows))
     return R(status(imp, "mejora").get("text", ""))
 
 
@@ -2881,8 +3725,8 @@ def P(**props):
 
 # Kept short: sent (and paid) on every model call.
 TOOLS = {
-    "mejora": (mejora_tool, "Mejora tu código con un agente de la membresía (en segundo plano; se deshace si falla).",
-               P(accion="iniciar|estado|cancelar|revertir|lista", pedido="?", id="?", proveedor="?")),
+    "mejora": (mejora_tool, "Mejora tu código con un agente (reintenta y deshace si falla; estado: lo que pasó).",
+               P(accion="iniciar|estado|cancelar|revertir|reintentar|lista", pedido="?", id="?", proveedor="?")),
     # Small: estado/cancelar take the id ("e4") in pedido; tipo (free text) is accepted but the router guesses it;
     # preferir + proveedor persists the user's choice ("prefiero Claude"), proveedor alone is for this job only.
     "encargo": (encargo_tool, "Delega código o investigación a un agente.",

@@ -76,10 +76,10 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [ ] macOS: cuando haya una Mac para probar.
 - [x] Interfaz Qt igual en todos los sistemas; los dibujos son transparentes y dejan pasar los clics (probado en pantalla).
 - [x] La gota nunca se pone encima de lo que señala o dibuja; el puntero real solo se mueve para un clic y vuelve.
-- [ ] Publicar en GitHub como `Bizzgrowth/Aura` (con mayúscula), público, UN solo commit nuestro (sin historial ni
+- [x] Publicar en GitHub como `Bizzgrowth/Aura` (con mayúscula), público, UN solo commit nuestro (sin historial ni
       nada de terceros). El repo viejo `Bizzgrowth/aura` se renombra a `aura-anterior` y queda privado (sus PRs de
       dependabot guardan el historial viejo y GitHub no deja borrarlos). Solo cuando todo esté integrado y probado.
-- [ ] `main` de `Bizzgrowth/Aura` protegida: solo `ldikay99` y `DayanneRojas` pueden subir cambios; sin force-push ni
+- [x] `main` de `Bizzgrowth/Aura` protegida: solo `ldikay99` y `DayanneRojas` pueden subir cambios; sin force-push ni
       borrado; la regla también vale para los administradores.
 - [ ] README como página de producto: poco texto, imágenes reales de la interfaz actual (sin datos de prueba).
 - [ ] Migrar su PC con Linux a la versión publicada (script de una vez, fuera del repo: mueve ajustes, memoria y
@@ -95,20 +95,25 @@ mejoras que se aplican solas y solo avisan cuando ya están hechas; orquestar va
 siempre disponible; identidad y comportamiento firmes; aprender de cada error.
 1. [ ] Banco de pruebas propio (~30 tareas cotidianas en apps de prueba, Windows y Linux): mide tiempo hasta
        terminar, llamadas al modelo, tokens, capturas y aciertos. Es la vara de todo y para compararse con Skydive.
-2. [ ] Memoria que acelera:
-       - [ ] Rutas y lugares (carpetas, archivos, apps, webs, ventanas): los guarda; si ya no están, busca; si no
+2. [~] Memoria que acelera (memory.py + store.py v3; pruebas test_memoria_lugares/recetas/lecciones con modelo
+       falso y sin el modelo e5, que no está descargado: falta verlo en su escritorio real y con embeddings):
+       - [~] Rutas y lugares (carpetas, archivos, apps, webs, ventanas): los guarda; si ya no están, busca; si no
              encuentra, pregunta.
-       - [ ] Recetas: la secuencia de herramientas que funcionó para un pedido; la próxima vez la repite casi sin
-             pensar (menos pasos de modelo, menos tokens).
-       - [ ] Lecciones: qué falló, por qué y cómo se arregló; se consultan antes de actuar para no repetir el error.
-3. [ ] Mejoras que terminan aplicadas: diagnosticar → corregir → verificar (compila, pruebas, reproducir el fallo)
+       - [~] Recetas: la secuencia de herramientas que funcionó para un pedido; la próxima vez la repite casi sin
+             pensar (menos pasos de modelo, menos tokens). Medido en pruebas: «abre el informe de ventas» 3 llamadas
+             al modelo la 1ª vez, 0 al repetirlo.
+       - [~] Lecciones: qué falló, por qué y cómo se arregló; se consultan antes de actuar para no repetir el error.
+3. [~] Mejoras que terminan aplicadas: diagnosticar → corregir → verificar (compila, pruebas, reproducir el fallo)
        → aplicar → comprobar que la versión en marcha ya lo tiene. Si un intento falla, reintenta con el error a la
        vista u otro agente. Avisa «hecho y aplicado: …»; solo tras agotar intentos dice la causa concreta y qué
        hará. El semáforo de cada mejora llega siempre a la conversación (fallas vistas: sin turnos y sin cambios,
        cambio sin aplicar esperando un momento tranquilo que no llega, «falló» sin causa).
+       (mejoras.py + aura_app; test_mejoras_ciclo con agentes falsos en Linux y Windows: falta una mejora real con
+       su membresía y un reinicio real de la app)
 4. [ ] Orquestación: cada tarea en su propio hilo/proceso; las «manos» solo el instante de teclado/ratón; trabajos
        largos y sub-agentes en segundo plano con semáforo visible; ninguna espera bloquea la interfaz (hoy hay
        esperas de hasta 60 s en el hilo de la interfaz); ella siempre responde.
-5. [ ] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
+5. [~] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
+       (comando admin=si; probado sin abrir el aviso real; falta una prueba real con su aprobación)
 6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
        último recurso, contada en el banco de pruebas.

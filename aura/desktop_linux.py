@@ -45,6 +45,7 @@ from gi.repository import Atspi, Gdk, GdkPixbuf, Gio, GLib, Gtk, Wnck  # noqa: E
 import system_tools as st  # noqa: E402
 from system_tools import atspi, on_main  # noqa: E402
 import desktop_comun as comun  # noqa: E402
+from shlex import quote as shlex_quote  # noqa: E402
 from desktop_comun import ENV, R, ask_vision, gemini_key, vision_budget  # noqa: E402,F401
 
 HERE = Path(__file__).resolve().parent
@@ -2139,8 +2140,10 @@ def comando(a: dict, confirm=None) -> dict:
     cmd = (a.get("comando") or "").strip()
     if not cmd:
         return R("Falta el comando.", False)
-    if not is_safe(cmd):
-        if confirm is None or not confirm(f"Ejecutar: {cmd[:80]}"):
+    admin = comun.yes(a.get("admin"))
+    if admin or not is_safe(cmd):
+        what = "Ejecutar como administrador" if admin else "Ejecutar"
+        if confirm is None or not confirm(f"{what}: {cmd[:80]}"):
             return R("El usuario no confirmó el comando; no lo ejecuté.", False)
     cwd = os.path.expanduser(a.get("carpeta") or "~")
     try:
@@ -2150,7 +2153,8 @@ def comando(a: dict, confirm=None) -> dict:
     # Streamed, not subprocess.run: a long command (ffmpeg, 40 s on 20/12 13:13) showed nothing until the end and
     # «para» could not stop it. _progress(seconds, last output line) every 2 s; _cancel() kills its process group.
     cancel, progress = a.get("_cancel"), a.get("_progress")
-    p = subprocess.Popen(["bash", "-lc", cmd], cwd=cwd if os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
+    argv = ["pkexec", "bash", "-c", f"cd {shlex_quote(cwd)} 2>/dev/null; {cmd}"] if admin else ["bash", "-lc", cmd]
+    p = subprocess.Popen(argv, cwd=cwd if os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     buf = bytearray()
 
@@ -2196,6 +2200,8 @@ def comando(a: dict, confirm=None) -> dict:
     out = "\n".join(ln.split("\r")[-1] for ln in out.split("\n")).strip()  # progress bars: their last state
     if why:
         return R(f"{why} Salida parcial: {out[-1500:]}", False)
+    if admin and p.returncode in (126, 127):  # pkexec: the user cancelled or was not authorised
+        return R("No se ejecutó: el aviso de administrador se canceló o no se autorizó.", False)
     return R(f"(código {p.returncode})\n{out[-5000:]}" if out else f"(código {p.returncode}, sin salida)",
              p.returncode == 0)
 

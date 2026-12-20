@@ -519,9 +519,9 @@ def _resumen() -> str:
     try:
         import mejoras
 
-        act = mejoras.active_rows()
-        if act:
-            lines.append("En marcha: " + "; ".join(f"{r['id']} {r['text'][:80]}" for r in act))
+        fondo = mejoras.fondo_text()  # running / applied / waiting to apply / failed with the reason (the store)
+        if fondo:
+            lines.append(f"Mejoras y encargos: {fondo} (detalle: mejora accion=estado id=mN).")
     except Exception:  # noqa: BLE001
         pass
     lines.append("Más detalle: que=errores (con trazas), fallos, registro, voz, oido.")

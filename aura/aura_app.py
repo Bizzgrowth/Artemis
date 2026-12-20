@@ -743,6 +743,10 @@ class App:
         if mejoras is not None:
             mejoras.HOOKS["on_event"] = lambda imp, kind, data: bucle.post(partial(self._mejora_event, imp, kind, data))
             mejoras.HOOKS["setting"] = lambda k, v: bucle.post(partial(self._set_setting, k, v))  # e.g. "delegar"
+            try:  # ui.json "mejora_reintentos": retries of a failed mejora before she tells (default 2)
+                mejoras.SETTINGS["mejora_retries"] = int(self.settings.get("mejora_reintentos", 2))
+            except (TypeError, ValueError):
+                pass
 
     def _rutinas_start(self) -> None:
         """Services thread: the routines reactor (re-attaches jobs a previous Aura left). Its callbacks come from
@@ -874,6 +878,13 @@ class App:
                         log_task(f"mejoras: {line}")
                 except Exception as exc:  # noqa: BLE001
                     log_task(f"mejoras: recover falló: {exc}")
+                time.sleep(4)  # her voice and the panel first: then «Hecho y aplicado» / what was not told yet
+                try:
+                    mejoras.renotify(min_age=0)  # outcomes the previous run never told (before the new ones below)
+                    for line in mejoras.confirm_applied():  # is the code a mejora left on disk the one running now?
+                        log_task(f"mejoras: {line}")
+                except Exception as exc:  # noqa: BLE001
+                    log_task(f"mejoras: comprobar al arrancar falló: {exc}")
             threading.Thread(target=recover, daemon=True, name="aura-mejoras-recover").start()
 
     # ---------------------------------------------------------------- MEMORIA: semáforo and self-improvement
@@ -885,12 +896,22 @@ class App:
         self._hud_sync()
         return False
 
-    MEJORA_SAY = {"started": "Empiezo a mejorar mi código: {reason}.", "finished": "Terminé la mejora de mi código.",
-                  "failed": "La mejora de mi código falló.", "reverted": "La mejora no salió bien y la deshice."}
+    MEJORA_SAY = {"started": "Empiezo a mejorar mi código: {reason}."}  # outcomes come ready in data["say"]
+    # the semáforo of a mejora: every state change goes to the conversation (silent line); outcomes are spoken
+    MEJORA_FEED = {"waiting", "resumed", "fallback", "retrying", "finished", "cancelled", "restarting", "apply_retry",
+                   "waiting_restart", "applied", "failed", "reverted"}
 
     def _mejora_event(self, imp, kind: str, data: dict) -> bool:
-        """mejoras.HOOKS["on_event"] (via idle_add): only started/finished/failed/reverted are spoken (one short
-        sentence); thinking/tool/file_edited/usage/checking… are visual only."""
+        """mejoras.HOOKS["on_event"] (via bucle.post). Never raises: a lost semáforo is what failed before."""
+        try:
+            self._mejora_event_do(imp, kind, data)
+        except Exception as exc:  # noqa: BLE001
+            log_task(f"  mejora m{imp} [{kind}]: no pude mostrarlo: {type(exc).__name__}: {exc}")
+        return False
+
+    def _mejora_event_do(self, imp, kind: str, data: dict) -> None:
+        """Outcomes (data["say"]: «Hecho y aplicado: …», what failed and what next) are spoken and marked told;
+        other state changes are a silent line in the conversation; thinking/tool/file_edited… only the note."""
         data = data if isinstance(data, dict) else {}
         text = engine.clean_speech(str(data.get("text") or ""))
         tag = str(data.get("tag") or f"m{imp}")
@@ -907,60 +928,162 @@ class App:
                     self.pop.engine_note.set_text(f"Encargo {tag}: {text[:140]}")
                 except Exception:  # noqa: BLE001
                     pass
-            return False
-        if kind in self.MEJORA_SAY:
-            reason = ""
-            if kind == "started":
-                reason = str(data.get("reason") or "") or text.split(":", 1)[-1].strip()
+            return
+        say = engine.clean_speech(str(data.get("say") or ""))
+        if kind == "started":
+            reason = str(data.get("reason") or "") or text.split(":", 1)[-1].strip()
             line = self.MEJORA_SAY[kind].format(reason=reason[:90].rstrip(". ")).replace(": .", ".")
-            if kind == "failed" and text:  # never «falló» alone: why, in its own words (max turns, tests…)
-                why = re.sub(r"\(\d+ archivos? los cambió otro[^)]*\)", "", text.split("no terminó bien", 1)[-1])
-                why = why.strip(" .:()")
-                if re.search(r"max(imum)? turns", why, re.I):
-                    why = "al agente se le acabaron los turnos antes de terminar; no dejó cambios"
-                line = f"La mejora m{imp} falló: {why[:160].rstrip('. ')}. Pregúntame y te digo qué alcanzó a hacer."
-            if kind == "reverted" and text:
-                self.companion.say(text)
-            elif kind != "started" or not self.engine.busy:  # asked in a task: the task's own answer says it
+            if not self.engine.busy:  # asked in a task: the task's own answer says it
                 self.companion.say(line)
-            if kind != "started" or not self.engine.busy:
                 self._say(line, level=1, append=True, tag=f"mejora:{imp}")
-            if kind == "finished" and data.get("needs_restart"):
-                self._mejora_restart_offer(imp)
+            else:
+                self._mejora_feed(imp, line)
+        elif say:  # an outcome: spoken once, in the conversation, and marked told (else renotify repeats it)
+            self.companion.say(say)
+            self._say(say, level=1, append=True, tag=f"mejora:{imp}")
+            threading.Thread(target=self._mejora_told, args=(imp,), daemon=True).start()
+        elif kind in self.MEJORA_FEED and text:
+            self._mejora_feed(imp, text)
         elif text:
             try:
                 self.pop.engine_note.set_text(f"Mejora m{imp}: {text[:140]}")
             except Exception:  # noqa: BLE001
                 pass
-        return False
+        if kind in ("finished", "apply_retry") and data.get("needs_restart"):
+            self._mejora_restart_offer(imp, again=kind == "apply_retry")
 
-    def _mejora_restart_offer(self, imp) -> None:
-        """A finished improvement changed code: auto restarts by itself when idle; manual/normal ask first."""
-        if self.engine.mode() == "auto":
-            self.mejora_restart = imp
-            log_task(f"  mejora m{imp}: me reinicio cuando esté libre")
+    def _mejora_feed(self, imp, text: str) -> None:
+        """A state change of a mejora as a silent line of the conversation (the semáforo; nothing is spoken)."""
+        sev("say", {"level": 2, "append": False, "silent": True, "mejora": imp}, text, task=f"mejora:{imp}")
+        self._feed_soon()
+        try:
+            self.pop.engine_note.set_text(f"Mejora m{imp}: {text[:140]}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    @staticmethod
+    def _mejora_told(imp) -> None:
+        try:
+            mejoras.mark_told(imp)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _mejora_restart_offer(self, imp, again: bool = False) -> None:
+        """A verified mejora changed code: restart at the next quiet moment (normal/auto: it was asked for or
+        approved when it started); manual asks first (never alone). confirm_applied() then says «Hecho y aplicado»."""
+        if self.engine.mode() != "manual":
+            self._mejora_restart_arm(imp, 60 if again else 0)  # again: give whatever failed a minute
             return
 
         def reply(ok: bool) -> None:
             if ok:
-                self.mejora_restart = imp
-        self._engine_confirm(f"Reiniciarme para usar la mejora m{imp}", reply, None,
+                self._mejora_restart_arm(imp, 60 if again else 0)
+            else:
+                threading.Thread(target=mejoras.apply_declined, args=(imp,), daemon=True).start()
+        self._engine_confirm(f"Reiniciarme para aplicar la mejora m{imp}", reply, None,
                              {"cat": "automodificacion", "risk": "para usar la mejora tengo que reiniciarme",
                               "always": False, "tool": "aura_reiniciar"})
+
+    def _mejora_restart_arm(self, imp, delay: float = 0) -> None:
+        self.mejora_restart = imp
+        self.mejora_restart_since = time.monotonic()
+        self.mejora_restart_after = time.monotonic() + delay
+        self.mejora_restart_told = False
+        log_task(f"  mejora m{imp}: me reinicio en el próximo momento tranquilo")
 
     def _idle_now(self) -> bool:
         return not (self.engine.busy or self.routing or self.confirm_current is not None or self.confirm_queue
                     or self.speaking_now or self.stt_pending or self.pending_parts or self.voice_speaking
                     or self.voice_out.speaking)
 
+    def _mejora_restart_ctx(self) -> dict:
+        """What mejoras.restart_due() needs to pick the moment (never during a task, a question or her voice)."""
+        try:
+            jobs = len(mejoras._active())
+        except Exception:  # noqa: BLE001
+            jobs = 0
+        return {"busy": bool(self.engine.busy or self.routing or self._real_busy()),
+                "confirm": self.confirm_current is not None or bool(self.confirm_queue),
+                "she_speaking": bool(self.voice_speaking or self.voice_out.speaking),
+                "user_speaking": bool(self.speaking_now or self.stt_pending or self.pending_parts),
+                "in_conversation": time.monotonic() < self.conversation_until, "jobs": jobs,
+                "last_talk": float(getattr(self, "_last_for_aura", 0) or 0)}
+
     def _mejora_restart_due(self) -> None:
-        if self.mejora_restart is None or not self._idle_now():
+        """Every tick: a pending restart for a finished mejora (with a deadline: restart_due), a restart that never
+        happened (still this process 90 s later), and what was not told yet (renotify, every 2 min)."""
+        now = time.monotonic()
+        if now > getattr(self, "mejora_notify_at", 0.0):
+            self.mejora_notify_at = now + 120
+            threading.Thread(target=lambda: mejoras.renotify(min_age=90), daemon=True,
+                             name="aura-mejoras-avisos").start()
+        wait = getattr(self, "mejora_restart_wait", None)
+        if wait and now > wait[1]:  # the restart was launched long ago and we are still here: it did not happen
+            self.mejora_restart_wait = None
+            self._mejora_restart_missed(wait[0], "lancé el reinicio pero sigo en el mismo proceso (mira gui.log)")
+        if self.mejora_restart is None or getattr(self, "mejora_restart_checking", False) \
+                or now < getattr(self, "mejora_restart_after", 0.0):
             return
-        imp, self.mejora_restart = self.mejora_restart, None
-        log_task(f"  mejora m{imp}: me reinicio")
-        sev("restart", {"improvement": imp, "why": "mejora"}, "reinicio para usar una mejora")
-        if not sistema.reiniciar():
-            log_task("  no pude reiniciarme")
+        ok, _why = mejoras.restart_due(self._mejora_restart_ctx())
+        if not ok:
+            since = getattr(self, "mejora_restart_since", now)
+            if not getattr(self, "mejora_restart_told", False) and now - since > 1800:
+                self.mejora_restart_told = True  # half an hour without a quiet moment: say it once
+                line = (f"La mejora m{self.mejora_restart} está lista, pero no encuentro un momento tranquilo para "
+                        "reiniciarme y aplicarla; dime «reiníciate» cuando te venga bien.")
+                self._mejora_feed(self.mejora_restart, line)
+                self._say(line, level=1, append=True, tag=f"mejora:{self.mejora_restart}")
+            return
+        imp = self.mejora_restart
+        self.mejora_restart_checking = True
+
+        def check():
+            try:
+                good, err = mejoras.restart_precheck()  # all her code compiles (the restart scripts refuse otherwise)
+            except Exception as exc:  # noqa: BLE001
+                good, err = False, f"no pude comprobar mi código ({exc})"
+            bucle.post(partial(self._mejora_restart_go, imp, good, err))
+        threading.Thread(target=check, daemon=True, name="aura-mejoras-reinicio").start()
+
+    def _mejora_restart_go(self, imp, good: bool, err: str) -> bool:
+        self.mejora_restart_checking = False
+        if self.mejora_restart != imp:
+            return False
+        if not good:
+            self.mejora_restart = None
+            self._mejora_restart_missed(imp, err)
+            return False
+        ok, _why = mejoras.restart_due(self._mejora_restart_ctx())
+        if not ok:
+            return False  # he started talking meanwhile: still armed, the next quiet moment
+        self.mejora_restart = None
+        log_task(f"  mejora m{imp}: me reinicio para aplicarla")
+        sev("restart", {"improvement": imp, "why": "mejora"}, "reinicio para aplicar una mejora")
+
+        def go():  # off the interface thread: the DB write + flush and launching the restart script
+            try:
+                mejoras.mark_restarting(imp)  # counted: after the restart, confirm_applied() knows it was tried
+            except Exception as exc:  # noqa: BLE001
+                log_task(f"  mejora m{imp}: no pude anotar el reinicio: {exc}")
+            bucle.post(partial(self._mejora_restart_launched, imp, sistema.reiniciar()))
+        threading.Thread(target=go, daemon=True, name="aura-mejoras-reinicio").start()
+        return False
+
+    def _mejora_restart_launched(self, imp, ok: bool) -> bool:
+        if ok:  # if this process is still here in 90 s, the restart did not happen (_mejora_restart_due)
+            self.mejora_restart_wait = (imp, time.monotonic() + 90)
+        else:
+            self._mejora_restart_missed(imp, "no pude lanzar el reinicio")
+        return False
+
+    def _mejora_restart_missed(self, imp, why: str) -> None:
+        def work():
+            try:
+                if mejoras.restart_missed(imp, why):
+                    pass  # its apply_retry event arms the restart again
+            except Exception as exc:  # noqa: BLE001
+                log_task(f"  mejora m{imp}: {exc}")
+        threading.Thread(target=work, daemon=True, name="aura-mejoras-reinicio").start()
 
     def _mejora_check(self, why: str) -> None:
         """After a failed task, or every ~10 idle minutes: mejoras.decide(mode) off the GTK thread (it may read
@@ -2105,7 +2228,13 @@ class App:
 
     def _fondo(self) -> str:
         """Her background jobs (mejoras, encargos) running or ended in the last 10 min: the router must know,
-        or it answers «no me modifico sola» while one runs (20/12 12:55)."""
+        or it answers «no me modifico sola» while one runs (20/12 12:55). Running (attempt), applied or waiting to
+        be applied, failed with the reason (mejoras.fondo_text: the store, never her memory)."""
+        if mejoras is not None:
+            try:
+                return mejoras.fondo_text()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             rows = store.query("SELECT id, coalesce(job, 'mejora') AS job, state, reason, error FROM improvements "
                                "WHERE state IN ('starting', 'waiting', 'running', 'checking') OR coalesce(ended, 0) > ? "

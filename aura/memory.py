@@ -9,12 +9,20 @@
   people («mi socia se llama…»), corrections («no, eso no…» paired with what she had done), failures (a tool
   that failed for X and what worked after in the same task, or the task's final failure). Task requests are
   embedded too, so `context_for` can say "last time you asked this, X failed and Y worked".
+- Memory that makes her faster (REQUISITOS «super asistente» 2): places («lugares»: the file, folder, app, web
+  or window a tool opened or found, with the words the user called it; checked cheaply before use: gone ->
+  "search, and if not found, ask"), recipes («recetas»: the tool calls that solved a request, user-specific
+  parts as slots; a close match is a one-line hint, an exact match made only of safe acts is replayed by the
+  engine without the model) and lessons («lecciones»: kind 'lesson': what failed, why and what worked).
 
     memory.remember(text, kind, source=None) -> id        memory.forget(id_or_text) -> str
     memory.recall(text, k=5) -> [ {id, kind, text, score, ...} ]   (< 30 ms warm; never blocks the GTK thread)
     memory.context_for(request, budget_tokens=300) -> str  (compact block for the task's user message, or "")
     memory.prefetch(text)   start embedding the request early (e.g. as soon as the utterance is transcribed)
     memory.attach()         subscribe to store events (derive memories from utterances, tools and tasks)
+    memory.places_for(text) / memory.remember_place(kind, target, names, ...)        («lugares»)
+    memory.recipe_for(text) / memory.replay_plan(text) / memory.replay_result(...)  («recetas»)
+    memory.savings() -> {recetas, repeticiones, llamadas_ahorradas, pistas}
     memory.TOOLS            {"memoria": (fn, description, parameters)} in the self_tools.TOOLS format
 """
 
@@ -30,8 +38,10 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote, quote_plus
 
 import rutas  # noqa: E402
 
@@ -44,7 +54,7 @@ except ImportError:  # the GUI's python has numpy; without it recall is FTS-only
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VENV_PY = ROOT / ".venv" / "bin" / "python"
+VENV_PY = Path(rutas.VENV_PY)  # .venv/bin/python, or .venv/Scripts/python.exe on Windows
 MODEL_DIR = Path(os.environ.get("AURA_EMBED_DIR", rutas.model("multilingual-e5-small")))
 MODEL = "e5-small-int8"
 MODEL_FILES = {  # Xenova's ONNX export of intfloat/multilingual-e5-small (MIT); 135 MB in total
@@ -52,9 +62,13 @@ MODEL_FILES = {  # Xenova's ONNX export of intfloat/multilingual-e5-small (MIT);
     "tokenizer.json": "https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/tokenizer.json",
 }
 PREFIX = "query: "  # e5: symmetric matching (request <-> memory) uses "query: " on both sides
-KINDS = ("fact", "preference", "person", "procedure", "failure", "correction")
+KINDS = ("fact", "preference", "person", "procedure", "failure", "correction", "lesson")
 KIND_ES = {"fact": "dato", "preference": "preferencia", "person": "persona", "procedure": "cómo se hace",
-           "failure": "fallo", "correction": "corrección"}
+           "failure": "fallo", "correction": "corrección", "lesson": "lección"}
+KIND_ALIASES = {"dato": "fact", "preferencia": "preference", "persona": "person", "procedimiento": "procedure",
+                "fallo": "failure", "correccion": "correction", "leccion": "lesson", "lecciones": "lesson",
+                "lessons": "lesson"}
+LESSON_KINDS = ("lesson", "procedure", "failure", "correction")  # consulted first: what not to repeat
 # relevance bars (tuned on the Spanish test set in the scratchpad: see the MEMORIA report)
 COS_MIN = 0.88  # cosine alone is enough
 LEX_MIN = 0.6  # or this share of the request's content words is in the memory (exact, stem or fuzzy spelling)
@@ -307,8 +321,12 @@ class Index:
         rows = store.query("SELECT 'mem' AS src, CAST(id AS TEXT) AS ref, text FROM memories WHERE active = 1 AND "
                            "CAST(id AS TEXT) NOT IN (SELECT ref FROM vectors WHERE src = 'mem' AND model = ?) "
                            "UNION ALL SELECT 'task', key, text FROM tasks WHERE text IS NOT NULL AND key NOT IN "
-                           "(SELECT ref FROM vectors WHERE src = 'task' AND model = ?) AND key NOT LIKE 'mejora:%'",
-                           (MODEL, MODEL))
+                           "(SELECT ref FROM vectors WHERE src = 'task' AND model = ?) AND key NOT LIKE 'mejora:%' "
+                           "UNION ALL SELECT 'place', CAST(id AS TEXT), names FROM places WHERE active = 1 AND "
+                           "names != '' AND CAST(id AS TEXT) NOT IN (SELECT ref FROM vectors WHERE src = 'place' AND "
+                           "model = ?) UNION ALL SELECT 'recipe', CAST(id AS TEXT), request FROM recipes WHERE "
+                           "active = 1 AND CAST(id AS TEXT) NOT IN (SELECT ref FROM vectors WHERE src = 'recipe' AND "
+                           "model = ?)", (MODEL, MODEL, MODEL, MODEL))
         for i in range(0, len(rows), 16):
             chunk = rows[i:i + 16]
             vecs = EMB.embed([r["text"] for r in chunk], timeout=20)
@@ -337,6 +355,8 @@ def remember(text: str, kind: str = "fact", source: str | None = None, data: dic
     text = _clip(store.redact(text or ""), 600)
     if not text:
         return None
+    kind = str(kind or "fact").strip().lower()
+    kind = KIND_ALIASES.get(store.norm(kind), kind)
     kind = kind if kind in KINDS else "fact"
     key = store.norm(text)
     now = time.time()
@@ -365,6 +385,11 @@ def fresco() -> str:
     ids = [r["id"] for r in store.query("SELECT id FROM memories WHERE active = 1")]
     store.kv_set("fresco_memorias", sorted(set((store.kv_get("fresco_memorias") or []) + ids)))
     store.call(lambda con: con.execute("UPDATE memories SET active = 0 WHERE active = 1")).result(5)
+    for table, kv in (("places", "fresco_lugares"), ("recipes", "fresco_recetas")):  # places and recipes too
+        tids = [r["id"] for r in store.query(f"SELECT id FROM {table} WHERE active = 1")]
+        store.kv_set(kv, sorted(set((store.kv_get(kv) or []) + tids)))
+        store.call(lambda con, table=table: con.execute(f"UPDATE {table} SET active = 0 WHERE active = 1")).result(5)
+    _RECIPE_CACHE.clear()
     store.kv_set("fresco_desde", time.time())
     store.event("memory", {"op": "fresco", "n": len(ids)}, f"inicio fresco: {len(ids)} recuerdos apartados")
     return f"Inicio fresco: {len(ids)} recuerdos apartados (no borrados) y sin historial anterior."
@@ -376,6 +401,13 @@ def restaurar_fresco() -> str:
         store.call(lambda con: con.executemany("UPDATE memories SET active = 1 WHERE id = ?",
                                                [(i,) for i in ids])).result(5)
     store.kv_set("fresco_memorias", [])
+    for table, kv in (("places", "fresco_lugares"), ("recipes", "fresco_recetas")):
+        tids = store.kv_get(kv) or []
+        if tids:
+            store.call(lambda con, table=table, tids=tids: con.executemany(
+                f"UPDATE {table} SET active = 1 WHERE id = ?", [(i,) for i in tids])).result(5)
+        store.kv_set(kv, [])
+    _RECIPE_CACHE.clear()
     store.kv_set("fresco_desde", 0)
     return f"Restaurados {len(ids)} recuerdos y el historial."
 
@@ -424,6 +456,7 @@ def _trigram_query(text: str) -> str:
 
 # Words that say what to do, not what about: they must not make a memory look relevant («abre», «pon»…).
 VERBS = set("""abre abrir abreme abrime abrela abrelo pon ponme poner ponlo ponla busca buscar buscame cierra cerrar
+entra entrar entrame ve vete ir llevame lleva lanza lanzar ejecuta ejecutar inicia iniciar arranca arrancar
 cierrame dime dame quiero quisiera hazme haz hacer mira mirar muestra muestrame revisa revisar cambia cambiar sube subir
 baja bajar mandale manda mandar envia enviar conectate como cuando donde quien que cual cuanto cuantos algo esta este
 eso esto tengo tiene tienes hay favor puedes podrias necesito ver lee leer ahora otra otro vez aqui alli ahi
@@ -569,28 +602,76 @@ def _day(ts) -> str:
     return time.strftime("%d/%m", time.localtime(ts)) if ts else ""
 
 
-def context_for(request: str, budget_tokens: int = 300, exclude_tasks=()) -> str:
+def context_for(request: str, budget_tokens: int = 300, exclude_tasks=(), exclude_recipes=()) -> str:
     """The memories and past outcomes relevant to this request, compact, within budget. "" if nothing is relevant.
-    Call it on the task thread (it may wait ~25 ms for the request's vector); prefetch() makes it ~2 ms."""
+    By priority: the recipe that solved it before («Lo resolviste así antes: …»), lessons (what failed and what
+    worked), the places it names (checked: a gone one says «búscalo; si no aparece, pregunta»), other memories,
+    then past tasks. Call it on the task thread (it may wait ~25 ms for the request's vector); prefetch() makes
+    it ~2 ms."""
     t0 = time.perf_counter()
     budget = int(budget_tokens * 3.5)
-    lines: list[str] = []
     used = 0
+
+    def fits(ln: str) -> bool:
+        nonlocal used
+        if used + len(ln) + 12 > budget:
+            return False
+        used += len(ln) + 1
+        return True
+
+    lines: list[str] = []
+    rec = None
+    try:
+        rec = recipe_for(request, exclude=exclude_recipes)
+    except Exception as exc:  # noqa: BLE001  (a broken recipe never stops a task)
+        LOG("receta:", type(exc).__name__, exc)
+    if rec is not None:
+        ln = _recipe_line(rec)
+        if fits(ln):
+            lines.append(ln)
+            store.call(lambda con, rid=rec["id"]: con.execute("UPDATE recipes SET hints = hints + 1 WHERE id = ?",
+                                                              (rid,)))
+        else:
+            rec = None
     mems = recall(request, k=6)
+    mems.sort(key=lambda m: (m["kind"] not in LESSON_KINDS, -m["score"]))  # lessons first: what not to repeat
     sources = {m.get("source") for m in mems}
+    learned = {q.group(1) for m in mems if m["kind"] == "lesson" for q in [re.search(r"«([^»]+)»", m["text"])] if q}
+    mem_lines = []
     for m in mems:
+        q = re.search(r"«([^»]+)»", m["text"])
+        if m["kind"] == "correction" and q and q.group(1) in learned:
+            continue  # the lesson from that correction already says it, with what worked after
         label = KIND_ES.get(m["kind"], m["kind"])
         body = re.sub(rf"^(?:{label}|{m['kind']})\s*:\s*", "", m["text"], flags=re.I)  # «Corrección: …»
-        ln = f"- {label}: {_clip(body, 220)}"
-        if used + len(ln) + 12 > budget:
-            break
-        lines.append(ln)
-        used += len(ln) + 1
+        mem_lines.append((m["kind"] in LESSON_KINDS, f"- {label}: {_clip(body, 220)}"))
+    for _lesson, ln in [x for x in mem_lines if x[0]]:
+        if fits(ln):
+            lines.append(ln)
+    places: list[dict] = []
+    try:
+        places = places_for(request)
+    except Exception as exc:  # noqa: BLE001
+        LOG("lugares:", type(exc).__name__, exc)
+    shown = lines[0] if rec is not None else ""
+    for p in places:
+        if _place_obvious(request, p) or (p.get("exists") is not False and _short_path(p["target"]) in shown):
+            continue
+        ln = _place_line(p)
+        if fits(ln):
+            lines.append(ln)
+    for _lesson, ln in [x for x in mem_lines if not x[0]]:
+        if fits(ln):
+            lines.append(ln)
     block = ["[Memoria]", *lines] if lines else []
     past = []
-    for t in related_tasks(request, k=3, exclude=exclude_tasks):
+    skip = set(exclude_tasks or ()) | ({rec["task"]} if rec is not None and rec.get("task") else set())
+    same = " ".join(_req_tokens(request)[0])
+    for t in related_tasks(request, k=3, exclude=skip):
         if t["key"] in sources:  # a memory above already tells what happened there
             continue
+        if rec is not None and t["state"] == "done" and " ".join(_req_tokens(t["text"] or "")[0]) == same:
+            continue  # the recipe above already says how it went well
         how = {"done": "bien", "failed": "falló", "cancelled": "cancelada"}.get(t["state"], t["state"])
         detail = ""
         t["fails"] = [_tool_line(f) for f in t["fails"]]
@@ -602,15 +683,15 @@ def context_for(request: str, budget_tokens: int = 300, exclude_tasks=()) -> str
         elif t["result"]:
             detail = f"; {_clip(t['result'], 90)}"
         ln = f"- {_day(t['created'])} «{_clip(t['text'], 60)}»: {how}{detail}"
-        if used + len(ln) + 12 > budget:
+        if not fits(ln):
             break
         past.append(ln)
-        used += len(ln) + 1
     if past:
         block += ["[Antes]", *past]
     out = "\n".join(block)
     store.event("recall", {"ms": round((time.perf_counter() - t0) * 1000, 1), "mems": [m["id"] for m in mems],
-                           "tasks": len(past), "tokens": _tok_est(out) if out else 0}, None)
+                           "tasks": len(past), "recipe": rec["id"] if rec is not None else None,
+                           "places": [p["id"] for p in places], "tokens": _tok_est(out) if out else 0}, None)
     return out
 
 
@@ -632,6 +713,626 @@ def prefetch(text: str) -> None:
     """Start embedding a request now (non-blocking) so context_for() finds the vector ready."""
     if text and np is not None:
         EMB.query_vec(text, 0.0)
+
+
+# ------------------------------------------------------------------ places («lugares»)
+# What a tool opened or found (a file, a folder, an app, a site, a window), with the words the user called it.
+# Before a task the matching ones go in the memory block; each is checked cheaply first (the path exists, the app
+# is installed): a gone one is said as gone ("search; if not found, ask") and made inactive (never deleted).
+
+PLACE_ES = {"file": "archivo", "folder": "carpeta", "app": "app", "web": "web", "window": "ventana"}
+HOME = str(Path.home())
+APP_CHECK = None  # fn(app name) -> True / False / None (unknown); None here = the desktop's own app list (cached)
+_APP_SEEN: dict[str, tuple[float, object]] = {}
+RX_APP_NAME = re.compile(r"(?:la app de escritorio|el navegador) (.+?)(?: \(entendí «[^»]*»\))?(?::| ya estaba| \(no "
+                         r"puedo)")
+RX_URLISH = re.compile(r"^(?:https?://)?((?:[\w-]+\.)+[a-z]{2,})(/\S*)?$", re.I)
+TLD_WORDS = {"www", "com", "org", "net", "es", "co", "io", "app", "html", "htm", "php", "mx", "ar", "cl", "pe"}
+
+
+def _is_path(v) -> bool:
+    return isinstance(v, str) and bool(re.match(r"^(?:[a-zA-Z]:[\\/]|\\\\|/|~(?:[\\/]|$))", v.strip()))
+
+
+def _short_path(p: str) -> str:
+    """The home folder as «~»: fewer tokens and no user name; archivos(abrir=~/…) expands it back."""
+    if p and len(HOME) > 3 and os.path.normcase(p).startswith(os.path.normcase(HOME)) and \
+            p[len(HOME):len(HOME) + 1] in ("\\", "/"):
+        return "~" + p[len(HOME):]
+    return p
+
+
+def _tnorm(kind: str, target: str) -> str:
+    if kind in ("file", "folder"):
+        return os.path.normcase(os.path.normpath(target))
+    if kind == "web":
+        m = RX_URLISH.match(target.strip())
+        if m:
+            host = re.sub(r"^www\.", "", m.group(1).lower())
+            return host + (m.group(2) or "").rstrip("/")
+        return target.strip().lower()
+    return store.norm(target)
+
+
+def _target_words(kind: str, target: str) -> str:
+    """The words of a place's own name: «ventas 2026» for …/Ventas_2026.xlsx, «bancolombia» for bancolombia.com."""
+    if kind in ("file", "folder"):
+        base = os.path.basename(target.rstrip("\\/")) or target
+        if kind == "file":
+            base = os.path.splitext(base)[0]
+        return " ".join(w for w in re.split(r"[\W_]+", base) if w)
+    if kind == "web":
+        m = RX_URLISH.match(target.strip())
+        host, path = (m.group(1), m.group(2) or "") if m else (target, "")
+        words = [w for w in host.lower().split(".") if w not in TLD_WORDS]
+        return " ".join(words + [w for w in re.split(r"[\W_]+", path) if w][:6])
+    return target
+
+
+def places_from_call(name: str, args: dict | None, text: str = "") -> list[tuple[str, str, str, dict]]:
+    """[(kind, target, tool, args to reach it)] that a successful tool call opened or found."""
+    a = args or {}
+    out = []
+    acc = store.norm(str(a.get("accion") or ""))
+    if name in ("archivos", "abrir_archivo") and (a.get("abrir") or a.get("ruta")):
+        p = os.path.expandvars(os.path.expanduser(str(a.get("abrir") or a.get("ruta")).strip().strip('"')))
+        if _is_path(p) or os.path.isabs(p):
+            out.append(("folder" if os.path.isdir(p) else "file", p, "archivos", {"abrir": p}))
+    elif name in ("archivos", "buscar_archivos") and (a.get("buscar") or a.get("nombre")):
+        m = re.search(r"\b1 resultado\(s\):\s*\n([^\n]+)", text or "")  # found exactly one: that is the place
+        if m and _is_path(m.group(1).strip()):
+            p = m.group(1).strip()
+            out.append(("folder" if os.path.isdir(p) else "file", p, "archivos", {"abrir": p}))
+    elif name == "abrir_app" and a.get("nombre"):
+        m = RX_APP_NAME.search(text or "")
+        nm = (m.group(1).strip() if m else str(a["nombre"]).strip())[:80]
+        out.append(("app", nm, "abrir_app", {"nombre": nm}))
+    elif name == "abrir_web" or (name == "navegador" and acc == "abrir"):
+        u = str(a.get("url_o_busqueda") or a.get("url") or "").strip()
+        if RX_URLISH.match(u) and "?" not in u:  # a site, not a search
+            t = re.sub(r"^https?://", "", u, flags=re.I).rstrip("/")
+            out.append(("web", t, "abrir_web", {"url_o_busqueda": t}))
+    elif name == "ventana" and acc in ("enfocar", ""):
+        w = str(a.get("ventana") or a.get("titulo") or "").strip()
+        if w and not w.lower().startswith("0x"):
+            out.append(("window", w[:80], "ventana", {"accion": "enfocar", "ventana": w[:80]}))
+    return out
+
+
+def _merge_names(old: str | None, new: str) -> str:
+    """The phrases the user used for it, newest first, without repeats (at most 5)."""
+    phrases = [new] + [x for x in (old or "").split(" | ") if x]
+    out, seen = [], set()
+    for ph in phrases:
+        k = store.norm(ph)
+        if k and k not in seen:
+            seen.add(k)
+            out.append(ph.strip())
+    return " | ".join(out[:5])[:300]
+
+
+def remember_place(kind: str, target: str, names: str = "", tool: str = "", args: dict | None = None,
+                   source: str | None = None, wait: float = 2.0) -> int | None:
+    """Save (or refresh) a place: a repeat counts a use, adds the new words and makes it active again."""
+    target = (target or "").strip()
+    if kind not in PLACE_ES or not target:
+        return None
+    names = _clip(store.redact(names or _target_words(kind, target)), 120)
+    tn = _tnorm(kind, target)
+    now = time.time()
+    aj = json.dumps(store.clean(args or {}), ensure_ascii=False)
+
+    def write(con):
+        row = con.execute("SELECT id, names FROM places WHERE kind = ? AND tnorm = ?", (kind, tn)).fetchone()
+        if row:
+            nm = _merge_names(row[1], names)
+            con.execute("UPDATE places SET names = ?, target = ?, tool = ?, args = ?, uses = uses + 1, last_used = ?, "
+                        "missing = 0, active = 1, source = ? WHERE id = ?", (nm, target, tool, aj, now, source, row[0]))
+            return row[0], nm
+        cur = con.execute("INSERT INTO places(ts, kind, target, tnorm, names, tool, args, uses, last_used, missing, "
+                          "active, source) VALUES (?,?,?,?,?,?,?,1,?,0,1,?)",
+                          (now, kind, target, tn, names, tool, aj, now, source))
+        return cur.lastrowid, names
+
+    try:
+        pid, nm = store.call(write).result(wait)
+    except Exception:  # noqa: BLE001
+        return None
+    store.event("memory", {"op": "lugar", "kind": kind, "id": pid}, f"{nm} = {_short_path(target)}")
+    if np is not None:
+        EMB.submit([nm], lambda arr, pid=pid: arr is not None and _INDEX.save("place", str(pid), arr[0]))
+    return pid
+
+
+def _app_installed(name: str):
+    """True / False, or None while unknown (checked in the background: never blocks a lookup)."""
+    if APP_CHECK is not None:
+        return APP_CHECK(name)
+    hit = _APP_SEEN.get(name)
+    if hit and time.monotonic() - hit[0] < 600:
+        return hit[1]
+    st = sys.modules.get("system_tools")
+    fn = getattr(st, "find_app", None) if st is not None else None
+    if fn is None:
+        return None
+    _APP_SEEN[name] = (time.monotonic() - 590, None)  # in flight: unknown now, asked again in 10 s at most
+
+    def run():
+        try:
+            v = fn(name) is not None
+        except Exception:  # noqa: BLE001
+            v = None
+        _APP_SEEN[name] = (time.monotonic(), v)
+    threading.Thread(target=run, name="aura-lugar-app", daemon=True).start()
+    return None
+
+
+def check_place(p: dict):
+    """Does it still exist? True / False / None (cannot tell cheaply: network paths, sites, windows)."""
+    kind, target = p["kind"], p["target"]
+    if kind in ("file", "folder"):
+        if target.startswith(("\\\\", "//")):
+            return None  # a network share could hang the lookup
+        return os.path.isdir(target) if kind == "folder" else os.path.exists(target)
+    if kind == "app":
+        return _app_installed(target)
+    return None
+
+
+def places_for(request: str, k: int = 3, wait: float | None = None, check: bool = True) -> list[dict]:
+    """Active places the request names (its words, or the meaning when embeddings are there), best first. Each
+    comes with "exists" (True / False / None); a gone one is made inactive right away (it is said once)."""
+    request = (request or "").strip()
+    if not request:
+        return []
+    if wait is None:
+        wait = 0.0 if _on_main_thread() else 0.25
+    cand: dict[int, float | None] = {}
+    fts = _fts("places_fts", store.fts_query(request), 30)
+    rank = {int(pid): 1 - i / len(fts) for i, (pid, _s) in enumerate(fts)}  # bm25 order: ties go to rarer words
+    for pid in rank:
+        cand[pid] = None
+    qv = EMB.query_vec(request, wait) if np is not None else None
+    for ref, cos in _INDEX.top("place", qv, 10):
+        cand[int(ref)] = cos
+    if not cand:
+        return []
+    ids = list(cand)
+    rows = store.query(f"SELECT id, kind, target, names, tool, args, uses, last_used FROM places WHERE active = 1 AND "
+                       f"id IN ({','.join('?' * len(ids))})", ids)
+    out = []
+    for r in rows:
+        cos = cand.get(r["id"])
+        lex = lexical(request, f"{(r['names'] or '').replace(' | ', ' ')} {_target_words(r['kind'], r['target'])}")
+        ok = lex >= LEX_MIN or (cos is not None and (cos >= COS_MIN or (lex >= LEX_SOME and cos >= COS_WITH_SOME)))
+        if ok:
+            r["lex"], r["cos"] = round(lex, 2), cos
+            r["score"] = lex + 0.5 * (cos or 0) + 0.05 * rank.get(r["id"], 0) + 0.01 * min(r["uses"] or 0, 10)
+            out.append(r)
+    out.sort(key=lambda r: (-r["score"], -(r["last_used"] or 0)))
+    out = [r for r in out if r["score"] >= out[0]["score"] - 0.2][:k] if out else []  # only the clear best ones
+    for r in out:
+        r["exists"] = check_place(r) if check else None
+        if r["exists"] is False:
+            store.call(lambda con, pid=r["id"]: con.execute(
+                "UPDATE places SET active = 0, missing = 1 WHERE id = ?", (pid,)))
+            store.event("memory", {"op": "lugar_perdido", "kind": r["kind"], "id": r["id"]},
+                        f"{r['names']} = {_short_path(r['target'])}")
+    return out
+
+
+def _place_line(p: dict) -> str:
+    name = _clip((p.get("names") or "").split(" | ")[0], 50)
+    where = _clip(_short_path(p["target"]), 110)
+    what = PLACE_ES.get(p["kind"], p["kind"])
+    if p.get("exists") is False:
+        if p["kind"] == "app":
+            return (f"- lugar «{name}»: la app {where} ya no está instalada; mira apps_instaladas y, si no aparece, "
+                    "pregunta.")
+        look = _target_words(p["kind"], p["target"]) or name
+        return (f"- lugar «{name}»: estaba en {where} y ya no está; búscalo (archivos buscar={_clip(look, 30)}) y, "
+                "si no aparece, pregunta dónde está.")
+    return f"- lugar «{name}»: {where} ({what})"
+
+
+def _place_obvious(request: str, p: dict) -> bool:
+    """A site/app/window the request already names by its own name («abre youtube» -> youtube.com): no line."""
+    if p["kind"] in ("file", "folder") or p.get("exists") is False:
+        return False
+    tw = _target_words(p["kind"], p["target"])
+    return bool(_content_words(tw)) and lexical(tw, request) >= 0.99
+
+
+# ------------------------------------------------------------------ recipes («recetas»)
+# The tool calls that solved a request, keyed by the request (its words as a template with slots, and its
+# embedding). A close match is a one-line hint; an exact match made only of safe acts can be replayed by the
+# engine (engine._replay) without the model, every step through the same mode policy, falling back at the first
+# difference.
+
+REPLAY_ACTIONS: dict[str, tuple | None] = {  # tool -> actions that may be replayed (None = any)
+    "abrir_app": None, "abrir_web": None, "pantalla_completa_video": None, "archivos": None, "abrir_archivo": None,
+    "pestanas": ("cambiar",),
+    "ventana": ("enfocar", "maximizar", "minimizar", "restaurar", "pantalla_completa", "salir_pantalla_completa",
+                "mitad_izquierda", "mitad_derecha"),
+    "media": ("play", "pause", "toggle", "next", "prev", "reproducir", "pausar", "siguiente", "anterior"),
+    "volumen": ("subir", "bajar", "fijar", "silenciar", "activar"),
+}
+REPLAY_CATS = {"interfaz", "media", "apps"}  # tasks.CATEGORIES that never send, pay, delete, install or run code
+EPHEMERAL = {"id", "xid", "n", "x", "y", "tab", "elemento"}  # change every time: never replayed, shown as «…»
+META_TOOLS = {"memoria", "canal", "aura_diagnostico", "mejora", "encargo", "novedades", "aura_interfaz",
+              "uso_membresia", "aura_reiniciar", "aura_mejorar", "agente_terminal", "terminal_escribir"}
+FILLERS = {"aura", "por", "favor", "porfa", "porfavor", "gracias", "oye", "hey", "please"}
+JOINERS = (" ", "+", "%20", "-", "_")
+RECIPE_COS = 0.92  # a recipe for a request that is not the same words: the meaning must be this close
+RX_NOT_DONE = re.compile(r"(?i)\b(no pude|no encontr|no consegu|no se puede|no existe|no est[aá] instalad|fall[oó]|"
+                         r"dime si sigo|de otra forma|no lo hice|no permitido)")
+_RECIPE_CACHE: dict = {}
+
+
+def _category(name: str, args: dict) -> str:
+    try:
+        import tasks
+        return tasks.classify(name, args)
+    except Exception:  # noqa: BLE001
+        return "desconocida"
+
+
+def _fold(s: str) -> str:
+    """Lowercase without accents, one character per character (indexes stay valid in the original)."""
+    return "".join((unicodedata.normalize("NFKD", c) or c)[0].lower()[:1] for c in s)
+
+
+def _req_tokens(text: str) -> tuple[list[str], list[str]]:
+    """(normalised words, the same words as said) of a request, without «aura», «por favor»… at its ends."""
+    pairs = [(store.norm(w), w) for w in re.findall(r"\w+", unicodedata.normalize("NFC", text or ""))]
+    pairs = [(n, o) for n, o in pairs if n and " " not in n]
+    while pairs and pairs[0][0] in FILLERS:
+        pairs.pop(0)
+    while pairs and pairs[-1][0] in FILLERS:
+        pairs.pop()
+    return [n for n, _o in pairs], [o for _n, o in pairs]
+
+
+def _is_content(t: str) -> bool:
+    return t.isdigit() or (len(t) >= 3 and t not in store.STOP and t not in VERBS)
+
+
+def _recipe_steps(steps: list[dict]) -> list[list]:
+    """The calls worth repeating: the ones that worked, no meta tools, no repeats; only acts when there are acts
+    (the looks before them were how she found what she now knows)."""
+    out: list[list] = []
+    for s in steps:
+        if not s.get("ok") or not s.get("name") or s["name"] in META_TOOLS:
+            continue
+        args = {str(k): v for k, v in (s.get("args") or {}).items() if not str(k).startswith("_")}
+        step = [s["name"], store.clean(args)]
+        if out and out[-1] == step:
+            continue
+        out.append(step)
+    cats = [_category(n, a) for n, a in out]
+    if any(c != "lectura" for c in cats):
+        out = [s for s, c in zip(out, cats) if c != "lectura"]
+    return out[-8:]
+
+
+def _host_end(v: str) -> int:
+    m = RX_URLISH.match(v.strip()) or re.match(r"^(?:https?://)?((?:[\w-]+\.)+[a-z]{2,})", v.strip(), re.I)
+    return m.end(1) if m else 0
+
+
+def _slots(ntoks: list[str], steps: list[list]) -> list[dict]:
+    """Words of the request that reappear inside an argument (a search text, a volume level): slots. A value that
+    IS the word (abrir_app nombre=excel), a site's host or a path is what the request means: never a slot."""
+    used: set[int] = set()
+    slots = []
+    for L in (4, 3, 2, 1):
+        for i in range(len(ntoks) - L + 1):
+            if any(j in used for j in range(i, i + L)) or not _is_content(ntoks[i]) or not _is_content(ntoks[i + L - 1]):
+                continue
+            where = []
+            for si, (_name, args) in enumerate(steps):
+                for k, v in args.items():
+                    if k == "accion" or k in EPHEMERAL or isinstance(v, bool) or _is_path(v):
+                        continue
+                    num = isinstance(v, (int, float))
+                    if not (isinstance(v, str) or num):
+                        continue
+                    sv = str(v)
+                    fv = _fold(sv)
+                    hend = 0 if num else _host_end(sv)
+                    for j in JOINERS:
+                        needle = j.join(ntoks[i:i + L])
+                        hit = None
+                        for m in re.finditer(r"(?<![a-z0-9])" + re.escape(needle) + r"(?![a-z0-9])", fv):
+                            if m.start() >= hend:
+                                hit = m
+                                break
+                        if hit is None:
+                            continue
+                        if fv.strip() == needle and not (L == 1 and ntoks[i].isdigit()):
+                            break  # the whole value: what it is, not a detail of it
+                        if L == 1:  # one word says nothing about how words are joined there: the value does
+                            j = "%20" if "%20" in sv else "+" if " " not in sv and re.search(r"[?=&/]", sv) else " "
+                        where.append([si, k, j, sv[hit.start():hit.end()], num])
+                        break
+            if where:
+                slots.append({"i": i, "n": L, "where": where})
+                used.update(range(i, i + L))
+    slots.sort(key=lambda s: s["i"])
+    return slots
+
+
+def _template(ntoks: list[str], slots: list[dict]) -> str:
+    toks = list(ntoks)
+    for n in range(len(slots) - 1, -1, -1):
+        s = slots[n]
+        toks[s["i"]:s["i"] + s["n"]] = ["{%d}" % n]
+    return " ".join(toks)
+
+
+def _match(tmpl: str, ntoks: list[str]) -> list[tuple[int, int]] | None:
+    """The (start, end) word span of each slot when the request fits the template exactly, else None."""
+    s = " ".join(ntoks)
+    if "{" not in tmpl:
+        return [] if tmpl == s else None
+    parts, n = [], 0
+    for t in tmpl.split(" "):
+        m = re.fullmatch(r"\{(\d+)\}", t)
+        if m:
+            parts.append(f"(?P<s{m.group(1)}>.+?)")
+            n += 1
+        else:
+            parts.append(re.escape(t))
+    m = re.fullmatch(" ".join(parts), s)
+    if not m:
+        return None
+    spans = []
+    for k in range(n):
+        a, b = m.span(f"s{k}")
+        i = s[:a].count(" ")
+        j = i + s[a:b].count(" ") + 1
+        if j - i > 5:  # a slot is a detail (a word or a few), not a whole new request
+            return None
+        spans.append((i, j))
+    return spans
+
+
+def _fill(steps: list[list], slots: list[dict], spans, otoks: list[str], answer: str):
+    """The recipe's steps and answer with this request's values in its slots; None if a value does not fit."""
+    steps = json.loads(json.dumps(steps))
+    for s, (i, j) in zip(slots, spans):
+        words = otoks[i:j]
+        text = " ".join(words)
+        for si, k, joiner, raw, num in s["where"]:
+            v = steps[si][1].get(k)
+            if num:
+                if not (len(words) == 1 and words[0].isdigit()):
+                    return None
+                steps[si][1][k] = int(words[0])
+                continue
+            if not re.fullmatch(r"[\w .,'-]+", text):
+                return None
+            new = quote_plus(text) if joiner == "+" else quote(text) if joiner == "%20" else joiner.join(words)
+            if raw.islower():
+                new = new.lower()
+            steps[si][1][k] = str(v).replace(raw, new)
+        if s.get("orig") and answer:
+            answer = re.sub(re.escape(s["orig"]), lambda _m, text=text: text, answer, flags=re.I)
+    return steps, answer
+
+
+def record_recipe(request: str, steps: list[dict], answer: str = "", task: str | None = None,
+                  llm_calls: int = 0, wait: float = 2.0) -> int | None:
+    """Keep what solved a request (steps: [{name, args, ok}] in order). A repeat updates the steps (the newest way
+    that worked), counts one more success and allows replay again."""
+    rsteps = _recipe_steps(steps)
+    ntoks, otoks = _req_tokens(request)
+    if not rsteps or not any(len(t) >= 3 and t not in store.STOP and t not in VERBS for t in ntoks):
+        return None  # «ábrelo otra vez» names nothing: what it did depends on the conversation, not a recipe
+    slots = _slots(ntoks, rsteps)
+    for s in slots:
+        s["orig"] = " ".join(otoks[s["i"]:s["i"] + s["n"]])
+    in_slot = {k for s in slots for k in range(s["i"], s["i"] + s["n"])}
+    literal = [t for k, t in enumerate(ntoks) if k not in in_slot and len(t) >= 3 and t not in store.STOP
+               and t not in VERBS]
+    if slots and (not literal or len(slots) > 2):
+        slots = []  # «abre {0}» would match anything: only the exact words then
+    tmpl = _template(ntoks, slots)
+    now = time.time()
+    row = (now, _clip(store.redact(request), 300), tmpl, json.dumps(slots, ensure_ascii=False),
+           json.dumps(rsteps, ensure_ascii=False), _clip(store.redact(answer or ""), 300), task, int(llm_calls or 0),
+           now)
+
+    def write(con):
+        con.execute("INSERT INTO recipes(ts, request, tmpl, slots, steps, answer, task, llm_calls, ok, fails, replay, "
+                    "last_used, active) VALUES (?,?,?,?,?,?,?,?,1,0,1,?,1) ON CONFLICT(tmpl) DO UPDATE SET "
+                    "request = excluded.request, slots = excluded.slots, steps = excluded.steps, "
+                    "answer = excluded.answer, task = excluded.task, "
+                    "llm_calls = max(recipes.llm_calls, excluded.llm_calls), ok = recipes.ok + 1, replay = 1, "
+                    "last_used = excluded.last_used, active = 1", row)
+        return con.execute("SELECT id FROM recipes WHERE tmpl = ?", (tmpl,)).fetchone()[0]
+
+    try:
+        rid = store.call(write).result(wait)
+    except Exception:  # noqa: BLE001
+        return None
+    _RECIPE_CACHE.clear()
+    store.event("memory", {"op": "receta", "id": rid, "steps": len(rsteps), "slots": len(slots), "task": task},
+                f"{tmpl} -> {' ; '.join(n for n, _a in rsteps)}")
+    if np is not None:
+        EMB.submit([request], lambda arr, rid=rid: arr is not None and _INDEX.save("recipe", str(rid), arr[0]))
+    return rid
+
+
+def disable_recipe_of(task: str | None) -> None:
+    """The user corrected what that task did: its recipe is neither hinted nor replayed any more (kept, inactive)."""
+    if task:
+        store.call(lambda con: con.execute("UPDATE recipes SET active = 0, replay = 0 WHERE task = ?", (task,)))
+        _RECIPE_CACHE.clear()
+
+
+def recipe_for(request: str, wait: float | None = None, exclude=()) -> dict | None:
+    """The recipe for this request: an exact fit of its template (steps filled with this request's values), or the
+    same meaning (embedding >= RECIPE_COS with shared words, or most words in common both ways). None if none."""
+    ntoks, otoks = _req_tokens(request)
+    if not ntoks:
+        return None
+    key = (" ".join(ntoks), tuple(sorted(exclude or ())))
+    hit = _RECIPE_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < 3:
+        return hit[1]
+    if wait is None:
+        wait = 0.0 if _on_main_thread() else 0.25
+    cand: dict[int, float | None] = {}
+    for r in store.query("SELECT id FROM recipes WHERE tmpl = ? AND active = 1", (" ".join(ntoks),)):
+        cand[int(r["id"])] = None
+    for rid, _s in _fts("recipes_fts", store.fts_query(request), 20):
+        cand.setdefault(int(rid), None)
+    qv = EMB.query_vec(request, wait) if np is not None else None
+    for ref, cos in _INDEX.top("recipe", qv, 8):
+        cand[int(ref)] = cos
+    for rid in list(cand):
+        if rid in (exclude or ()):
+            cand.pop(rid)
+    best = None
+    if cand:
+        ids = list(cand)
+        rows = store.query(f"SELECT id, request, tmpl, slots, steps, answer, task, llm_calls, ok, fails, replay, "
+                           f"replays FROM recipes WHERE active = 1 AND id IN ({','.join('?' * len(ids))})", ids)
+        for r in rows:
+            slots = json.loads(r["slots"] or "[]")
+            steps = json.loads(r["steps"] or "[]")
+            spans = _match(r["tmpl"], ntoks) if len(slots) == r["tmpl"].count("{") else None
+            filled = _fill(steps, slots, spans, otoks, r["answer"] or "") if spans is not None else None
+            if filled is not None:
+                score, exact = 2.0 + 0.01 * min(r["ok"], 10), True
+                steps, answer = filled
+            else:
+                cos = cand.get(r["id"])
+                lex = min(lexical(request, r["request"]), lexical(r["request"], request))
+                if not ((cos is not None and cos >= RECIPE_COS and lex >= 0.5)
+                        or (lex >= 0.75 and (cos is None or cos >= COS_WITH_LEX))):
+                    continue
+                score, exact, answer = 0.5 * (cos if cos is not None else 0.8) + 0.5 * lex, False, r["answer"] or ""
+            if best is None or score > best["score"]:
+                best = {"id": r["id"], "request": r["request"], "steps": steps, "answer": answer, "exact": exact,
+                        "score": round(score, 3), "replay_ok": bool(r["replay"]), "llm_calls": r["llm_calls"] or 0,
+                        "task": r["task"], "ok": r["ok"], "fails": r["fails"], "replays": r["replays"]}
+    _RECIPE_CACHE[key] = (time.monotonic(), best)
+    if len(_RECIPE_CACHE) > 64:
+        _RECIPE_CACHE.pop(next(iter(_RECIPE_CACHE)))
+    return best
+
+
+def replayable(name: str, args: dict) -> bool:
+    """A step the engine may repeat without the model: deterministic (no element ids), safe (opens, focuses, plays,
+    sets the volume: never sends, pays, deletes, installs, writes or runs commands) and still possible."""
+    if name not in REPLAY_ACTIONS or not isinstance(args, dict) or any(k in EPHEMERAL for k in args):
+        return False
+    acc = store.norm(str(args.get("accion") or ""))
+    if name == "archivos":
+        p = args.get("abrir")
+        if not p or args.get("buscar") or not os.path.exists(os.path.expandvars(os.path.expanduser(str(p)))):
+            return False
+    elif name == "abrir_archivo":
+        if not os.path.exists(os.path.expandvars(os.path.expanduser(str(args.get("ruta") or "")))):
+            return False
+    elif REPLAY_ACTIONS[name] is not None and acc not in REPLAY_ACTIONS[name]:
+        return False
+    if name == "media" and args.get("pestana"):
+        return False
+    if name == "ventana" and str(args.get("ventana") or "").lower().startswith("0x"):
+        return False
+    return _category(name, args) in REPLAY_CATS
+
+
+ACK_WORDS = set("""listo lista hecho hecha abri abierto abierta puse busque subi baje pause quite active silencie
+cambie maximice minimice enfoque restaure mostre deje volvi ahora tienes aqui delante pantalla completa ventana
+pestana navegador app""".split())  # unaccented: compared with store.norm
+
+
+def _safe_answer(answer: str, request: str, steps: list) -> str:
+    """The recorded answer, only if it says nothing she read that time (a song's name, a count…): its words must
+    come from the request, the steps or a plain «listo, abrí…». Otherwise a plain «Listo.»"""
+    known = " ".join([request] + [str(v) for _n, a in steps for v in (a or {}).values()])
+    extra = [w for w in _content_words(answer) if w not in ACK_WORDS and lexical(w, known) < 0.99]
+    return answer if answer and not extra else "Listo."
+
+
+def replay_plan(request: str) -> dict | None:
+    """The recipe the engine may replay for this request without the model: an exact fit, still allowed (it never
+    failed a replay since it last worked, nobody corrected it), a request that says what (not «ábrelo otra vez»:
+    that depends on the conversation) and every step replayable. None otherwise."""
+    r = recipe_for(request)
+    if not r or not r["exact"] or not r["replay_ok"] or not r["steps"]:
+        return None
+    if not any(len(t) >= 3 and t not in store.STOP and t not in VERBS for t in _req_tokens(request)[0]):
+        return None
+    for n, a in r["steps"]:
+        if not replayable(n, a):
+            return None
+        named = str(a.get("ventana") or a.get("titulo") or "") if n in ("ventana", "pestanas") else ""
+        if named and lexical(named, request) < 0.5:
+            return None  # «maximiza la ventana» meant the one in front then, not necessarily now
+    return {**r, "answer": _safe_answer(r["answer"], request, r["steps"])}
+
+
+def replay_result(rid: int, ok: bool, steps_done: int, ms: float, saved_calls: int = 0, task=None,
+                  why: str = "") -> None:
+    """After a replay: count it (and the model calls it saved), or stop replaying it until it works again."""
+    if ok:
+        store.call(lambda con: con.execute("UPDATE recipes SET replays = replays + 1, saved_calls = saved_calls + ?, "
+                                           "last_used = ? WHERE id = ?", (int(saved_calls), time.time(), rid)))
+    else:
+        store.call(lambda con: con.execute("UPDATE recipes SET fails = fails + 1, replay = 0 WHERE id = ?", (rid,)))
+    _RECIPE_CACHE.clear()
+    store.event("replay", {"recipe": rid, "ok": bool(ok), "steps": steps_done, "ms": round(ms, 1),
+                           "saved_calls": int(saved_calls) if ok else 0, "why": why[:200]},
+                "receta repetida" if ok else f"receta: falló el paso {steps_done + 1}", task=task)
+
+
+def savings() -> dict:
+    """What recipes saved so far: replays without the model, model calls not made, hints given."""
+    r = store.query("SELECT count(*) AS recetas, coalesce(sum(replays), 0) AS repeticiones, "
+                    "coalesce(sum(saved_calls), 0) AS llamadas_ahorradas, coalesce(sum(hints), 0) AS pistas "
+                    "FROM recipes WHERE active = 1")
+    return r[0] if r else {}
+
+
+def _fmt_step(name: str, args: dict) -> str:
+    parts = []
+    for k, v in (args or {}).items():
+        if str(k).startswith("_") or v in (None, ""):
+            continue
+        if k in EPHEMERAL:
+            v = "…"
+        elif _is_path(v):
+            v = _short_path(v.strip())  # whole: the model passes it back as it is
+        else:
+            v = _clip(str(v), 70)
+        parts.append(f"{k}={v}")
+    return f"{name}({', '.join(parts)})"
+
+
+def _gone_paths(steps: list) -> list[str]:
+    out = []
+    for n, a in steps:
+        p = (a or {}).get("abrir") if n == "archivos" else (a or {}).get("ruta") if n == "abrir_archivo" else None
+        if _is_path(p) and not p.startswith(("\\\\", "//")) and \
+                not os.path.exists(os.path.expandvars(os.path.expanduser(p))):
+            out.append(p)
+    return out
+
+
+def _recipe_line(r: dict) -> str:
+    gone = _gone_paths(r["steps"])
+    if gone:  # the way it worked points at something that moved: search, then ask
+        look = _target_words("file", gone[0]) or "nombre"
+        return (f"- Lo resolviste así antes («{_clip(r['request'], 60)}») abriendo {_short_path(gone[0])}, pero ya no "
+                f"está: búscalo (archivos buscar={_clip(look, 30)}) y, si no aparece, pregunta dónde está.")
+    steps = [_fmt_step(n, a) for n, a in r["steps"]]
+    more = f" …+{len(steps) - 5}" if len(steps) > 5 else ""
+    return f"- Lo resolviste así antes («{_clip(r['request'], 60)}»): {' → '.join(steps[:5])}{more}"
 
 
 # ------------------------------------------------------------------ deriving memories from events (no LLM)
@@ -667,11 +1368,15 @@ class Observer:
         self.fails: dict[str, list[dict]] = {}  # task key -> failed tool calls
         self.last_ended: dict | None = None  # the newest ended task: what a correction refers to
         self.last_text: tuple[str, float] = ("", 0.0)
+        self.steps: dict[str, list[dict]] = {}  # task key -> its tool calls in order (places, recipes)
+        self.llm: dict[str, int] = {}  # task key -> model calls (what a recipe saves next time)
+        self.sources: dict[str, str] = {}  # task key -> voice / text / claude…
+        self.fix: dict | None = None  # the last correction: the next task that works makes it a lesson
 
     def attach(self) -> None:
         if self.handle is None:
             self.handle = store.subscribe(self.q.put, kinds={"utterance", "route", "tool", "task_state",
-                                                            "correction"})
+                                                            "correction", "llm_call"})
             self.thread = threading.Thread(target=self._run, name="aura-memory", daemon=True)
             self.thread.start()
             EMB.start()
@@ -694,6 +1399,8 @@ class Observer:
             self.tool(task, data, ev.get("text") or "")
         elif kind == "task_state" and task:
             self.task_state(task, data, ev.get("text") or "")
+        elif kind == "llm_call" and task:
+            self.llm[task] = self.llm.get(task, 0) + 1
         elif kind == "correction" and not data.get("auto"):
             said = str(data.get("text") or ev.get("text") or "")
             if said:
@@ -735,40 +1442,86 @@ class Observer:
         did = prev.get("result") or ""
         mem = f"Corrección: a «{_clip(req, 80)}» respondí/hice «{_clip(did, 100)}» y el usuario dijo «{_clip(said, 140)}»"
         remember(mem, "correction", source=prev.get("task"))
+        disable_recipe_of(prev.get("task"))  # what she did there was wrong: not a recipe
+        if req:
+            self.fix = {"task": prev.get("task"), "req": req, "did": did, "said": said, "t": time.time()}
         store.event("correction", {"auto": True, "task": prev.get("task"), "request": req, "did": did}, said,
                     task=prev.get("task"))
 
     def tool(self, task: str, data: dict, text: str) -> None:
         name, target = data.get("name"), str(data.get("target") or "")
-        if data.get("ok") is False:
+        ok = data.get("ok") is not False
+        steps = self.steps.setdefault(task, [])
+        if len(steps) < 60:
+            steps.append({"name": name, "args": dict(data.get("args") or {}), "ok": ok, "text": text[:600]})
+        if len(self.steps) > 40:  # tasks that never ended (a crash): drop the oldest
+            self.steps.pop(next(iter(self.steps)), None)
+        if not ok:
             self.fails.setdefault(task, []).append({"name": name, "target": target, "text": text})
             return
         fails = self.fails.get(task)
         if fails and name not in ("ventanas", "elementos", "leer", "pestanas", "snapshot", "esperar"):
             f = fails[-1]
             req = self.texts.get(task, "")
+            why = _clip(f["text"].split(":", 1)[-1], 80)
             remember(f"Para «{_clip(req or f['target'], 70)}»: {f['name']}({_clip(f['target'], 40)}) falló "
-                     f"({_clip(f['text'].split(':', 1)[-1], 80)}); funcionó {name}({_clip(target, 50)})",
-                     "procedure", source=task)
+                     f"({why}); funcionó {name}({_clip(target, 50)})", "lesson", source=task,
+                     data={"request": req, "failed": f"{f['name']}({f['target']})", "why": why,
+                           "worked": f"{name}({target})"})
             self.fails[task] = []
 
     def task_state(self, task: str, data: dict, text: str) -> None:
         state = data.get("state")
         if text and ":" in text and task not in self.texts:
             self.texts[task] = text.split(":", 1)[1].strip()
+        if data.get("source") and task not in self.sources:
+            self.sources[task] = str(data["source"])
         if state not in store.ENDED:
             return
         req = self.texts.pop(task, "")
         fails = self.fails.pop(task, [])
+        steps = self.steps.pop(task, [])
+        calls = self.llm.pop(task, 0)
+        source = self.sources.pop(task, "")
         result = str(data.get("result") or "")
         self.last_ended = {"task": task, "text": req, "result": result, "t": time.time(), "state": state}
-        if task.startswith("mejora:") or not req:
+        if task.startswith(("mejora:", "encargo:")) or not req:
             return
+        if source != "claude":
+            self.learn(task, req, state, steps, result, calls)
         if state == "failed" or (fails and state != "cancelled" and not result):
             why = fails[-1]["text"] if fails else (data.get("error") or result)
             remember(f"Fallo: «{_clip(req, 80)}» — {_clip(str(why), 160)}", "failure", source=task)
         if np is not None:  # embed the request: related_tasks() finds it next time
             EMB.submit([req], lambda arr, task=task: arr is not None and _INDEX.save("task", task, arr[0]))
+
+    def learn(self, task: str, req: str, state: str, steps: list[dict], result: str, calls: int) -> None:
+        """Places it opened (any outcome), the recipe when it ended well, the lesson when a correction preceded."""
+        found = []
+        for s in steps:
+            if s["ok"]:
+                for kind, target, tool, args in places_from_call(s["name"], s["args"], s["text"]):
+                    if (kind, _tnorm(kind, target)) not in {(k, _tnorm(k, t)) for k, t, _x, _y in found}:
+                        found.append((kind, target, tool, args))
+        words = _content_words(req)
+        for kind, target, tool, args in found:
+            mine = _target_words(kind, target)
+            others = [_target_words(k, t) for k, t, _x, _y in found if (k, t) != (kind, target)]
+            keep = [w for w in words if not others or lexical(w, mine) >= 0.5
+                    or not any(lexical(w, o) >= 0.5 for o in others)]  # another place's own name is not this one's
+            remember_place(kind, target, " ".join(keep), tool, args, source=task)
+        good = (state == "done" and steps and steps[-1]["ok"] and any(s["ok"] for s in steps) and result.strip()
+                and not RX_NOT_DONE.search(result))
+        if good:
+            record_recipe(req, steps, result, task, calls)
+        fix = self.fix
+        related = fix and lexical(req, f"{fix['req']} {fix['said']}") >= 0.3
+        if fix and good and fix.get("task") != task and time.time() - fix["t"] < (300 if related else 120):
+            how = " → ".join(_fmt_step(n, a) for n, a in _recipe_steps(steps)[:4]) or _clip(result, 100)
+            remember(f"Para «{_clip(fix['req'], 70)}»: hice «{_clip(fix['did'], 80)}» y el usuario corrigió "
+                     f"«{_clip(fix['said'], 100)}»; luego funcionó: {_clip(how, 160)}", "lesson", source=task,
+                     data={"request": fix["req"], "failed": fix["did"], "why": fix["said"], "worked": how})
+            self.fix = None
 
 
 _OBS = Observer()
@@ -796,8 +1549,7 @@ def memoria_tool(a: dict) -> dict:
         if not texto:
             return R("Falta el texto.", False)
         kind = (a.get("tipo") or "fact").strip().lower()
-        kind = {"dato": "fact", "preferencia": "preference", "persona": "person", "procedimiento": "procedure",
-                "fallo": "failure"}.get(kind, kind)
+        kind = KIND_ALIASES.get(store.norm(kind), kind)
         mid = remember(texto, kind, source="modelo")
         return R(f"Guardado (#{mid}).") if mid else R("No pude guardarlo.", False)
     if acc.startswith("actualiz") or acc.startswith("corrig") or acc.startswith("cambi"):
@@ -810,8 +1562,7 @@ def memoria_tool(a: dict) -> dict:
         if not was.startswith("Olvidado"):
             return R(was, False)
         kind = (a.get("tipo") or "fact").strip().lower()
-        kind = {"dato": "fact", "preferencia": "preference", "persona": "person", "procedimiento": "procedure",
-                "fallo": "failure"}.get(kind, kind)
+        kind = KIND_ALIASES.get(store.norm(kind), kind)
         mid = remember(texto, kind, source="modelo")
         return R(f"Actualizado (#{mid}): antes «{was[len('Olvidado: '):][:120]}».") if mid else \
             R("Olvidé el anterior pero no pude guardar el nuevo.", False)
