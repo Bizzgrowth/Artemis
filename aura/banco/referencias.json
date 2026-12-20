@@ -1,0 +1,20 @@
+{
+ "nota": "Solo números con fuente citable. Lo que no esté publicado se queda vacío y el informe dice «sin datos publicados». No inventar.",
+ "agentes": [
+  {
+   "nombre": "Skydive (OpenAI, ChatGPT para macOS)",
+   "valores": {
+    "tareas": "OSWorld 2.1 (flujos largos en apps de escritorio)",
+    "acierto": "«similar» al uso de ordenador anterior de ChatGPT (sin cifra publicada)",
+    "tiempo_por_tarea": "≈ 2 min por tarea de OSWorld 2.1 (antes ≈ 11 min); respuestas 17× más rápidas (tier Default) y 26× (Fastest) que el uso de ordenador anterior de ChatGPT",
+    "capturas": "no usa capturas: vídeo continuo del escritorio y la voz como tokens de audio"
+   },
+   "fuentes": [
+    {"titulo": "Interesting Engineering, 14/12/2026 (cifras de OpenAI)", "url": "https://interestingengineering.com/ai-robotics/openai-skydive-chatgpt-desktop-control"},
+    {"titulo": "FourWeekMBA: «Skydive does a desktop task in 2 minutes, not 11»", "url": "https://fourweekmba.com/ai-openais-skydive-does-a-desktop-task-in-2-minutes-not-11/"},
+    {"titulo": "Let's Data Science: OpenAI launches Skydive", "url": "https://letsdatascience.com/news/openai-launches-skydive-computer-use-mode-in-chatgpt-for-mac-cc7d3d7d"}
+   ],
+   "nota": "Cifras de OpenAI recogidas por prensa (no se pudo leer el anuncio original), sin verificación independiente; no publican tokens ni llamadas al modelo. Sus tareas (OSWorld 2.1, flujos largos) no son las de este banco (tareas cotidianas cortas): los tiempos NO son comparables uno a uno. Para comparar de verdad habría que correr estas mismas tareas con Skydive (solo existe en macOS)."
+  }
+ ]
+}
