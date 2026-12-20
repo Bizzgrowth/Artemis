@@ -16,6 +16,7 @@ import json
 import os
 import queue
 import re
+import sys
 import threading
 import time
 from urllib.parse import urlparse
@@ -97,7 +98,8 @@ PROVIDERS = {
 }
 ROUTER_MODEL = {"deepseek": "deepseek-flash", "openrouter": "deepseek/deepseek-flash"}
 
-MAX_STEPS = 10
+MAX_STEPS = 10  # model calls per task (one response with several tool calls is one step)
+MAX_STEPS_PROGRESS = 16  # hard ceiling: past MAX_STEPS one more step at a time, only while each step makes progress
 TOKEN_CAP = 15_000  # prompt tokens per task: past this it answers with what it knows (cost is priority #1)
 TOKEN_CAP_ACTING = 30_000  # a task already driving the desktop (several steps are normal)
 TOKEN_CAP_DEEP = 60_000  # the user asked for a deep investigation
@@ -114,32 +116,131 @@ ACK_TOOLS: dict[str, tuple | None] = {
     "abrir_app": None, "abrir_web": None, "pantalla_completa_video": None, "pulsar": None, "teclas": None,
     "desplazar": None, "clic": None, "escribir": None, "notificar": None,
     "ventana": ("enfocar", "maximizar", "minimizar", "restaurar", "pantalla_completa", "salir_pantalla_completa",
-                "mitad_izquierda", "mitad_derecha", "mover"),
-    "pestanas": ("cambiar",),
+                "mitad_izquierda", "mitad_derecha", "mover", "cerrar", "ir_escritorio", "mover_escritorio"),
+    "pestanas": ("cambiar", "cerrar"),
     "media": ("play", "pause", "toggle", "next", "prev", "seek", "reproducir", "pausar", "siguiente", "anterior"),
     "volumen": ("subir", "bajar", "fijar", "silenciar", "activar"),
+    "barra_tareas": ("anclar", "desanclar", "mover"),
+    "memoria": ("guardar", "actualizar", "olvidar"),
+    "dibujar": ("borrar",),
+    "archivos": (),  # only archivos(abrir=ruta): see ack_action
+    "portapapeles": (),  # only copying (texto=...)
 }
+ACK_ARG = {"archivos": "abrir", "portapapeles": "texto"}  # tools that act when this argument is given (no accion)
+
+# Several calls in one response: these only look (no keys, no mouse, nothing changes) and may run at the same time.
+PARALLEL_READS = {"ventanas", "elementos", "leer", "apps_instaladas", "procesos", "archivos", "comando", "memoria",
+                  "volumen", "media", "pestanas", "aura_diagnostico", "uso_membresia"}
 
 
 def ack_action(name: str, args: dict) -> bool:
     """True for a tool call that only acts and whose result needs no reading (see ACK_TOOLS)."""
     if name not in ACK_TOOLS:
         return False
+    args = args or {}
+    if name in ACK_ARG:
+        return bool(str(args.get(ACK_ARG[name]) or "").strip()) and not (name == "archivos" and args.get("buscar"))
     allowed = ACK_TOOLS[name]
     if allowed is None:
         return True
-    return st.norm(str((args or {}).get("accion") or "")) in allowed
+    return st.norm(str(args.get("accion") or "")) in {st.norm(a) for a in allowed}  # norm: «mitad_izquierda» -> spaces
+
+
+# Closing without a second model call when the model wrote no answer (DeepSeek never writes it with its tool
+# calls): only tools that check their own effect (a press or a typed text does not say what it caused).
+AUTO_CLOSE = set(ACK_TOOLS) - {"pulsar", "clic", "escribir", "teclas", "desplazar"}
+VENTANA_HECHO = {  # output wording for ventana's results («Cerrada: …», «Delante: …», «Hecho (maximizar): …»)
+    "cerrar": "cerré", "maximizar": "maximicé", "minimizar": "minimicé", "restaurar": "restauré",
+    "enfocar": "puse delante", "pantalla_completa": "puse a pantalla completa",
+    "salir_pantalla_completa": "quité la pantalla completa de", "mitad_izquierda": "puse a la izquierda",
+    "mitad_derecha": "puse a la derecha", "mover": "moví", "mover_escritorio": "cambié de escritorio"}
+VENTANA_HECHO = {st.norm(k): v for k, v in VENTANA_HECHO.items()}
+NAMES = ("aura", "ura")  # her own name at the start of a request (intent.AURA_NAMES)
+VERB_FREE = {"memoria": ("guardar",)}  # tools with an accion where the request's verb needs no match (the only way to add)
+
+
+def _common(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _stems(text: str) -> list[str]:
+    """Folded words; «ie»/«ue» -> «e»/«o» so a stem-changing verb meets its infinitive («cierra» ~ «cerrar»)."""
+    return [w.replace("ie", "e").replace("ue", "o") for w in st.norm(text).split()]
+
+
+def request_covered(text: str, have: str, verb_free: bool = False) -> bool:
+    """Is every part of the request accounted for by what the tools did (their names, arguments and the acting
+    call's result)? Words of 4+ letters and every number must appear there with the same stem («guarda» ~
+    «guardar», «ábrelo» ~ «Abrí», «cierra» ~ «cerrar»). verb_free: the tool can only do one thing (abrir_app,
+    memoria guardar), so the request's first word, its verb, may be missing («recuerda que…»). A second thing
+    asked («… y suma 12 más 30», «… y dime …», «… y la 3») or another action («maximiza» answered with enfocar)
+    leaves a word uncovered."""
+    words = _stems(text)
+    while words and words[0] in NAMES:
+        words.pop(0)
+    if not words:
+        return False
+    pool = set(_stems(have))
+    for i, w in enumerate(words):
+        num = any(c.isdigit() for c in w)
+        if not num and (len(w) < 4 or (i == 0 and verb_free)):
+            continue
+        if w in pool or (not num and any(not h.isdigit() and _common(w, h) >= max(3, min(len(w), len(h)) - 1)
+                                         for h in pool)):
+            continue
+        return False
+    return True
+
+
+def ack_text(name: str, args: dict, result: str) -> str | None:
+    """The spoken confirmation of one action, from the tool's own result («Cerrada: app de escritorio Python
+    «Ventana de prueba 2» [pid…]» -> «Listo: cerré «Ventana de prueba 2».»). None when the result says more than
+    «done» (a caveat in brackets, a second sentence, a question, «; sigue abierta»): then the model reads it."""
+    t = re.split(r"\s*Ventana de trabajo:", str(result or ""))[0]
+    t = re.sub(r"\s*\[[^\]]*\]", "", t)  # [python pid 1, xid 0x…]
+    t = re.sub(r"(?:https?://)?((?:[\w-]+\.)+[a-z]{2,})/\S*", r"\1", t)  # a web address: its site
+    t = re.sub(r"[A-Za-z]:\\(?:[^\\\n]*\\)+", "", t)  # a path: the file's name
+    t = re.sub(r"(?<![\w.:])/(?:[^/\n]+/)+", "", t)
+    t = re.sub(r"\s*\((?:[^()]*\b0x[0-9a-f]+[^()]*|[^()a-zA-ZÀ-ÿ]*)\)", "", t)  # (xid 0x…), (#2)
+    t = re.sub(r"(?:app de escritorio|navegador|terminal)\b[^«\n]{0,60}?(«[^»]*»)", r"\1", t).strip()
+    bare = re.sub(r"«[^»]*»", "«»", t)  # the checks look at her words, not at a title's
+    if not t or "\n" in t or re.search(r"[;?¿]", bare) or len(re.split(r"(?<=[.!…])\s+(?=\S)", bare)) > 1:
+        return None
+    if any(len(p.split()) > 3 for p in re.findall(r"\(([^()]*)\)", bare)):
+        return None  # «(no puedo comprobar su ventana: …)»: a caveat the model must weigh
+    acc = st.norm(str(args.get("accion") or ""))
+    if name == "memoria":
+        what = clean_speech(str(args.get("texto") or "")).rstrip(". ")
+        return f"Anotado: {what[:1].lower()}{what[1:]}." if what and len(what) <= 120 else "Anotado."
+    obj = re.search(r"«[^»]+»", t)
+    if name == "ventana" and acc in VENTANA_HECHO and obj:
+        return f"Listo: {VENTANA_HECHO[acc]} {obj.group(0)}."
+    t = re.sub(r"^[^\W\d]+:\s+(?=[a-záéíóúñ])", "", t).rstrip(". ")  # «Hecho: ya no suena nada.» -> the clause
+    if re.match(r"[A-ZÁÉÍÓÚÑ][a-záéíóúñ]*\b", t):
+        t = t[:1].lower() + t[1:]
+    out = f"Listo: {t}."
+    return out if len(out) <= ACK_MAX else None
+
+
+HINT_IDS = "[Pista] Pide en UN mensaje los pasos con estos ids (escribir, pulsar, leer…) y, si acaban, la frase final corta."
+HINT_OPENED = "[Pista] Ya está abierto: lo que falte, pídelo en UN mensaje y, si acaba, con la frase final corta."
+HINT_FOUND = "[Pista] Si el paso siguiente acaba, escribe con él la frase final corta."
 
 SYSTEM_HEAD = """{identidad} Eres ella: habla siempre en femenino («lista», «segura»).
-Manejas un PC Linux (Cinnamon, X11) con herramientas; ves el
+Manejas un PC {sistema} con herramientas; ves el
 escritorio como texto (ventanas, barra, elementos con id).
 - Español natural y MUY breve: la respuesta final se lee en voz alta. Una o dos frases; sin listas, markdown,
   corchetes ni nombres de herramientas (salvo que pidan leer o listar algo).
 - La respuesta final cuenta el RESULTADO ya comprobado en lo que devolvió la herramienta, nunca «voy a...». Si
   falta algo, llama a la herramienta; si no pudiste comprobarlo, dilo.
-- Acción simple cuyo resultado no necesitas leer (abrir, pestaña, media, volumen, pulsar, teclas): escribe en el
-  MISMO mensaje que la llamada la frase final corta («Listo, abrí YouTube.»); si sale bien no hay más turnos. Si
-  necesitas leer el resultado, no escribas texto antes de las herramientas.
+- Si no hace falta leer el resultado (abrir, cerrar, ventana, pestaña, media, volumen, pulsar, escribir, teclas,
+  guardar en memoria): escribe en el MISMO mensaje que las llamadas la frase final corta («Listo, abrí YouTube.»);
+  si salen bien no hay más turnos. Si hay que leerlo, no escribas texto antes.
 - Si la frase va dirigida a otra persona («Oye Ana...», «Pedro, ...», «mira amor...») o es charla entre
   personas, o suena a diálogo de un vídeo, la tele o una canción, no es para ti: responde solo [ignorar], sin
   herramientas ni explicación. Igual si, sin decir tu nombre, pide algo del mundo físico que nada en el PC hace
@@ -155,7 +256,9 @@ escritorio como texto (ventanas, barra, elementos con id).
 - Modo (viene con el estado): auto = actúa sin preguntar; normal = actúa (la app confirma lo sensible); manual =
   haz solo lo pedido explícitamente (la app confirma cada cambio) y propón lo demás.
 - No pidas permiso por tu cuenta ni anuncies lo que harás; encadena herramientas hasta terminar sin repetir lo
-  que ya funcionó; pide a la vez las independientes. Si el usuario no confirmó algo, no insistas.
+  que ya funcionó. Pide en UN mensaje, en orden, todos los pasos que ya sabes: tras elementos, escribir y pulsar
+  juntos; una cuenta o un texto, entero (escribir «12+30» con enter=si), nunca tecla a tecla. Si el usuario no
+  confirmó algo, no insistas.
 - El estado del escritorio de cada mensaje es la verdad (si una ventana no aparece, se cerró). No abras lo ya
   abierto: ventana(accion=enfocar). «Esto», «ahí» = la ventana de trabajo (la última que tocaste o la de delante).
 - [Tareas ahora]: otras tareas tuyas en marcha; no las repitas ni deshagas. [Corrección del usuario...] llega
@@ -164,10 +267,9 @@ escritorio como texto (ventanas, barra, elementos con id).
   google.com/search?q=..., web.whatsapp.com); si nombra un navegador, pásalo. Dentro de una app o web: elementos
   (con filtro) y pulsar/escribir por id; buscar: escribir(id, texto, enter=si). leer(web) da la página con ids.
   Sin elementos: teclas (ctrl+l, Tab, Return...). Mejor teclas y eventos que clics.
-  Carrusel, galería o fotos: Left/Right (anterior/siguiente); Up/Down cambia de post o reel. Archivos:
-  archivos(buscar=...) o archivos(abrir=ruta).
-- Nunca afirmes algo que no hiciste o no comprobaste. Antes de abrir una web mira si ya está abierta y ve a esa
-  pestaña. Tras cada acción que cambia la página, comprueba el resultado (leer) antes de darla por hecha.
+  Carrusel o fotos: Left/Right; Up/Down cambia de post o reel.
+- Nunca afirmes algo que no hiciste o no comprobaste. Si una acción cambia la página y su resultado no lo
+  confirma («Ahora dice…»), compruébalo (leer) antes de darla por hecha.
 - Si existe la herramienta navegador, úsala para toda página web en vez de ver_pantalla/leer_pagina: leer →
   pulsar/escribir con el n de esa lectura (relee tras cada cambio); avisos para cerrar diálogos y avisos (nunca
   cierres la ventana ni la pestaña); desplazar si falta algo. Un vídeo o canción que abres suena solo: no
@@ -176,8 +278,8 @@ escritorio como texto (ventanas, barra, elementos con id).
   al_frente=si; pantalla completa: navegador media op=pantalla_completa.
 - Tu interfaz (menú del icono y Ajustes): aura_interfaz; ver da cada control con id; cambiar(id, valor) lo
   cambia. Si pide verla o ajustarla, ábrela.
-- Pestañas: pestanas(accion=listar|cambiar|cerrar, titulo=...). Para ir a una pestaña llama directamente cambiar
-  con su título (busca por parecido); lista solo si cambiar falla. Si ya está abierto, cámbiate a esa pestaña; no
+- Pestañas: para ir a una, llama directamente pestanas(accion=cambiar, titulo=...) (busca por parecido); lista
+  solo si cambiar falla. Si ya está abierto, cámbiate a esa pestaña; no
   abras otra. Nunca ctrl+w a ciegas. Si dice que algo está abierto y no lo ves, créele y pregunta antes de cerrar."""
 
 VIDEO_MEDIA = """- Vídeo y música: media (reproducir, pausar, siguiente, qué suena y en qué pestaña); mira su estado antes y
@@ -208,6 +310,9 @@ SYSTEM_TAIL = """- Barra: barra_tareas(accion=listar|anclar|desanclar|mover). «
   herramientas; no leas tu código para eso. Si pide un cambio concreto, propónlo en una frase."""
 
 
+SISTEMA = "Windows" if sys.platform == "win32" else "Linux (Cinnamon, X11)"  # fixed per machine: the prefix stays cached
+
+
 def system_prompt(tools: dict | None = None) -> str:
     """Stable for the whole session (the provider caches the prefix): depends only on the tool set."""
     tools = desktop.TOOLS if tools is None else tools
@@ -217,11 +322,12 @@ def system_prompt(tools: dict | None = None) -> str:
         ident = perfil.identidad()
     except Exception:  # noqa: BLE001
         ident = "Eres Aura, asistente de escritorio."
-    return f"{SYSTEM_HEAD.replace('{identidad}', ident)}\n{video}\n{SYSTEM_TAIL}"
+    head = SYSTEM_HEAD.replace("{identidad}", ident).replace("{sistema}", SISTEMA)
+    return f"{head}\n{video}\n{SYSTEM_TAIL}"
 
 
 # ------------------------------------------------------------------ text hygiene
-INTERNAL = re.compile(r"\s*(\[(acciones|estado|registro|tareas ahora|estado del escritorio)[^\]]*\]?|"
+INTERNAL = re.compile(r"\s*(\[(acciones|estado|registro|tareas ahora|estado del escritorio|pista)[^\]]*\]?|"
                       r"<registro[^>]*>?|\(registro[^)]*\)?|\(silencio\))", re.I)
 SILENT = re.compile(r"^\W*(?:\(?silencio\)?|\[?ignorar\]?)\W*$", re.I)  # "no era para mí": nothing is said
 TOOLCALL = re.compile(r"\b[a-z_]{3,}\((?:[a-z_]+=[^()]*)?\)\s*(->\s*\w+)?", re.I)
@@ -230,7 +336,7 @@ MD = re.compile(r"(\*\*|__|`+|^#{1,6}\s+|^\s*[-*•]\s+|^\s*\d+\.\s+)", re.M)
 
 def cut_internal(text: str) -> str:
     """Everything before the first internal note ("[acciones: ...", "<registro ..."): the rest is never spoken."""
-    m = re.search(r"(\n|^|\s)\s*(\[(acciones|estado|registro|tareas ahora|estado del escritorio)|<registro|"
+    m = re.search(r"(\n|^|\s)\s*(\[(acciones|estado|registro|tareas ahora|estado del escritorio|pista)|<registro|"
                   r"\(registro)", text or "", re.I)
     return text[: m.start()] if m else (text or "")
 
@@ -438,14 +544,85 @@ class Engine:
         return self._system
 
     def warm(self) -> None:
-        """Open the TLS connection now, so the first request does not pay for it."""
+        """At startup (off the interface thread), so the first request pays for nothing but its model call: two TLS
+        connections (two tasks at once do not wait for a handshake), the system prompt and tool specs, the names
+        of this PC (vocab: ~1.3 s the first time on Windows, the Start menu) and the memory's embedder."""
         _n, p, _m, key = self.provider()
-        if not key:
-            return
+        conns = []
+        if key:
+            def tls():
+                try:
+                    self.pool.warm(urlparse(p["base"]).netloc)
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"  precalentar: {exc}")
+            conns = [threading.Thread(target=tls, daemon=True, name=f"aura-tls-{i}") for i in range(2)]
+            for th in conns:
+                th.start()
+        t0 = time.monotonic()
         try:
-            self.pool.warm(urlparse(p["base"]).netloc)
+            self.system()
+            desktop.specs()
         except Exception as exc:  # noqa: BLE001
-            self.log(f"  precalentar: {exc}")
+            self.log(f"  precalentar prompt: {exc}")
+        self._vocab_refresh(wait=True)
+        emb = getattr(memory, "EMB", None) if memory is not None else None
+        try:
+            if emb is not None and emb.available():
+                emb.start()  # non-blocking; never downloads here (available() = the model is on disk)
+        except Exception:  # noqa: BLE001
+            pass
+        for th in conns:
+            th.join(10)
+        self.log(f"  precalentado en {(time.monotonic() - t0) * 1000:.0f} ms")
+
+    _vocab_busy = threading.Lock()
+
+    def _vocab_refresh(self, wait: bool = False) -> None:
+        """Rebuild the names of this PC (vocab) off the task's path: on Windows in a thread (every source is
+        thread-safe), on Linux on the GTK thread (Wnck). wait=True: now, on this thread's terms (startup)."""
+        if vocab is None or not hasattr(vocab, "vocabulary"):
+            return
+        if not self._vocab_busy.acquire(blocking=False):
+            return
+
+        def gather():
+            try:
+                c = getattr(vocab, "_cache", None)
+                if isinstance(c, dict) and hasattr(vocab, "_gather"):
+                    items = vocab._gather()  # built aside: a hint meanwhile keeps using the old list
+                    c.update(items=items, t=time.monotonic())
+                else:
+                    vocab.vocabulary()
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"  vocabulario: {exc}")
+            finally:
+                self._vocab_busy.release()
+
+        try:
+            if sys.platform == "win32":
+                if wait:
+                    gather()
+                else:
+                    threading.Thread(target=gather, daemon=True, name="aura-vocab").start()
+            elif wait:
+                self._main(gather)
+            else:
+                self.post(gather)
+        except Exception as exc:  # noqa: BLE001  (gather never ran: free the flag)
+            self.log(f"  vocabulario: {exc}")
+            self._vocab_busy.release()
+
+    def _vocab_fresh(self) -> None:
+        """Before a hint: if the names are older than vocab.TTL, use them as they are for this request (they rarely
+        change between two requests) and rebuild them in the background, instead of making the request wait (the
+        first one after startup waited ~1.3 s for this; after two idle minutes, every one did)."""
+        c = getattr(vocab, "_cache", None) if vocab is not None else None
+        if not isinstance(c, dict) or not c.get("items"):
+            return  # never built: hint() builds it now (warm() normally did at startup)
+        ttl = float(getattr(vocab, "TTL", 20.0))
+        if time.monotonic() - float(c.get("t") or 0.0) > ttl:
+            c["t"] = time.monotonic() - ttl + 10.0  # good for 10 s more; the refresh replaces it before that
+            self._vocab_refresh()
 
     # ------------------------------------------------------------ public
     @property
@@ -614,6 +791,7 @@ class Engine:
 
         if vocab is None:
             return self._snapshot(), ""
+        self._vocab_fresh()
         s, h = self._main(both)
         return s or "", h
 
@@ -728,6 +906,9 @@ class Engine:
         what = next((str(v) for k, v in args.items() if k not in ("id", "enter", "reemplazar", "doble") and v), "")
         if name == "comando":
             return f"Ejecutar: {str(args.get('comando', ''))[:80]}"
+        if name == "conector":  # «Gmail · enviar: para ana@x.com»
+            import conectores
+            return conectores.describir(args)
         if name == "terminal_escribir":
             return f"Escribir en la terminal: {str(args.get('texto', ''))[:70]}"
         if label and name in ("pulsar", "clic"):
@@ -840,12 +1021,18 @@ class Engine:
             for t in self.sched.finished(task, state):
                 self.log(f"  [{t.id}] empieza (le tocaba)")
 
-    def _seed_history(self) -> None:
+    def _seed_history(self, live=()) -> None:
         """The last turns (within IDLE_RESET_S) from the store, so a restart or a crash does not make her forget
         what he just said (20/12 10:59: «¿recuerdas el último mensaje?» right after a restart). A request that
-        was cut by the restart is kept, marked as unanswered. Called with hist_lock held."""
+        was cut by the restart is kept, marked as unanswered. live: ids of this process's tasks still running (the
+        request being answered now is already in the store: it is not a turn from before). Called with hist_lock
+        held."""
         if store is None:
             return
+        try:
+            skip = {store.task_key(t) for t in live} - {None}
+        except Exception:  # noqa: BLE001
+            skip = set()
         try:
             rows = store.query(
                 "SELECT ts, task, text, json_extract(data, '$.state') AS st, json_extract(data, '$.result') AS res "
@@ -856,6 +1043,8 @@ class Engine:
         turns: dict[str, dict] = {}
         for r in rows:
             st_ = r.get("st") or ""
+            if r["task"] in skip:
+                continue
             if st_ == "running" and r["task"] not in turns:
                 q = re.sub(r"^running:\s*", "", r.get("text") or "").strip()
                 if q:
@@ -876,9 +1065,10 @@ class Engine:
 
     def _loop(self, task: Task) -> None:
         self._checkpoint(task)
+        task.calls_log = []
         with self.hist_lock:
-            if not self.last_turn:
-                self._seed_history()  # first turn of this process: the conversation goes on across restarts
+            if not self.last_turn:  # first turn of this process: the conversation goes on across restarts
+                self._seed_history({task.id} | {t.id for t in self.sched.active()})
             if time.monotonic() - self.last_turn > IDLE_RESET_S:
                 self.history = []
             self.last_turn = time.monotonic()
@@ -921,11 +1111,20 @@ class Engine:
         task.messages = [{"role": "system", "content": self.system()}, *hist, user, *replayed]
         nudged = False
         self._emit(task, "thinking")
-        for step in range(MAX_STEPS):
+        # MAX_STEPS counts model calls (a response with ten presses is one step). At the last one, a task that is
+        # still advancing (its last step did something new and it worked) gets one more, up to MAX_STEPS_PROGRESS;
+        # the loop guards (same call 4 times, same result twice, token caps) stop it before that if it goes round.
+        limit, step, progress, seen = MAX_STEPS, -1, False, set()
+        while step + 1 < limit:
+            step += 1
             self._checkpoint(task)
             self._drain(task)
-            if not task.wrap_up and step == MAX_STEPS - 1:
-                task.wrap_up = "es el último paso"
+            if not task.wrap_up and step == limit - 1:
+                if progress and limit < MAX_STEPS_PROGRESS:
+                    limit += 1
+                    self.log(f"  [{task.id}] sigue avanzando: un paso más ({limit})")
+                else:
+                    task.wrap_up = "es el último paso"
             cap = TOKEN_CAP_DEEP if DEEP.search(task.text) else TOKEN_CAP_ACTING if task.acted else TOKEN_CAP
             if not task.wrap_up and task.tokens_eff >= cap:
                 task.wrap_up = f"esta tarea ya gastó {task.tokens_in} tokens"
@@ -975,11 +1174,11 @@ class Engine:
                 stream.feed(hold["buf"])  # a short plain answer: it was only held until the end of the turn
                 hold["buf"] = ""
             if not calls:
-                if not task.inbox.empty() and step < MAX_STEPS - 1:
+                if not task.inbox.empty() and step < limit - 1:
                     # a correction arrived while it was answering: keep going with it
                     task.messages.append({"role": "assistant", "content": content or "…"})
                     continue
-                if not final and ((INTENT.match(content) and not nudged and step < MAX_STEPS - 2)
+                if not final and ((INTENT.match(content) and not nudged and step < limit - 2)
                                   or (not content and step == 0)):
                     # "Voy a salir de pantalla completa." as a final answer: it has not done it. Make it act.
                     nudged = True
@@ -1018,13 +1217,7 @@ class Engine:
                 self._take_hands(task)
                 task.windows |= wins
             try:
-                for call in calls:
-                    self._checkpoint(task)
-                    if task.wrap_up:  # every tool call needs its answer, even the ones not run
-                        task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
-                                              "content": "No ejecutado: responde ya con lo que tienes."})
-                        continue
-                    self._one_tool(task, call, repeats)
+                self._run_calls(task, calls, repeats)
                 if hands:
                     w = getattr(desktop, "_target_xid", 0)
                     if w:
@@ -1033,6 +1226,8 @@ class Engine:
             finally:
                 if hands:
                     self.sched.hands.release(task)
+            new = {f"{n}{sorted((str(k), str(v)) for k, v in a.items())}" for n, a, ok in task.turn if ok} - seen
+            progress, seen = bool(new), seen | new
             if self._closes(task, calls, content):
                 # one call instead of two: the actions worked and the model already wrote the short final answer
                 answer = clean_speech(content)
@@ -1040,7 +1235,78 @@ class Engine:
                 self.log(f"  [{task.id}] una sola llamada: {answer[:60]}")
                 self._finish(task, answer, " ".join(stream.spoken) if speak else "")
                 return
+            answer = "" if content else self._closes_alone(task, calls)
+            if answer:
+                # no second call either: the request was this one action and its tool already confirmed it
+                ev("one_call" if step == 0 else "tool_closes", {"tools": [n for n, _a, _o in task.turn], "step": step,
+                                                                "auto": True}, answer, task=task.id)
+                self.log(f"  [{task.id}] cerrada por el resultado de la herramienta: {answer[:60]}")
+                self._finish(task, answer, "")
+                return
+            self._hint(task, calls)
         self._finish(task, self._summary(task), "")
+
+    def _closes_alone(self, task: Task, calls: list) -> str:
+        """The confirmation to say when the response was ONE action that checks its own effect (AUTO_CLOSE), it
+        worked, it is the only thing the task changed, and it accounts for the whole request (request_covered:
+        a second thing asked, a question or a correction keep the model in). Empty: ask the model as usual."""
+        log = getattr(task, "calls_log", None) or []
+        if (len(calls) != 1 or task.wrap_up or task.source == "claude" or not task.inbox.empty()
+                or getattr(task, "corrected", False) or re.search(r"[?¿]", task.text) or not log):
+            return ""
+        if not all(ok for _n, _a, ok, _c, _r in log):
+            return ""  # something failed on the way: the model says what happened
+        acting = [c for c in log if not self._only_looks(c[0], c[1], c[3])]
+        if len(acting) != 1 or acting[0] is not log[-1]:
+            return ""
+        name, args, _ok, _cls, res = log[-1]
+        fn = calls[0].get("function") or {}
+        if name != fn.get("name") or name not in AUTO_CLOSE or not ack_action(name, args):
+            return ""
+        pending = getattr(task, "settle_thread", None)
+        if pending is not None and pending.is_alive():
+            return ""  # a launch whose window has not shown up yet: not confirmed
+        text = str(res.get("text") or "")
+        have = " ".join(f"{n} {' '.join(f'{k} {v}' for k, v in a.items())}" for n, a, _o, _c, _r in log) + " " + text
+        free = "accion" not in args or st.norm(str(args.get("accion") or "")) in VERB_FREE.get(name, ())
+        if not request_covered(task.text, have, free):
+            return ""
+        return ack_text(name, args, text) or ""
+
+    def _only_looks(self, name: str, args: dict, cls: str) -> bool:
+        """A call that changed nothing (the locating steps before the action: archivos buscar, elementos…)."""
+        if name not in PARALLEL_READS or cls != "read" or ack_action(name, args):
+            return False
+        if name == "memoria":
+            return str(args.get("accion") or "buscar").lower() == "buscar"
+        return name != "comando" or self._safe_cmd(str(args.get("comando") or ""))
+
+    def _hint(self, task: Task, calls: list) -> None:
+        """One short line at the end of the last tool result, so the model asks for the next steps together (and
+        writes the short final answer with them): it was sending one tool per response. Tool results are not part
+        of the cached prefix of the next task; it costs ~35 tokens."""
+        log = getattr(task, "calls_log", None) or []
+        if not log or task.wrap_up or task.source == "claude" or not calls:
+            return
+        name, args, ok, _cls, res = log[-1]
+        text = str(res.get("text") or "")
+        last_id = calls[-1].get("id", "")
+        msg = task.messages[-1] if task.messages else {}
+        if not ok or msg.get("role") != "tool" or msg.get("tool_call_id") != last_id:
+            return
+        acc = st.norm(str(args.get("accion") or ""))
+        hands = any(self._is_hands(c) for c in calls)
+        hint = ""
+        if not hands and (name in ("elementos", "leer") or (name == "navegador" and acc == "leer")) \
+                and re.search(r"\[\d+\]", text):
+            hint = HINT_IDS
+        elif len(calls) == 1 and res.get("settle") and name in ("abrir_app", "abrir_web"):
+            hint = HINT_OPENED
+        elif not hands and name == "archivos" and args.get("buscar"):
+            hint = HINT_FOUND
+        if hint:
+            msg["content"] = f"{msg.get('content') or ''}\n{hint}"
+            ev("pista", {"tool": name, "chars": len(hint) + 1}, task=task.id)
 
     def _replay(self, task: Task, repeats: dict) -> tuple[bool, list, int | None]:
         """MEMORIA (recetas): the same request as one that worked before, made only of safe acts (open, focus,
@@ -1107,6 +1373,87 @@ class Engine:
                                                 "no salió: sigue desde ahí sin repetir lo que ya salió bien."})
         return False, msgs, plan["id"]
 
+    def _parallel_ok(self, task: Task, call: dict) -> bool:
+        """A call that only looks and needs no approval: it may run at the same time as its neighbours."""
+        fn = call.get("function") or {}
+        name = fn.get("name", "")
+        if name not in PARALLEL_READS or name not in self._thread_safe() or task.source == "claude":
+            return False
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+        except ValueError:
+            return False
+        if not isinstance(args, dict) or self._tool_class(name, args) != "read":
+            return False
+        if name == "memoria" and str(args.get("accion") or "buscar").lower() != "buscar":
+            return False
+        if name == "comando" and not self._safe_cmd(str(args.get("comando") or "")):
+            return False
+        try:
+            return not needs_confirm(name, args, self.mode(), "read", "", self._safe_cmd)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _run_calls(self, task: Task, calls: list, repeats: dict) -> None:
+        """Every tool call of one model response, in order. The hands go one after another (the model already knows
+        the steps: elementos → escribir + pulsar); a run of reads that need no approval starts at once and their
+        results go back in order. After a step fails, the hands steps left in that response are not run (they
+        probably depended on it); every call still gets its answer."""
+        failed = ""
+        i = 0
+        while i < len(calls):
+            call = calls[i]
+            self._checkpoint(task)
+            name = (call.get("function") or {}).get("name", "")
+            if task.wrap_up or (failed and self._is_hands(call)):  # every tool call needs its answer
+                why = ("No ejecutado: responde ya con lo que tienes." if task.wrap_up else
+                       f"No ejecutado: antes falló {failed} en este mismo mensaje; mira por qué y sigue desde ahí.")
+                task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": why})
+                self._log_call(task, name, {}, False, "", {"text": why})
+                if not task.wrap_up:
+                    task.actions.append(f"{name} no ejecutado")
+                i += 1
+                continue
+            pending = getattr(task, "settle_thread", None)
+            if i and pending is not None and pending.is_alive():
+                pending.join(6.0)  # a step after a launch in the same response: the new window must exist first
+            group = [call]
+            if self._parallel_ok(task, call):
+                while i + len(group) < len(calls) and self._parallel_ok(task, calls[i + len(group)]):
+                    group.append(calls[i + len(group)])
+            pre: list = [None] * len(group)
+            if len(group) > 1:
+                pre = [self._prefetch(task, c) for c in group]
+                self.log(f"  [{task.id}] {len(group)} lecturas a la vez")
+            for c, p in zip(group, pre):
+                i += 1
+                n0 = len(task.turn)
+                if self._one_tool(task, c, repeats, p):
+                    break  # loop guard: wrap_up is set, the calls left get «No ejecutado» above
+                if len(task.turn) == n0 or not task.turn[-1][2]:  # failed, or not run (not approved, not allowed)
+                    failed = failed or (c.get("function") or {}).get("name", "")
+
+    def _prefetch(self, task: Task, call: dict):
+        """Start one read now in its own thread; _one_tool takes its result (and still does all the bookkeeping)."""
+        fn = call.get("function") or {}
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+        except ValueError:
+            args = {}
+        box: dict = {}
+
+        def run():
+            t = time.monotonic()
+            try:
+                box["res"] = self._tool(task, fn.get("name", ""), args, asked=True)
+            except Exception as exc:  # noqa: BLE001
+                box["res"] = {"text": f"Error: {type(exc).__name__}: {exc}", "ok": False}
+            box["ms"] = (time.monotonic() - t) * 1000
+
+        th = threading.Thread(target=run, daemon=True, name=f"lee-{task.id}")
+        th.start()
+        return th, box
+
     @staticmethod
     def _closes(task: Task, calls: list, content: str) -> bool:
         """True when the turn's tool calls all ran and succeeded, every one was a plain action (ACK_TOOLS) and the
@@ -1130,8 +1477,9 @@ class Engine:
             return "Miré lo que pude pero no saqué una respuesta clara; dime si sigo por otro lado."
         return "No conseguí avanzar con esto; dime si lo intento de otra forma."
 
-    def _one_tool(self, task: Task, call: dict, repeats: dict) -> bool:
-        """Run one tool call; True when the task must stop (loop guard)."""
+    def _one_tool(self, task: Task, call: dict, repeats: dict, pre=None) -> bool:
+        """Run one tool call; True when the task must stop (loop guard). pre: (thread, box) from _prefetch, a read
+        already started in parallel (its result is taken here, after the same checks)."""
         fn = call.get("function") or {}
         name = fn.get("name", "")
         try:
@@ -1153,6 +1501,7 @@ class Engine:
         if repeats[key] > 3:
             task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
                                   "content": "No ejecutado: ya lo hiciste varias veces."})
+            self._log_call(task, name, args, False, "", {"text": "repetido"})
             task.wrap_up = f"repetías {name} sin avanzar"
             ev("error", {"where": "loop_guard", "tool": name}, task.wrap_up, task=task.id)
             return True
@@ -1172,6 +1521,7 @@ class Engine:
             self.log(f"  [{task.id}] {name} rechazado (mensaje de Claude)")
             ev("canal", {"dir": "rechazo", "tool": name, "cat": why or ""}, f"{name} no permitido", task=task.id)
             task.actions.append(f"{name} no permitido")
+            self._log_call(task, name, args, False, cls, res)
             self._emit(task, "tool_done", (call.get("id"), name, args, res))
             task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": res["text"]})
             return False
@@ -1190,6 +1540,7 @@ class Engine:
                 res = {"text": "El usuario no lo aprobó: no lo hice. No insistas; di qué querías hacer o pregunta.",
                        "ok": False}
                 task.actions.append(f"{name} no confirmado")
+                self._log_call(task, name, args, False, cls, res)
                 self._emit(task, "tool_done", (call.get("id"), name, args, res))
                 task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": res["text"]})
                 return False
@@ -1197,8 +1548,13 @@ class Engine:
         if pending is not None and pending.is_alive() and cls == "hands":
             pending.join(6.0)  # the window an earlier step opened must exist before the hands act again
         t_tool = time.monotonic()
-        res = self._tool(task, name, args, asked=True)  # the policy above already decided (asked or not needed)
-        _store("tool", task.id, name, args, res, (time.monotonic() - t_tool) * 1000)
+        if pre is not None:
+            pre[0].join()
+            res, ms = pre[1].get("res") or {"text": "Sin resultado.", "ok": False}, pre[1].get("ms", 0.0)
+        else:
+            res = self._tool(task, name, args, asked=True)  # the policy above already decided (asked or not needed)
+            ms = (time.monotonic() - t_tool) * 1000
+        _store("tool", task.id, name, args, res, ms)
         if cls == "hands":
             self._snap = (0.0, "")  # the desktop changed
         if res.get("settle"):
@@ -1235,9 +1591,18 @@ class Engine:
                             f"{'bien' if ok else 'falló'}")
         self._emit(task, "tool_done", (call.get("id"), name, args, res))
         task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": str(res["text"])})
+        self._log_call(task, name, args, ok, cls, res)
         if hasattr(task, "turn"):
             task.turn.append((name, args, ok))
         return False
+
+    @staticmethod
+    def _log_call(task: Task, name: str, args: dict, ok: bool, cls: str, res: dict) -> None:
+        """Every tool outcome of the task (the result dict itself: a launch's window line lands in it later)."""
+        log = getattr(task, "calls_log", None)
+        if log is None:
+            log = task.calls_log = []
+        log.append((name, args, ok, cls, res))
 
     def _drain(self, task: Task) -> None:
         while True:
@@ -1252,6 +1617,7 @@ class Engine:
                 task.messages.append({"role": "user", "content": note})
                 continue
             else:
+                task.corrected = True  # what was asked is no longer only task.text: never closed by the tool alone
                 note = (f"[Corrección del usuario mientras trabajas] {text}. Revisa lo que ya hiciste y corrige si "
                         "hace falta.")
                 if task.acted:

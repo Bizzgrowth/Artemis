@@ -281,7 +281,8 @@ def test_fallback_when_content_empty_or_unfit():
         RESULTS.clear()
         llm.script = [{"content": content, "calls": [("abrir_web", {"url_o_busqueda": "youtube.com"})]},
                       {"content": "Abrí YouTube."}]
-        task = run_task(eng, "abre youtube", "t1")
+        # a request with a second part: the tool's own result never closes it (test_engine_lotes: when it does)
+        task = run_task(eng, "abre youtube y pon el primer vídeo", "t1")
         check(f"content {label}: second call happens", len(llm.bodies) == 2, str(len(llm.bodies)))
         check(f"content {label}: answer from the 2nd call", task.result == "Abrí YouTube.", str(task.result))
 

@@ -100,20 +100,32 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
        tarea larga de OSWorld; sin datos publicados de tokens ni llamadas. Frenos que encontró (en corrección, 20/12):
        - [~] Una sola acción por llamada al modelo: el motor ya ejecuta varias por respuesta y la calculadora escribe
              «12+30» de una vez (ya no falla), pero DeepSeek sigue mandando una herramienta por respuesta (pendiente).
-       - [ ] Una llamada extra para releer lo que la herramienta ya confirmó.
-       - [ ] PowerShell tarda ~1,5 s en arrancar por cada comando (dejar uno siempre listo).
-       - [ ] Apps Qt: el clic llega ~100 ms tarde; tres pulsaciones rápidas cuentan como una.
-       - [ ] Windows: no selecciona bien los elementos de una lista.
-       - [ ] Windows: lee mal textos UTF-8 con PowerShell.
-       - [ ] Confunde ventanas con nombres parecidos («Calculadora de prueba» / «Formulario de prueba»).
-       - [ ] Linux: al leer una ventana Qt pierde las etiquetas de los campos (y el nombre de un desplegable).
+       - [x] Una llamada extra para releer lo que la herramienta ya confirmó: una orden de una sola acción que la
+             herramienta comprueba (cerrar ventana, guardar en memoria…) termina con su propio resultado. Real 17:05:
+             «cierra la ventana de prueba 2» y «recuerda que…» en 1 llamada (antes 2).
+       - [x] PowerShell tardaba ~1,5 s por comando: ahora hay uno siempre listo (0,01–0,3 s).
+       - [x] Apps Qt: pulsar espera a que el clic haga efecto; las pulsaciones seguidas cuentan todas.
+       - [x] Windows: pulsar una fila de una lista la selecciona.
+       - [x] Windows: PowerShell lee y escribe UTF-8.
+       - [x] Ya no confunde ventanas con nombres parecidos (se reconocen por sus palabras propias).
+       - [x] Linux: leer una ventana Qt da etiquetas y valores; el desplegable sale con su etiqueta.
+       - [ ] Windows: si el usuario está escribiendo en otra app, Windows no deja traer una ventana al frente
+             («No pude poner delante»). Visto 20/12 con la terminal en uso: hacerlo robusto sin quitarle el control.
        - [x] La primera tarea tras arrancar esperaba ~2,6 s antes de llamar al modelo (ahora 0,19 s).
        - [x] Al arrancar metía la propia petición en el historial como si hubiera quedado sin responder.
        - [x] Dos tareas a la vez hacían más lentas las llamadas al modelo (ahora ~0,8 s cada una, a la vez).
        Corrida real tras el motor (20/12 16:07): 8/8 bien, 4,4 llamadas por tarea (antes 5,6), 42,6 s en total (antes
        65,4 s), 0,011 USD (antes 0,014). Falta: que el modelo agrupe acciones y responda junto con la herramienta.
-       - [ ] Motor: empujar a agrupar acciones desde los resultados de las herramientas (pistas cortas, pulsar varios
-             ids), y terminar sin otra llamada cuando el resultado ya responde lo pedido.
+       - [~] Motor: empujar a agrupar acciones desde los resultados de las herramientas (pistas cortas, pulsar varios
+             ids), y terminar sin otra llamada cuando el resultado ya responde lo pedido. Hecho (20/12): termina sin
+             otra llamada si el pedido era esa sola acción, la herramienta comprueba su efecto, salió bien sin
+             salvedades y nada del pedido queda sin cubrir (nunca con preguntas, dos cosas o correcciones; los 3
+             modos igual); pista de 1 línea tras elementos/leer con ids, archivos buscar y abrir app/web (~25 tokens
+             por tarea). Corrida real 17:05: 2 tareas en una sola llamada (antes 0); en las 6 tareas sin fallos de
+             foco 4,0 llamadas por tarea (antes 4,5), 17,1 s de modelo (antes 24,7), 0,0073 USD (antes 0,0077). Las
+             pistas NO cambiaron a DeepSeek: sigue mandando una herramienta por respuesta y sin frase final. Esa
+             corrida dio 6,0 llamadas por tarea y 7/8 porque Windows no dejó traer ventanas al frente (calculadora y
+             navegador: «No pude poner delante», ver arriba) y pulsar/escribir tardan ~2 s cada uno.
        - [ ] Proveedor: comparar con el banco (mismas 8 tareas, corrida real) los modelos con clave disponible
              (DeepSeek, Gemini Flash, GPT mini, Claude Haiku…): aciertos, llamadas, tiempo y costo; elegir el de
              serie o una mezcla (rápido y barato para lo simple, más capaz si falla). Costo de la comparación < 0,20 USD.

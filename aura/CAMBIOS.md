@@ -5,6 +5,30 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 1.4.0 · 2026-12-20
+- [memoria] Recuerda por el significado aunque lo digas con otras palabras («el excel de las ventas» encuentra «el informe de ventas»), sin traer recuerdos que no vienen al caso.
+- [conectores] Uso los servicios en línea por su API, no por el navegador: Gmail, Google Calendar, Drive, Docs, Sheets, Contactos y Tasks; Outlook, su calendario, OneDrive, To Do, OneNote, Teams y Azure; GitHub, Render, Vercel; y por sus servidores MCP oficiales Notion, Linear, Jira/Confluence, Trello, Todoist, ClickUp, Airtable, monday, Miro, Lucid, Canva, Typeform, Intercom, Stripe, PayPal, Hostinger, Supabase, Cloudflare, Netlify, Sentry, Dropbox y WhatsApp Business; Obsidian (tu carpeta de notas). Una sola herramienta: `conector` (sin servicio: cuáles hay; accion=herramientas: qué puedo hacer en uno).
+- [conectores] Conectar en 1–3 clics: Ajustes → Conectores → Conectar y apruebas en la página del servicio (o «conecta mi Notion»). Las claves personales se pegan en Ajustes, nunca por voz. Los permisos se guardan cifrados solo en este equipo (Administrador de credenciales de Windows / llavero de Linux) y se renuevan solos; Desconectar los borra y los retira en el servicio.
+- [permisos] Enviar, publicar, borrar o pagar en un servicio conectado pasa por tus modos (enviar, papelera, borrado definitivo, dinero); conectar o desconectar es «cuentas» y pregunta siempre; crear o cambiar algo en una cuenta (borrador, evento, tarea) pregunta solo en manual. «Siempre» vale para una acción de un servicio (gmail.enviar), no para todos.
+- [conectores] Google y Microsoft necesitan que BizzGrowth registre su app (pendiente, ver conectores/CATALOGO.md); GitHub mientras tanto con token personal.
+- [velocidad] Una orden de una sola acción que la herramienta comprueba por sí misma (cerrar, maximizar o poner delante una ventana, guardar en la memoria, abrir una app, una web o un archivo, cambiar de pestaña, volumen, música) termina sin otra llamada al modelo: la respuesta sale del propio resultado («Listo: cerré «Ventana de prueba 2».», «Anotado: …»). Nunca si pediste algo más o una información, si falló o el resultado trae una salvedad, ni tras una corrección; tus 3 modos preguntan igual que antes.
+- [velocidad] Tras ver los botones de una ventana, encontrar un archivo o abrir una app o web, el resultado lleva una pista de una línea para que el modelo pida juntos los pasos siguientes (y la frase final si con ellos acaba).
+
+## 1.3.1 · 2026-12-20
+- [velocidad] Varios pasos en una sola respuesta del modelo: tras ver los botones escribe y pulsa a la vez, y una cuenta o un texto va entero de una vez (nunca tecla a tecla); las lecturas de un mismo paso van a la vez. Si un paso falla, no sigue con los que dependían de él.
+- [velocidad] Termina sin una llamada más al modelo cuando la herramienta ya lo confirma también al cerrar ventanas o pestañas, abrir archivos, guardar en la memoria, copiar al portapapeles o anclar en la barra (antes solo abrir, pulsar, música y volumen); ya no relee lo que el resultado confirma («Ahora dice…»).
+- [velocidad] La primera orden tras arrancar ya no espera ~1,3 s a la lista de nombres del PC: se prepara al arrancar (con dos conexiones abiertas para dos tareas a la vez) y luego se renueva en segundo plano.
+- [tareas] El límite de pasos cuenta llamadas al modelo y da un paso más mientras la tarea avanza (hasta 16); si se atasca o repite, para como antes.
+- [memoria] Tras reiniciar ya no apunta la orden que está contestando como «me reiniciaron antes de responder a esto».
+- [sistema] En Windows ya no se presenta como un PC Linux.
+- [botones] Pulsar espera a que el botón haga efecto antes de seguir (las apps Qt lo aplican ~0,1 s después): varias pulsaciones seguidas cuentan todas (pulsar tres veces suma tres) y lo que lee justo después ya es el valor nuevo (7 × 8 da 56). En Windows y Linux.
+- [botones] En Windows, pulsar una fila de una lista la selecciona (antes la «abría» sin seleccionarla y «borra la tarea seleccionada» no borraba nada); doble=si la abre.
+- [leer] En Linux, leer una ventana de app da las etiquetas con sus valores (Nombre, Correo…, «Pedido nº 48213»), como en Windows; antes solo salían los valores.
+- [elementos] En Linux, un desplegable editable sale con su etiqueta («Ciudad») y su valor aparte («Bogotá»), y los campos de texto muestran lo que dicen.
+- [ventanas] Una ventana se reconoce por sus palabras propias, no por las que comparte con otras: «Calculadora de prueba» ya no se confunde con «Formulario de prueba» si la calculadora no está abierta; entonces lo dice (y se abre la app).
+- [comandos] En Windows, PowerShell lee y escribe UTF-8: un archivo sin BOM ya no sale con «dÃ­a» por «día».
+- [comandos] En Windows cada comando es casi instantáneo (~0,01–0,3 s en vez de ~1–1,7 s): Aura mantiene una PowerShell oculta preparada; parar o el tiempo límite siguen cortando el comando y lo que él abrió (no lo que abrieron comandos anteriores).
+
 ## 1.3.0 · 2026-12-20
 - [permisos] Comandos como administrador (admin=si): el sistema te pide permiso con su propio aviso (UAC en Windows, contraseña de polkit en Linux); Aura nunca se lo salta y sus 3 modos siguen decidiendo si pregunta antes.
 - [memoria] Lugares: recuerda dónde está lo que abrió o encontró (archivos, carpetas, apps, webs, ventanas) con las palabras con que se lo pediste; antes de usarlo comprueba que sigue ahí y, si ya no está, lo busca y, si no aparece, te pregunta.

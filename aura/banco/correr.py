@@ -329,9 +329,6 @@ class Banco:
         logs: list[str] = []
         eng.log = logs.append
         eng.sched.n = self.n
-        # Como una app que ya lleva rato abierta: sin «historia recuperada» (en el primer turno tras arrancar, el motor
-        # mete la propia petición como un turno anterior sin respuesta: ver el informe) y sin turnos de otras tareas.
-        eng.last_turn = time.monotonic()
         if self.seco:
             from falso_llm import Pool
             gs = t.get("guiones") or [t.get("guion")]
@@ -374,7 +371,7 @@ class Banco:
         for tid in ids:
             key = store.task_key(tid)
             for ev in store.query("SELECT ts, kind, data FROM events WHERE task = ? AND kind IN ('llm_call', "
-                                  "'one_call', 'error') ORDER BY id", (key,)):
+                                  "'one_call', 'pista', 'tool_closes', 'error') ORDER BY id", (key,)):
                 d = ev["data"] if isinstance(ev["data"], dict) else json.loads(ev["data"] or "{}")
                 if ev["kind"] == "llm_call":
                     llm["llamadas"] += 1
@@ -388,6 +385,11 @@ class Banco:
                                            "con_herramientas": d.get("tools")})
                 elif ev["kind"] == "one_call":
                     una = True
+                elif ev["kind"] == "pista":  # las pistas que el motor añade a un resultado (tokens de más)
+                    llm["pistas"] = llm.get("pistas", 0) + 1
+                    llm["pistas_chars"] = llm.get("pistas_chars", 0) + int(d.get("chars") or 0)
+                elif ev["kind"] == "tool_closes":  # cerrada por el resultado de la herramienta, sin otra llamada
+                    llm["cerrada_por_herramienta"] = True
         llm["coste_usd"] = round(llm["coste_usd"], 7)
         llm["motor_usage"] = dict(eng.usage)  # comprobación cruzada: lo que el motor sumó
         recs = [c for c in self.g.llamadas[n_llamadas_g:] if c.get("tarea") in ids]
