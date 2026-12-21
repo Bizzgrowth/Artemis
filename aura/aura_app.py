@@ -461,6 +461,7 @@ class Ear:
         self.running = False
         self._paused = False
         self.source = ""
+        self.closing = False  # Aura is quitting: a dead ear is expected, not respawned
 
     def start_process(self, source: str) -> None:
         self.source = source
@@ -476,16 +477,24 @@ class Ear:
         self.error = first.get("error", "")
         if self.ready:
             self._send({"pause": True})
-            threading.Thread(target=self._read, daemon=True).start()
+            threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
-    def _read(self) -> None:
-        for line in self.proc.stdout:
+    def _read(self, proc) -> None:
+        for line in proc.stdout:
             try:
                 m = json.loads(line)
             except ValueError:
                 continue
             bucle.post(partial(self.on_event, m))
+        if proc is not self.proc:  # replaced on purpose (MICRÓFONO changes): the new one is already starting
+            return
         self.ready = False
+        try:
+            code = proc.wait(3)
+        except subprocess.TimeoutExpired:
+            code = None
+        if not self.closing:  # it died on its own (the PC slept and the mic went away, a crash): say so
+            bucle.post(partial(self.on_event, {"died": code}))
 
     EAR_ERR = re.compile(r"(?i)\b(error|fallo|falló|traceback|exception)\b")
 
@@ -538,6 +547,7 @@ class Ear:
         self._send({"end": True})
 
     def kill(self) -> None:
+        self.closing = True
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
 
@@ -2115,7 +2125,59 @@ class App:
             self._hud_sync()
         return False
 
+    EAR_RESPAWNS = 5  # at most this many in EAR_RESPAWN_S; past that the mic is really gone and she says so
+    EAR_RESPAWN_S = 300
+
+    def _ear_died(self, code) -> None:
+        """The ear's process ended on its own (21/12: the PC slept at 01:23, the mic stream closed, and she was
+        deaf until restarted by hand): started again on the same settings, listening again if she was."""
+        if getattr(self, "_mic_reloading", False) or getattr(self, "_ear_respawning", False):
+            return  # MICRÓFONO is restarting it already / a restart is on its way
+        if self.ear.ready and self.ear.proc is not None and self.ear.proc.poll() is None:
+            return
+        now = time.monotonic()
+        hist = [t for t in getattr(self, "_ear_deaths", []) if now - t < self.EAR_RESPAWN_S] + [now]
+        self._ear_deaths = hist
+        log_task(f"oído: el proceso terminó (código {code}); lo arranco de nuevo")
+        if len(hist) > self.EAR_RESPAWNS:
+            sev("error", {"where": "oido", "code": code}, "el oído se cae una y otra vez: no lo arranco más")
+            self.ear.error = "el micrófono no responde (se cayó varias veces seguidas)"
+            self.companion.set_state("error", "El micrófono no responde")
+            return
+        sev("error", {"where": "oido", "code": code}, "el oído se cayó; lo arranco de nuevo")
+        self._ear_respawning = True
+        was_running = self.ear.running
+
+        def work():
+            try:
+                self.ear.start_process(self._ear_source(self.aec_module is not None))
+            except Exception as exc:  # noqa: BLE001
+                log_task(f"oído: no pude arrancarlo de nuevo: {exc}")
+            bucle.post(done)
+
+        def done():
+            self._ear_respawning = False
+            self._ear_flags = {}
+            self._ear_configured = False
+            self._send_vocab()
+            if self.ear.ready:
+                if was_running or self.settings.get("open_mic"):
+                    self.ear.start()
+                    self._update_live()
+                log_task("oído: de nuevo en marcha")
+            else:
+                log_task(f"oído: no volvió ({self.ear.error}); otro intento en 5 s")
+                bucle.after(5000, lambda: (self._ear_died("no arrancó"), False)[1])
+            return False
+
+        # a moment for the sound device to come back (after sleep Windows re-enumerates it)
+        bucle.after(1500, lambda: (threading.Thread(target=work, daemon=True, name="aura-ear-respawn").start(),
+                                   False)[1])
+
     def _ear_event(self, m: dict) -> bool:
+        if "died" in m:
+            self._ear_died(m["died"])
+            return False
         if m.get("ready"):  # a (re)started ear forgets its config: send spectrum + pause budgets again
             self._ear_configured = False
             self._send_vocab()
