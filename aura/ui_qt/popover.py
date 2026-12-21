@@ -279,8 +279,6 @@ class Popover(QWidget):
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(bl, self.app, key, name, lo, hi, step, unit)
-        if sys.platform == "win32":  # the mic's own volume is Windows' (Ajustes says so); the rest acts at once
-            self.mic_scales["mic.ganancia"].setEnabled(False)
         self.engine_note = opt_label("", ("ff-callout", "ff-ink2"), wrap=True, lines=3)
         bl.addWidget(self.engine_note)
         root.addWidget(block)

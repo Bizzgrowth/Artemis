@@ -371,11 +371,12 @@ class Ajustes(QWidget):
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(self.lay, app, key, name, lo, hi, step, unit)
         if win:
-            for w in ((todo,) if old else ()) + (fuerte, self.mic_scales.get("mic.ganancia")):
+            for w in ((todo,) if old else ()) + (fuerte,):
                 if w is not None:
                     w.setEnabled(False)
-            self.lay.addWidget(label("El volumen del micrófono se cambia en la configuración de sonido de Windows. "
-                                     "El supresor y la puerta se ajustan aquí, al momento.", "ff-caption", wrap=True))
+            self.lay.addWidget(label("El volumen del micrófono es el de Windows (hasta 100 %; más arriba lo sube Aura). "
+                                     "El volumen, el supresor y la puerta se ajustan aquí, al momento.", "ff-caption",
+                                     wrap=True))
         sw = Interruptor(bool(getattr(app, "_monitor_want", False)))
         sw.setAccessibleName("Escucharme en tiempo real")
         sw.toggled.connect(lambda on: bool(on) != bool(getattr(app, "_monitor_want", False))

@@ -1479,6 +1479,9 @@ class App:
 
         if sys.platform == "win32":  # the suppressor and the gate live in the ear: one line on its stdin
             self.ear._send({"supresor": self._chain_settings()})
+            if "mic.ganancia" in pend and mic_chain is not None:  # the mic's own volume (past 100 %: the ear)
+                threading.Thread(target=mic_chain.set_gain, args=(pend["mic.ganancia"],), daemon=True,
+                                 name="aura-mic-gain").start()
             return False
 
         def work():
@@ -1495,6 +1498,9 @@ class App:
         if key == "mic.ganancia" and mic_chain is not None:
             g = mic_chain.get_gain()
             if g is not None:
+                saved = self.settings.get("mic.ganancia")
+                if sys.platform == "win32" and g >= 100 and isinstance(saved, (int, float)) and saved > 100:
+                    return int(saved)  # Windows stops at 100: the rest is the ear's software gain
                 return g
         v = self.settings.get(key)
         return int((mic_chain.defaults(motor=self.settings.get("mic.motor", "webrtc")) if mic_chain else {})

@@ -62,14 +62,18 @@ LIVE_KEYS = tuple(k for k in DEFAULTS if k != "mic.ganancia")
 # Since 21/12 Windows runs WebRTC like Linux (aec_webrtc.py: its gain brings his voice to the level the gate
 # expects), and then the Linux values apply; WINDOWS_DEFAULTS only with mic.motor = "windows".
 WINDOWS_DEFAULTS = {"mic.supresor": 0, "mic.puerta": False}
+# Windows with WebRTC: the gate's -24 dBFS was tuned for his USB mic at home (Linux). His laptop's array mic
+# brings his voice at about -26 dBFS (median, after WebRTC's gain; quiet phrases -35): -24 cut most of it and he
+# heard himself chopped (21/12 08:43-08:52, up to 3.6 s of a 12 s turn gated). -45 passes his voice, cuts the hiss.
+WINDOWS_WEBRTC_DEFAULTS = {"mic.puerta_umbral": -45}
 
 
 def defaults(platform: str | None = None, motor: str = "webrtc") -> dict:
     """This system's defaults for the mic.* keys: the PipeWire chain he tuned on Linux, also on Windows with the
     WebRTC processor; off with Windows' own voice processor (see above)."""
     out = dict(DEFAULTS)
-    if (platform or sys.platform) == "win32" and motor == "windows":
-        out.update(WINDOWS_DEFAULTS)
+    if (platform or sys.platform) == "win32":
+        out.update(WINDOWS_DEFAULTS if motor == "windows" else WINDOWS_WEBRTC_DEFAULTS)
     return out
 
 
@@ -280,6 +284,12 @@ def mic_master() -> str:
 
 
 def set_gain(percent: int) -> bool:
+    """The mic's volume (Ajustes «Volumen del micrófono»). Linux: the real source in PulseAudio/PipeWire (up to 150 %).
+    Windows: the default microphone's endpoint volume up to 100 %; above that the ear adds the rest in software
+    before the gate (supresor.Cadena, the same `mic.ganancia` key)."""
+    if sys.platform == "win32":
+        import system_tools_windows
+        return system_tools_windows.mic_volume_set(min(100, int(percent)))
     src = mic_master()
     if not src or src.startswith(("aura_", UPSTREAM)):
         return False
@@ -288,6 +298,9 @@ def set_gain(percent: int) -> bool:
 
 
 def get_gain() -> int | None:
+    if sys.platform == "win32":  # the endpoint's own %, at most 100 (the software part is in settings)
+        import system_tools_windows
+        return system_tools_windows.mic_volume_get()
     src = mic_master()
     try:
         out = subprocess.run(["pactl", "get-source-volume", src], capture_output=True, text=True, timeout=3).stdout

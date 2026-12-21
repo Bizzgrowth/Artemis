@@ -7,6 +7,7 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 
 ## 1.6.1 · 2026-12-21
 - [micrófono] Windows oye como Linux: cancelación de eco, supresor, corte de graves y ganancia de WebRTC (el mismo motor que en Linux), con solo mi propia voz como referencia, y después DeepFilterNet y la puerta de ruido, encendidos de serie como allí. En tu cuarto mi eco por los altavoces baja otros 16 dB y ya no se entiende. Ajustes → Micrófono: «Procesado como en Linux (WebRTC)» (apagado vuelve al procesador de Windows) y «Quitar también la música y los vídeos del PC» ya funciona en Windows.
+- [micrófono] Windows: «Volumen del micrófono» funciona (el de Windows hasta 100 %, más arriba lo subo yo) y la puerta parte de -45 dB: a -24, el valor de tu micrófono USB de casa, cortaba tu voz con el micrófono del portátil y te oías entrecortado.
 - [oído] Si el PC se suspende o el micrófono se cae, vuelvo a escuchar sola en unos segundos; antes quedaba sorda hasta reiniciarme («el oído no está listo»).
 ## 1.6.0 · 2026-12-21
 - [apps] Leo cualquier ventana, también juegos y apps que no publican sus botones (un lanzador de juegos, una app hecha con su propio dibujo): elementos y leer sacan el texto de la propia ventana en este PC, gratis y sin capturas de pago, y pulsar hace clic en ese texto (escribir también: clic en él y escribo). Lo leo aunque otra ventana la tape. En Windows con el lector de texto de Windows (primera vez ~5 s, luego ~0,1 s por lectura); en Linux con RapidOCR (1–2 s).

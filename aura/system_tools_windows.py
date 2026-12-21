@@ -2713,6 +2713,32 @@ def volume_set(percent: int | None = None, mute: bool | None = None) -> bool:
         return False
 
 
+def _mic_volume():
+    """COM thread: the default microphone's (capture, console role: what waveIn's default opens) volume."""
+    en = comtypes.CoCreateInstance(CLSID_MMDeviceEnumerator, IMMDeviceEnumerator, comtypes.CLSCTX_INPROC_SERVER)
+    return en.GetDefaultAudioEndpoint(1, 0).Activate(byref(IAudioEndpointVolume._iid_), CLSCTX_ALL, None) \
+        .QueryInterface(IAudioEndpointVolume)  # eCapture, eConsole
+
+
+def mic_volume_get() -> int | None:
+    """The default microphone's volume in % (Ajustes «Volumen del micrófono»), None without a mic."""
+    try:
+        return com(lambda: int(round(_mic_volume().GetMasterVolumeLevelScalar() * 100)), timeout=5)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def mic_volume_set(percent: int) -> bool:
+    def run():
+        _mic_volume().SetMasterVolumeLevelScalar(max(0.0, min(1.0, percent / 100)), None)
+        return True
+
+    try:
+        return bool(com(run, timeout=5))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def audio_sessions() -> list[dict]:
     """Every app playing through the default speakers: {pid, state (activa|inactiva), peak (0-1)}. peak > 0 means
     it is sounding right now."""

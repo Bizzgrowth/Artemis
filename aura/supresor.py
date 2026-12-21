@@ -637,11 +637,19 @@ class Cadena:
                 self.df.reset()  # back from the bypass: fresh states, the same fixed delay
             self.df.set(float(get("mic.supresor")) if on else 0.0)
         self.supresor_on = on
+        # Windows: «Volumen del micrófono» past 100 % (the endpoint stops there), as gain before the suppressor/gate
+        try:
+            g = float(settings.get("mic.ganancia") or 100) if sys.platform == "win32" else 100.0
+        except (TypeError, ValueError):
+            g = 100.0
+        self.pre = max(1.0, min(1.5, g / 100))
         self.puerta.set(umbral_db=get("mic.puerta_umbral"), reduccion_db=get("mic.puerta_reduccion"),
                         ataque_ms=get("mic.puerta_ataque"), mantener_ms=get("mic.puerta_mantener"),
                         soltar_ms=get("mic.puerta_soltar"), activa=bool(get("mic.puerta")))
 
     def process_float(self, x: np.ndarray) -> np.ndarray:
+        if getattr(self, "pre", 1.0) != 1.0:
+            x = np.clip(x * self.pre, -1.0, 1.0)
         if self.df is not None:
             if self.supresor_on:
                 x = self.df.process(x)
