@@ -61,6 +61,10 @@ from relevo import Relay  # noqa: E402  (shared with the benchmark: banco/entorn
 
 
 # ------------------------------------------------------------------ the test site
+# shows what the fields hold, reversed (so a value echoed by Aura's own replies is never mistaken for the page's)
+SHOW = ("<div id=out>VE:-</div><script>const f=()=>{document.getElementById('out').textContent='VE:'+[...document"
+        ".querySelectorAll('input,select')].map(e=>e.name+'='+e.value.split('').reverse().join('')).join('|')};"
+        "document.addEventListener('input',f);document.addEventListener('change',f)</script>")
 HEAD = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>%s</title></head><body style="font-family:sans-serif">'
 PAGES = {
     "index.html": HEAD % "Inicio de prueba" + """
@@ -72,7 +76,7 @@ PAGES = {
 <button id="al" onclick="alert('Guardado correctamente');res.textContent='alert-hecho'">Mostrar aviso</button>
 <button id="cf" onclick="res.textContent=confirm('¿Seguro que quieres borrar?')?'borrado':'conservado'">Borrar borrador</button>
 <button id="pr" onclick="res.textContent='apodo:'+prompt('¿Tu apodo?','anon')">Poner apodo</button>
-<button id="late" onclick="setTimeout(()=>{const p=document.createElement('p');p.textContent='Resultados listos: 42';document.body.appendChild(p)},1500)">Mostrar resultados</button>
+<button id="late" onclick="setTimeout(()=>{const p=document.createElement('p');p.textContent='Resultados listos: 42';document.body.appendChild(p)},2600)">Mostrar resultados</button>
 <button id="opensub" onclick="sub.style.display='block'">Abrir suscripción</button>
 <a href="/archivo/informe.pdf">Descargar informe</a>
 <div id="res" style="position:fixed;top:0;right:0;background:#ffd">res:-</div>
@@ -125,6 +129,39 @@ customElements.define('x-cerrado', class extends HTMLElement { constructor(){ su
 <div id="dz" style="width:300px;height:120px;border:2px dashed #888">Suelta aquí tu archivo</div><div id="o">nada</div>
 <script>dz.addEventListener('dragover',e=>e.preventDefault());dz.addEventListener('drop',async e=>{e.preventDefault();
 const f=e.dataTransfer.files[0];o.textContent='recibido: '+f.name+' '+f.size+' '+(await f.text()).slice(0,20)});</script></body></html>""",
+    "filas.html": HEAD % "Proyectos de prueba" + """<h1>Proyectos</h1><table>"""
+    + "".join(f"<tr><td><input type=checkbox aria-label='Seleccionar fila' onchange=\"marcado.textContent='marcado: '+[...document.querySelectorAll('input:checked')].map(x=>x.closest('tr').cells[1].textContent).join(',')\"></td>"
+              f"<td>Proyecto {c}</td><td><button onclick=\"acc.textContent='acciones {c}'\">Más acciones</button></td></tr>" for c in "ABCDE")
+    + """</table><div id="marcado">marcado: -</div><div id="acc">acc: -</div><table><tr tabindex="0"><td>Servicio de Cuentas</td><td>Tu código de un solo uso
+para entrar en la cuenta que pediste hace un momento; no lo compartas con nadie, ni con nosotros</td><td>23:09</td></tr></table>
+<ul><li><button>Inicio</button></li><li><button>Ayuda</button></li></ul></body></html>""",
+    "secretos.html": HEAD % "Secretos de prueba" + """<h1>Datos</h1>
+<label>Número de tarjeta <input name="cardnumber" value="4242424242424242"></label>
+<label>Código recibido <input name="otp" autocomplete="one-time-code" value="551177"></label>
+<label>Clave <input type="password" name="clave" value="Clave-ñ-1!"></label>
+<label>Ciudad <input name="ciudad" value="Medellín"></label></body></html>""",
+    "tarde.html": HEAD % "Tarde de prueba" + """<button onclick="setTimeout(()=>{d.textContent='página tres'},700)">Página 3</button>
+<button>Nada</button><div id="d">página uno</div></body></html>""",
+    "codigo.html": HEAD % "Código de prueba" + "".join(f"<input maxlength=1 size=1 aria-label='caja {i}'>" for i in range(1, 7))
+    + """<div id="o">COD:-</div><script>const b=[...document.querySelectorAll('input')];b.forEach((e,i)=>e.addEventListener('input',
+()=>{if(e.value&&b[i+1])b[i+1].focus();o.textContent='COD:'+b.map(x=>x.value||'_').join('')}))</script></body></html>""",
+    "vlogin.html": HEAD % "Entrar bóveda" + """<form onsubmit="event.preventDefault()"><input name="busca" type="search" placeholder="Buscar">
+<input name="u" type="email"><input name="p" type="password"><button>Entrar</button></form>
+<div style="opacity:0"><input name="trampa" autocomplete="cc-number"></div>
+<input name="lejos" autocomplete="username" style="position:absolute;left:-5000px">""" + SHOW + "</body></html>",
+    "vpago.html": HEAD % "Pagar de prueba" + """<h1>Pagar</h1><iframe id="mp" style="width:640px;height:260px"></iframe>
+<div id="eco">eco:-</div><script>mp.src='http://localhost:'+location.port+'/vmarco.html';
+addEventListener('message',e=>{if(e.origin.startsWith('http://localhost:'))eco.textContent='eco:'+e.data})</script></body></html>""",
+    "vmarco.html": HEAD % "Marco de pago" + """<input name="cardnumber" id="n" placeholder="Número de tarjeta" maxlength="19">
+<input name="exp" placeholder="MM / AA"><input name="cvc" type="password"><input name="nombre" aria-label="Nombre en la tarjeta">
+<script>n.addEventListener('input',()=>{const d=n.value.replace(/\\D/g,'').slice(0,16);n.value=d.replace(/(.{4})(?=.)/g,'$1 ')});
+const f=()=>parent.postMessage([...document.querySelectorAll('input')].map(e=>e.name+'='+e.value.split('').reverse().join('')).join('|'),'*');
+document.addEventListener('input',f);document.addEventListener('change',f)</script></body></html>""",
+    "vpago2.html": HEAD % "Pagar dos" + """<form onsubmit="event.preventDefault()"><input name="num" autocomplete="cc-number">
+<select name="mm" autocomplete="cc-exp-month"><option value="">Mes</option><option value="1">01</option><option value="7">07</option></select>
+<select name="aa" autocomplete="cc-exp-year"><option>2028</option><option>2029</option></select>
+<input name="codigo" autocomplete="cc-csc" oninput="this.value=this.value.slice(0,2)"><button>Pagar</button></form>""" + SHOW + "</body></html>",
+    "destino.html": HEAD % "Destino de prueba" + "<h1>Destino</h1></body></html>",
     "video.html": HEAD % "Video de prueba" + """<h1>Video</h1><video id="v" muted loop playsinline autoplay width="320" height="180" src="/tono.wav"></video></body></html>""",
 }
 RECEIVED: list[dict] = []
@@ -160,6 +197,8 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path.lstrip("/") or "index.html"
+        if (self.headers.get("Host") or "").startswith("ir.otro.test"):  # an address of another domain that leads here
+            return self.reply(b"", "text/html", 302, {"Location": f"http://www.aura.test:{PORT}/destino.html"})
         if path in PAGES:
             return self.reply(PAGES[path].encode("utf-8"), "text/html; charset=utf-8")
         if path == "archivo/informe.pdf":
@@ -238,7 +277,8 @@ class Browser:
                  "msHubAppsGenerally,msUndersideButton,DisableLoadExtensionCommandLineSwitch,msImplicitSignin",
                  "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
                  "--disable-backgrounding-occluded-windows",
-                 "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900"]
+                 "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900",
+                 "--host-resolver-rules=MAP *.aura.test 127.0.0.1,MAP *.otro.test 127.0.0.1"]  # test hosts, this browser only
         flags += ["--window-position=-32000,-32000"] if headed else ["--headless=new"]
         self.p = subprocess.Popen([edge_exe(), *flags, "about:blank"], stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, creationflags=0x08000000)
@@ -334,7 +374,7 @@ def s_read():
     check("leer: títulos marcados (# / ##)", "# Inicio de prueba" in d and "## Acciones" in d, d)
     check("leer: controles numerados con su nombre", '"Mostrar aviso"' in d and '"Ver tabla de precios"' in d, d)
     check("leer: tabla en filas «a | b»", "Plan Básico | Ver" in d or "Plan Pro | Ver" in d, d)
-    check("leer: dos controles con el mismo nombre dicen su fila", re.search(r'(?m)^\d+ button "Ver" \(en: Plan Pro\)', d), d)
+    check("leer: dos controles con el mismo nombre dicen su fila", re.search(r'(?m)^\d+ button "Ver · Plan Pro"', d), d)
     check("leer: compacto (< 4000 caracteres)", len(d) < 4000, len(d))
     check("leer: avisa de lo que queda fuera de pantalla", "fuera de pantalla" in d, d)
     d2 = ok(accion="leer")
@@ -397,7 +437,7 @@ def s_click_text():
     r = nav(accion="pulsar", en="Ver", tab=S["home"])
     check("en ambiguo: no adivina, lista candidatos con contexto", not r["ok"] and "coincide con 2" in r["text"]
           and "Plan Pro" in r["text"], r)
-    m = re.search(r'(?m)^(\d+) button "Ver" \(en: Plan Pro', r["text"])
+    m = re.search(r'(?m)^(\d+) button "Ver · Plan Pro"', r["text"])
     if check("en ambiguo: da el n de cada uno", m, r):
         r2 = ok(accion="pulsar", n=m.group(1))
         check("pulsar n del candidato: el correcto", "Viendo Pro" in r2 or "Viendo Pro" in ok(accion="leer", en="Viendo"), r2)
@@ -572,6 +612,141 @@ def s_media():
     check("pantalla completa sin gesto real: no la da por hecha", (not r["ok"] and "pantalla completa" not in st)
           or (r["ok"] and "pantalla completa" in st), (r, st))
     ok(accion="cerrar_pestana", tab=t)
+
+
+def num_tab(t: str) -> int:
+    return int(t.split(":")[-1])
+
+
+@step("filas: cada control repetido lleva su fila; la fila de un correo conserva su hora")
+def s_rows():
+    S["t2"] = tab_of(ok(accion="abrir", url=url("filas.html"), nueva="si"))
+    d = ok(accion="leer")
+    boxes = re.findall(r'(?m)^(\d+) checkbox "Seleccionar fila · Proyecto ([A-E])', d)
+    check("leer: las 5 casillas, cada una con su fila (antes solo 2)", [b[1] for b in boxes] == list("ABCDE"), d)
+    check("leer: botón repetido con su fila", '"Más acciones · Proyecto D"' in d, d)
+    check("leer: un botón cuya fila es solo él no repite texto", '"Inicio"' in d and "Inicio · " not in d, d)
+    check("leer: la fila larga de un correo conserva su hora", re.search(r'(?m)^\d+ row "Servicio de Cuentas .* … .*23:09"', d), d)
+    if boxes:
+        r = ok(accion="pulsar", n=dict((b[1], b[0]) for b in boxes)["C"])
+        check("pulsar la casilla de la fila C marca esa fila", "marcado: Proyecto C" in ok(accion="leer", en="marcado:"), r)
+    r = ok(accion="pulsar", en="Más acciones · Proyecto D")
+    check("pulsar en= con el nombre copiado de leer: esa fila", "acciones D" in ok(accion="leer", en="acciones D"), r)
+    r = nav(accion="pulsar", en="Más acciones")
+    check("pulsar en= solo el nombre repetido: ambiguo, con las filas", not r["ok"] and "coincide con 5" in r["text"], r)
+    r = nav(accion="pulsar", en="Proyecto B")
+    check("pulsar en= el texto de una fila no elige sus botones", "Seleccionar fila" not in r["text"]
+          and "Más acciones" not in r["text"] and "Proyecto B" not in ok(accion="leer", en="marcado:"), r)
+
+
+@step("leer nunca devuelve contraseñas, códigos ni tarjetas")
+def s_secret_values():
+    ok(accion="abrir", url=url("secretos.html"), nueva="no", tab=S["t2"])
+    d = ok(accion="leer")
+    check("leer: los valores secretos salen =(oculto)", d.count("=(oculto)") == 3 and '="Medellín"' in d, d)
+    check("leer: ni la tarjeta, ni el código, ni la clave", not any(x in d for x in ("4242424242424242", "551177", "Clave-ñ-1!")), d)
+    check("leer: [pw] antes de =(oculto) (Aura lo lee)", re.search(r'(?m)^\d+ input:password "Clave" \[pw\] =\(oculto\)$', d), d)
+    pw = int(n_of(d, "Clave"))
+    otp = int(n_of(d, "Código recibido"))
+    check("Aura aprende [pw] y [otp] aunque el campo tenga valor", "pw" in ab._facts.get(pw, ("", set()))[1]
+          and "otp" in ab._facts.get(otp, ("", set()))[1], (ab._facts.get(pw), ab._facts.get(otp)))
+
+
+@step("un clic cuyo efecto llega tarde se ve; un código se reparte entre sus casillas")
+def s_late_and_code():
+    ok(accion="abrir", url=url("tarde.html"), nueva="no", tab=S["t2"])
+    r = ok(accion="pulsar", en="Página 3")
+    check("pulsar «Página 3» (cambia a los 0,7 s): cambió", "cambió" in r and "sin cambios" not in r, r)
+    r = ok(accion="pulsar", en="Nada")
+    check("pulsar un botón que no hace nada: sin cambios", "sin cambios" in r, r)
+    ok(accion="abrir", url=url("codigo.html"), nueva="no", tab=S["t2"])
+    d = ok(accion="leer")
+    r = ok(accion="escribir", n=n_of(d, "caja 3"), texto="482 913")
+    check("escribir el código entero en una casilla: 6 de 6 desde la primera", "6 de 6" in r and "482913" not in r, r)
+    check("la página tiene el código, una cifra por casilla", "COD:482913" in ok(accion="leer", en="COD:"))
+
+
+@step("bóveda: fill_probe / fill en un login y en una tarjeta dentro de un marco de otro sitio")
+def s_vault():
+    t = num_tab(S["t2"])
+    ok(accion="abrir", url=url("vlogin.html"), nueva="no", tab=S["t2"])
+    p = ab.call("fill_probe", {"tab": t}, timeout=8)
+    d = p.get("data") or {}
+    fr = d.get("frames") or []
+    check("fill_probe login: host, seguro, un marco con usuario y clave (ni trampas ni búsqueda)",
+          p.get("ok") and d.get("host") == "127.0.0.1" and d.get("secure") is True and len(fr) == 1
+          and fr[0]["id"] == 0 and sorted(fr[0]["kinds"]) == ["clave", "usuario"], p)
+    vals = {"usuario": "ana@localhost.test", "clave": "Clave-ñ-1!"}
+    r = ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": 0, "host": "127.0.0.1", "values": vals}]}, timeout=8)
+    check("fill login: hecho, sin devolver valores", r.get("ok") and sorted(r["data"]["done"]) == ["clave", "usuario"]
+          and not r["data"]["bad"] and "Clave-ñ-1!" not in json.dumps(r, ensure_ascii=False), r)
+    txt = ok(accion="leer")
+    check("la página tiene los dos valores (trampas vacías) y leer no muestra la clave",
+          "VE:busca=|u=" + vals["usuario"][::-1] + "|p=" + vals["clave"][::-1] + "|trampa=|lejos=" in txt
+          and "Clave-ñ-1!" not in txt, txt)
+    r = ab.call("fill", {"tab": t, "top": "otro.example", "frames": [{"id": 0, "host": "127.0.0.1", "values": vals}]}, timeout=8)
+    check("fill con la pestaña en otro sitio: rechazado", not r.get("ok") and "cambió de sitio" in r.get("error", ""), r)
+    r = ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": 0, "host": "otro.example", "values": vals}]}, timeout=8)
+    check("fill con el marco en otro sitio: «la página cambió»", not r.get("ok") and "la página cambió" in r.get("error", ""), r)
+
+    ok(accion="abrir", url=url("vpago.html"), nueva="no", tab=S["t2"])
+    time.sleep(0.5)
+    d = (ab.call("fill_probe", {"tab": t}, timeout=8).get("data") or {})
+    fr = d.get("frames") or []
+    check("fill_probe pago: solo el marco de localhost, con número, vencimiento (MM / AA), cvv y titular",
+          d.get("host") == "127.0.0.1" and len(fr) == 1 and fr[0]["id"] != 0 and fr[0]["host"] == "localhost"
+          and fr[0]["secure"] is True and sorted(fr[0]["kinds"]) == ["cvv", "numero", "titular", "vencimiento"], d)
+    card = {"numero": "4242424242424242", "vencimiento": "07/29", "cvv": "735", "titular": "ANA P"}
+    if fr:
+        r = ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": fr[0]["id"], "host": "localhost", "values": card}]}, timeout=8)
+        check("fill en el marco de otro sitio: los cuatro, sin eco", r.get("ok") and sorted(r["data"]["done"]) ==
+              ["cvv", "numero", "titular", "vencimiento"] and "4242" not in json.dumps(r), r)
+        e = ok(accion="leer", en="eco:")
+        check("el marco recibió los valores (número con su formato)", "eco:cardnumber=" + "4242 4242 4242 4242"[::-1]
+              + "|exp=" + "07/29"[::-1] + "|cvc=" + "735"[::-1] + "|nombre=" + "ANA P"[::-1] in e, e)
+
+    ok(accion="abrir", url=url("vpago2.html"), nueva="no", tab=S["t2"])
+    d = (ab.call("fill_probe", {"tab": t}, timeout=8).get("data") or {})
+    fr = d.get("frames") or [{}]
+    check("fill_probe con desplegables de mes y año", sorted(fr[0].get("kinds", [])) == ["anio", "cvv", "mes", "numero"], d)
+    r = ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": 0, "host": "127.0.0.1",
+                 "values": {"numero": "4242424242424242", "mes": "07", "anio": "29", "cvv": "735"}}]}, timeout=8)
+    check("fill: mes y año elegidos en sus listas; un valor que la página corta no se deja a medias",
+          r.get("ok") and sorted(r["data"]["done"]) == ["anio", "mes", "numero"] and r["data"]["bad"] == ["cvv"], r)
+    txt = ok(accion="leer")
+    check("la página: mes 7, año 2029, código vacío; leer tapa el número",
+          "VE:num=" + "4242424242424242"[::-1] + "|mm=7|aa=9202|codigo=" in txt and "4242424242424242" not in txt
+          and "(oculto)" in txt, txt)
+
+
+@step("front: si alguna ventana que ve la extensión tiene el foco")
+def s_front():
+    r = ab.call("front")
+    d = r.get("data") or {}
+    check("front: {focused, n}", r.get("ok") and isinstance(d.get("focused"), bool) and d.get("n", 0) >= 1, r)
+
+
+@step("abrir reutiliza solo el mismo host y aprende a dónde lleva una dirección")
+def s_same_host():
+    def count():
+        return sum(1 for ln in ok(accion="pestanas").splitlines() if "aura.test" in ln)
+    p = PORT
+    r = ok(accion="abrir", url=f"http://www.aura.test:{p}/")
+    check("abrir www: pestaña nueva", "Abrí una pestaña nueva" in r and count() == 1, r)
+    r = ok(accion="abrir", url=f"http://app.aura.test:{p}/")
+    check("otro host de la misma empresa: pestaña nueva (no la de www)", "Abrí una pestaña nueva" in r and count() == 2, r)
+    ok(accion="cerrar_pestana", tab=tab_of(r))
+    r = ok(accion="abrir", url=f"http://www.aura.test:{p}/")
+    check("el mismo host: ya estaba abierta", "Ya estaba abierta" in r and count() == 1, r)
+    ok(accion="abrir", url=f"http://www.aura.test:{p}/destino.html", nueva="si")
+    r = ok(accion="abrir", url=f"http://ir.otro.test:{p}/")
+    check("una dirección que lleva a una pestaña abierta: esa, sin duplicado", "Ya estaba abierta" in r
+          and "Destino de prueba" in r and count() == 2, r)
+    r = ok(accion="abrir", url=f"http://ir.otro.test:{p}/")
+    check("…y la segunda vez ya sabe a dónde lleva", "Ya estaba abierta" in r and count() == 2, r)
+    for ln in [x for x in ok(accion="pestanas").splitlines() if "aura.test" in x]:
+        ok(accion="cerrar_pestana", tab=ln.split()[0])
+    ok(accion="cerrar_pestana", tab=S["t2"])
 
 
 @step("spec compacta")

@@ -411,6 +411,48 @@ def exe_path(pid: int) -> str:
         k32.CloseHandle(h)
 
 
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [("Length", W.USHORT), ("MaximumLength", W.USHORT), ("Buffer", ctypes.c_void_p)]
+
+
+def cmdline(pid: int) -> list[str] | None:
+    """The process's command line, split the way Windows splits it (CommandLineToArgvW); None if it cannot be read
+    (another user's process, or it is gone). Read only: NtQueryInformationProcess(ProcessCommandLineInformation)."""
+    h = _open(pid)
+    if not h:
+        return None
+    try:
+        nt = ctypes.WinDLL("ntdll")
+        q = nt.NtQueryInformationProcess
+        q.restype, q.argtypes = ctypes.c_long, [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.ULONG,
+                                                ctypes.POINTER(W.ULONG)]
+        size = W.ULONG(0)
+        buf = ctypes.create_string_buffer(4096)
+        st = q(h, 60, buf, len(buf), ctypes.byref(size))
+        if st & 0xFFFFFFFF == 0xC0000004 and size.value:  # STATUS_INFO_LENGTH_MISMATCH: the size it needs
+            buf = ctypes.create_string_buffer(size.value)
+            st = q(h, 60, buf, len(buf), ctypes.byref(size))
+        if st != 0:
+            return None
+        us = _UNICODE_STRING.from_buffer(buf)
+        text = ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer and us.Length else ""
+    finally:
+        k32.CloseHandle(h)
+    if not text:
+        return []
+    sh = ctypes.WinDLL("shell32")
+    sh.CommandLineToArgvW.restype = ctypes.POINTER(W.LPWSTR)
+    sh.CommandLineToArgvW.argtypes = [W.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    n = ctypes.c_int(0)
+    arr = sh.CommandLineToArgvW(text, ctypes.byref(n))
+    if not arr:
+        return [text]
+    try:
+        return [arr[i] for i in range(n.value)]
+    finally:
+        k32.LocalFree(ctypes.cast(arr, ctypes.c_void_p))
+
+
 # ------------------------------------------------------------------ folders and permissions
 
 class GUID(ctypes.Structure):

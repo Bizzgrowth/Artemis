@@ -2679,9 +2679,14 @@ def comando(a: dict, confirm=None) -> dict:
     # Streamed, not subprocess.run: a long command (ffmpeg, 40 s on 20/12 13:13) showed nothing until the end and
     # «para» could not stop it. _progress(seconds, last output line) every 2 s; _cancel() kills its process group.
     cancel, progress = a.get("_cancel"), a.get("_progress")
+    # no keys of Aura, no pager or prompt (desktop_comun.comando_env); sudo asks with the system's dialog (sudo -A)
+    env = comun.comando_env()
+    if not admin:
+        cmd, extra = comun.sudo_askpass(cmd)
+        env.update(extra)
     argv = ["pkexec", "bash", "-c", f"cd {shlex_quote(cwd)} 2>/dev/null; {cmd}"] if admin else ["bash", "-lc", cmd]
     p = subprocess.Popen(argv, cwd=cwd if os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, env=env)
     buf = bytearray()
 
     def pump():

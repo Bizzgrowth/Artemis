@@ -99,7 +99,8 @@
     }
     return "";
   }
-  function name(el) {
+  // own = only the element's own name (no row text): what matching by text compares
+  function name(el, own) {
     let n = el.getAttribute("aria-label");
     if (!n) {
       const lb = el.getAttribute("aria-labelledby");
@@ -117,7 +118,30 @@
     if (!norm(n)) n = el.getAttribute("title") || el.getAttribute("alt") || el.querySelector?.("img[alt]")?.alt ||
       el.querySelector?.("svg title")?.textContent || el.getAttribute("placeholder") || el.getAttribute("aria-placeholder") ||
       (field ? nearText(el) : "") || el.getAttribute("name") || "";
-    return cut(norm(n), 48);
+    n = norm(n);
+    const ro = role(el), listy = /^(row|listitem|option|treeitem|gridcell)$/.test(ro);
+    // a row of a list (a mail, a file): its end usually holds the time, which tells the newest one apart
+    if (listy && n.length > 90) n = n.slice(0, 72) + " … " + n.slice(-14);
+    else n = cut(n, listy ? 90 : 48);
+    // a control repeated on every row of a table («Seleccionar fila», «Ver», «Más acciones») says nothing alone: its
+    // row goes in its name, so each one is told apart and all are listed (Linux 20/12 20:16: she ticked the wrong row)
+    if (!own && /^(checkbox|radio|switch|button|menuitem)$/.test(ro) && !/^(TD|TH)$/.test(el.tagName)) {  // a cell is the row itself
+      const rt = rowText(el, n);
+      if (rt) n = (n ? n + " · " : "") + rt;
+    }
+    return n;
+  }
+  // the text of the table row / list item an element sits in, minus the element's own name (cached briefly: innerText
+  // costs a layout and a read asks for many names)
+  const rowCache = new WeakMap();
+  function rowText(el, own) {
+    const row = el.closest("tr,[role=row],li,[role=listitem]");
+    if (!row || row === el) return "";
+    let c = rowCache.get(row);
+    if (!c || Date.now() - c.t > 400) { c = { t: Date.now(), s: norm(row.innerText || "") }; rowCache.set(row, c); }
+    let rt = c.s;
+    if (own) rt = norm(rt.split(own).join(" "));
+    return rt && rt !== own ? cut(rt, 40) : "";
   }
   function role(el) {
     const r = el.getAttribute("role"), t = el.tagName;
@@ -163,6 +187,9 @@
     }
     return f;
   }
+  // a field whose value is never read back: password, one-time code, card data (also a plain text box named like one)
+  const secret = el => el.type === "password" || facts(el).some(f => /^(pw|otp|pago)$/.test(f)) ||
+    /cvv|cvc|csc\b|card.?num|cc.?num|security.?code/i.test((el.name || "") + " " + (el.id || ""));
   const formFacts = form => [...(form.querySelector(PW) ? ["login"] : []), ...(form.querySelector(CC) ? ["pago"] : [])];
   // rows/cells/items that are selected by one click and opened by a double click (file lists, tables, mail rows)
   const opensOnDbl = el => /^(row|gridcell|cell|option|treeitem|listitem|item)$/.test(role(el)) || el.hasAttribute("ondblclick") ||
@@ -180,9 +207,13 @@
     if (el.tagName === "INPUT" && TYPED.test((el.type || "").toLowerCase()) && ro === "input") s += ":" + el.type.toLowerCase();
     const nm = name(el);
     if (nm) s += ' "' + nm + '"';
+    let hid = "";
     if (/^(input|select|textbox|combobox|searchbox|spinbutton|slider)$/.test(ro)) {
       const v = shownValue(el);
-      if (v && el.type !== "password") s += " =" + JSON.stringify(cut(norm(v), 30));
+      // a password, a code or a card value never leaves the page, not even when the field is of plain text; the mark
+      // goes after the facts ([pw]...), which Aura reads from the part before « =»
+      if (v && secret(el)) hid = " =(oculto)";
+      else if (v) s += " =" + JSON.stringify(cut(norm(v), 30));
       if (el.tagName === "SELECT") s += " (" + el.options.length + " opciones)";
     }
     if (el.checked || el.getAttribute("aria-checked") === "true") s += " [x]";
@@ -191,7 +222,7 @@
     if (el.required || el.getAttribute("aria-required") === "true") s += " [req]";
     for (const f of facts(el)) s += " [" + f + "]";
     if (opensOnDbl(el)) s += " [dbl]";
-    return s + (tag || "");
+    return s + hid + (tag || "");
   }
   const openDialogs = () => deepAll(DLG).filter(isVisible);
   // modal = the page behind it must not be touched: aria-modal / :modal, or a dialog that covers a good part of the view
@@ -249,10 +280,11 @@
       if (out.length >= (max || MAXEL)) break;
       const ro = role(el), nm = name(el);
       if (!nm && !NAMED.test(ro)) continue;
-      const k = ro + "|" + nm;
+      const cx = nm && cnt.get(nm) > 1 ? ctx(el) : "";  // two «Ver»: say which row each is in
+      const k = ro + "|" + nm + cx;  // told apart by their row: every row's one is listed
       if (nm && (seen.get(k) || 0) >= 2) continue;
       seen.set(k, (seen.get(k) || 0) + 1);
-      const ln = line(el, tag) + (nm && cnt.get(nm) > 1 ? ctx(el) : "");  // two «Ver»: say which row each is in
+      const ln = line(el, tag) + cx;
       if (used + ln.length + 1 > budget) break;
       out.push(ln); used += ln.length + 1;
     }
@@ -304,7 +336,13 @@
   const wordRx = q => new RegExp((/^[a-z0-9]/.test(q) ? "(^|[^a-z0-9])" : "") + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
     (/[a-z0-9]$/.test(q) ? "($|[^a-z0-9])" : ""));
   function score(el, q, rx) {
-    const alts = [name(el)];
+    const own = name(el, true), full = name(el);
+    if (full !== own) {  // «Ver · Plan Pro» copied from leer: that one; the row's text alone does not pick its buttons
+      const f = fold(full);
+      if (f === q) return 100;
+      if (f.startsWith(q) && q.length > fold(own).length) return 85;
+    }
+    const alts = [own];
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) alts.push(el.getAttribute("placeholder") || "", el.getAttribute("name") || "", el.id || "", nearText(el));
     else if (el.tagName === "BUTTON" || el.tagName === "A") alts.push(el.getAttribute("title") || "");
     let best = 0;
@@ -318,6 +356,7 @@
   }
   // where an element sits, for telling apart two with the same name: its row / item / section, minus its own text
   const ctx = el => {
+    if (name(el) !== name(el, true)) return "";  // its name already says its row
     const c = el.closest("tr,[role=row],li,article,fieldset,form,section"), nm = name(el);
     const t = c ? cut(norm(norm(c.innerText || "").split(nm).join(" ")), 36) : "";
     return t ? " (en: " + t + ")" : "";
@@ -602,10 +641,19 @@
       const r = await B.runtime.sendMessage({ auraOpen: true, url: lk.url });
       return { ...(await out("href", true)), text: "enlace a pestaña nueva «" + cut(nm, 30) + "»" + (r && r.id ? "" : " (no se pudo)") };
     }
-    const wantDouble = yes(a.doble);
+    const wantDouble = yes(a.doble), on0 = isOn(el);
     await realClick(el, wantDouble);
     if (await changed()) return await out(wantDouble ? "dblclick" : "click", true);
     if (plain && !wantDouble) {  // buttons and links: never retried (a second press could toggle it back)
+      // one that asks its server first changes the page later («Página 3»): looked at up to 1.4 s more (not a box that
+      // just got ticked: its own state is the answer)
+      if (!(/^(checkbox|radio|switch)$/.test(rl) && isOn(el) !== on0)) {
+        for (let i = 0; i < 8; i++) {
+          await sleep(150);
+          if (w.muts > 0 || snap() !== s0 || hookLog.length > h0) return await out("click", true);
+        }
+        if (await outside(t0)) return await out("click", true);
+      }
       return await out("click", false, rl === "link" || tag === "A" ? "el enlace no hizo nada" : "el boton no cambio la pagina");
     }
     if (!wantDouble) {  // rows/items: one click only selected them. 1) their link, 2) double click, 3) Enter
@@ -713,11 +761,11 @@
     if (el.tagName === "FIELDSET" || ro === "radiogroup") {  // a group: the option whose label matches
       const q = fold(txt);
       const opts = [...el.querySelectorAll('input[type=radio],input[type=checkbox],[role=radio],[role=checkbox]')];
-      const o = opts.find(x => fold(name(x)) === q) || opts.find(x => fold(name(x)).includes(q));
-      if (!o) throw new Error('"' + name(el) + '" no tiene «' + txt + "» (opciones: " + opts.map(name).join(", ") + ")");
+      const o = opts.find(x => fold(name(x, true)) === q) || opts.find(x => fold(name(x, true)).includes(q));
+      if (!o) throw new Error('"' + name(el) + '" no tiene «' + txt + "» (opciones: " + opts.map(x => name(x, true)).join(", ") + ")");
       if (!isOn(o)) await realClick(o);
       if (!isOn(o)) throw new Error("«" + name(o) + "» no quedó marcado");
-      return name(o);
+      return name(o, true);
     }
     if (ro === "file") throw new Error('"' + name(el) + '" es para adjuntar: usa subir');
     if (el.tagName === "SELECT") return pickOption(el, txt);
@@ -750,12 +798,42 @@
         if (op) { await realClick(op); await sleep(80); break; }
       }
     }
-    return el.type === "password" ? "(oculto)" : cut(String(el.value), 40);
+    return secret(el) ? "(oculto)" : cut(String(el.value), 40);
+  }
+
+  // a code split over one-character boxes side by side: the boxes of that row, left to right
+  function codeBoxes(el) {
+    if (el.tagName !== "INPUT" || el.maxLength !== 1) return [];
+    const r = el.getBoundingClientRect(), root = el.form || el.getRootNode();
+    return [...root.querySelectorAll("input")].filter(x => {
+      const b = x.getBoundingClientRect();
+      return x.maxLength === 1 && isVisible(x) && !x.disabled && Math.abs(b.top - r.top) < r.height / 2;
+    }).sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left);
   }
 
   async function type(a) {
     const { el, note } = target(a, "campo");
     const txt = String(a.text ?? "");
+    // a whole one-time code into one of its boxes: one character per box, from the first box (never echoed)
+    const code = txt.replace(/[\s-]/g, ""), row = code.length > 1 ? codeBoxes(el) : [];
+    if (row.length >= 4) {
+      const i0 = code.length === row.length ? 0 : row.indexOf(el);
+      if (i0 + code.length > row.length) throw new Error("el código tiene " + code.length + " caracteres y hay " + (row.length - i0) + " casillas");
+      if (a.enter) watch();
+      for (let k = 0; k < code.length; k++) {
+        const b = row[i0 + k];
+        if (!b.isConnected) break;  // the page took the code and moved on
+        try { b.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+        typeChars(b, code[k]);
+        b.dispatchEvent(new Event("change", { bubbles: true }));
+        await sleep(15);
+      }
+      const last = row[i0 + code.length - 1];
+      if (a.enter && last.isConnected) pressKey(last, "Enter");
+      const ok = row.slice(i0, i0 + code.length).filter(b => b.value).length;
+      return { text: "escrito el código en sus casillas (" + ok + " de " + code.length + " llenas" + (ok < code.length ? ": lee, quizá la página ya lo envió" : "") + ")",
+        label: name(el), doc: DOC };
+    }
     if (a.enter) watch();
     const h0 = hookLog.length;
     const got = await setField(el, txt);
@@ -768,7 +846,7 @@
       }
       extra = " + Enter";
     }
-    const same = el.type === "password" || el.tagName === "SELECT" || /^\[/.test(got) || fold(got) === fold(txt) || fold(got).includes(fold(txt));
+    const same = secret(el) || el.tagName === "SELECT" || /^\[/.test(got) || fold(got) === fold(txt) || fold(got).includes(fold(txt));
     const notes = await hookNotes(h0, a);
     return { text: "escrito en " + reg(el) + (name(el) ? ' "' + name(el) + '"' : "") + note + extra + (same ? "" : " → quedó «" + got + "»") + (notes ? "; " + notes : ""),
       label: name(el), doc: DOC };

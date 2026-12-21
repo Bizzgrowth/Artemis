@@ -953,6 +953,13 @@ class App:
         except Exception as exc:  # noqa: BLE001
             log_task(f"conectores: no se registró: {exc}")
         try:
+            import boveda  # his accounts and cards (system keychain): she types them in, never sees them
+            if QT:
+                boveda.ABRIR = lambda: bucle.post(lambda: ajustes.abrir(self, seccion="boveda"))
+            boveda.register(engine.desktop)
+        except Exception as exc:  # noqa: BLE001
+            log_task(f"boveda: no se registró: {exc}")
+        try:
             import cambios  # her own change log (CAMBIOS.md)
             cambios.register(engine.desktop)
         except Exception as exc:  # noqa: BLE001

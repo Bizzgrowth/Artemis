@@ -363,6 +363,8 @@ CATEGORIES: dict[str, tuple[str, bool, bool, bool, bool]] = {
     "enviar":             ("enviar o publicar",                   True,  True,  False, True),
     "cuenta_cambio":      ("crear o cambiar algo en una cuenta conectada", True, False, False, True),
     "credenciales":       ("cuentas, contraseñas o inicio de sesión", True, True, True, False),
+    "boveda_cuenta":      ("entrar con una cuenta de tu bóveda",  True,  False, False, True),
+    "boveda_tarjeta":     ("usar una tarjeta de tu bóveda",       True,  True,  True,  False),
     "dinero":             ("pagar o comprar",                     True,  True,  True,  False),
     "ajustes_sistema":    ("ajustes del sistema",                 True,  True,  False, True),
     "automodificacion":   ("modificarme o reiniciarme",           True,  True,  False, True),
@@ -565,6 +567,13 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
             return cat if cat in CATEGORIES else "desconocida"
         except Exception:  # noqa: BLE001
             return "desconocida"
+    if name == "boveda":  # his saved accounts and cards (boveda.py): the entry and the page decide
+        try:
+            import boveda
+            cat = boveda.categoria(a)
+            return cat if cat in CATEGORIES else "credenciales"
+        except Exception:  # noqa: BLE001
+            return "credenciales"
     if name == "navegador":  # extension bridge (aura_browser.py): the element's label decides send/pay/delete
         try:
             import aura_browser
@@ -648,7 +657,7 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
 # A task from Claude Code (canal.py, source "claude") runs while the user may sleep: text only, nothing that acts,
 # makes sound, costs money or needs the user (no approvals). Only what only looks.
 CLAUDE_OK = {"lectura", "comando_lectura"}
-CLAUDE_DENY = {"ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos",
+CLAUDE_DENY = {"boveda", "ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos",
                "conector"}  # the user's accounts (mail, files) are not for the programmer's channel
 
 

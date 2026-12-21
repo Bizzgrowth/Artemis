@@ -186,6 +186,56 @@ def test_ended_while_closed():
           ok and len(notes) == 1 and notes[0]["state"] == "done" and "listo" in notes[0]["result"], str(notes))
 
 
+def test_sudo_and_env():
+    """Linux: the user's comando run as a routine asks sudo's password with the system's dialog (sudo -A; a fake
+    zenity and a fake sudo first in PATH, no real prompt), never sees Aura's keys; the routines the model
+    schedules (rutina iniciar) still refuse sudo."""
+    os.environ["AURA_PRUEBA_API_KEY"] = "secreto-de-prueba"
+    env = rutinas.get()._env({})
+    check("a routine's environment: no keys, nothing asks (every system)", "AURA_PRUEBA_API_KEY" not in env
+          and env.get("GIT_TERMINAL_PROMPT") == "0" and env.get("GCM_INTERACTIVE") == "never"
+          and "SUDO_ASKPASS" not in env, sorted(k for k in env if "PROMPT" in k or "GCM" in k))
+    os.environ.pop("AURA_PRUEBA_API_KEY", None)
+    if WIN:
+        return
+    import desktop_comun
+    fake = Path(tempfile.mkdtemp(prefix="aura-test-sudo-"))
+    (fake / "bin").mkdir()
+    (fake / "bin" / "zenity").write_text("#!/bin/sh\necho clave-de-prueba\n")
+    (fake / "bin" / "sudo").write_text(
+        '#!/bin/sh\n[ "$1" = "-A" ] || { echo "sudo sin -A: $*"; exit 1; }\nshift\n'
+        'pw=$("$SUDO_ASKPASS" "[sudo] contraseña") || exit 1\n'
+        '[ "$pw" = clave-de-prueba ] && echo "sudo-ok $*" || { echo "sudo: mala clave"; exit 1; }\n')
+    for f in ("zenity", "sudo"):
+        (fake / "bin" / f).chmod(0o755)
+    old_path, old_ap = os.environ["PATH"], desktop_comun.ASKPASS
+    os.environ["PATH"] = f"{fake / 'bin'}:{old_path}"
+    os.environ["AURA_PRUEBA_API_KEY"] = "secreto-de-prueba"
+    desktop_comun.ASKPASS = fake / "askpass.sh"
+    try:
+        eng, _llm, _events = O.new_engine({
+            "con sudo": [{"calls": [("comando", {"comando": "sudo echo hola-root; env | grep -c secreto-de-prueba "
+                                                             "|| true"})]}, {"content": "Hecho."}],
+        }, settings={"fondo_s": 10.0})
+        asked = []
+        eng.confirm = lambda summary, reply, tid, info: (asked.append(info.get("cat")), reply(True))  # sudo asks
+        t, _took = run(eng, "con sudo")
+        out = tool_text(t)
+        print(f"  sudo: aprobación pedida como {asked}")
+        check("comando as a routine: sudo asks with the system's dialog (sudo -A, SUDO_ASKPASS)",
+              "sudo-ok echo hola-root" in out, out)
+        check("…and the command does not see Aura's keys", out.rstrip().endswith("\n0"), out[-80:])
+        check("…it did run as a routine", any(r.get("kind") == "fondo" and "sudo -A" in str(r.get("cmd"))
+                                               for r in rutinas.get().all()))
+        r = rutinas.t_rutina({"accion": "iniciar", "comando": "sudo apt update"})
+        check("routines the model schedules still refuse sudo", not r["ok"] and "sudo" in r["text"], r["text"])
+    finally:
+        os.environ["PATH"] = old_path
+        os.environ.pop("AURA_PRUEBA_API_KEY", None)
+        desktop_comun.ASKPASS = old_ap
+        shutil.rmtree(fake, ignore_errors=True)
+
+
 def main() -> int:
     L.setup_module_fakes()
     engine.rutinas = rutinas  # the real routines reactor (setup_module_fakes took it away)
@@ -194,7 +244,8 @@ def main() -> int:
     reactor()
     try:
         for name, fn in (("test_short_and_long", test_short_and_long), ("test_restart", test_restart),
-                         ("test_ended_while_closed", test_ended_while_closed)):
+                         ("test_ended_while_closed", test_ended_while_closed),
+                         ("test_sudo_and_env", test_sudo_and_env)):
             print(f"-- {name}", flush=True)
             try:
                 fn()

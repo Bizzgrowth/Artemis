@@ -1165,8 +1165,14 @@ class Manager:
             running += 1
 
     def _env(self, extra: dict) -> dict:
-        env = {k: v for k, v in os.environ.items()
-               if not re.search(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", k, re.I)}
+        """comando's environment (no keys, never a prompt: desktop_comun.comando_env) and the routine's own
+        extras; SUDO_ASKPASS only when the caller passes it in `extra` (the engine, for the user's comando)."""
+        try:
+            import desktop_comun
+            env = desktop_comun.comando_env()
+        except Exception:  # noqa: BLE001  (without it: the same scrub, the variables below)
+            env = {k: v for k, v in os.environ.items()
+                   if not re.search(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", k, re.I)}
         env.update({"DEBIAN_FRONTEND": "noninteractive", "PIP_NO_INPUT": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1",
                     "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes", "PYTHONUNBUFFERED": "1",
                     "NPM_CONFIG_YES": "true", "CI": "1", "TERM": "dumb", "NO_COLOR": "1", "PAGER": "cat",

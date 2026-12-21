@@ -11,6 +11,8 @@
   stdlib construction: HMAC-SHA256 in counter mode as the stream cipher, encrypt-then-MAC with a second key.
 
 API: guardar(nombre, texto), leer(nombre) -> str | None, borrar(nombre), backend() -> "windows"|"secret"|"archivo".
+espacio= keeps two kinds of entries apart in the same keychain: "conector" (the default: connectors' tokens,
+«Aura-Conector:<nombre>») and "boveda" (his saved accounts and cards, boveda.py: «Aura-Boveda:<nombre>»).
 AURA_BOVEDA=archivo forces the file (tests); AURA_CONECTORES_DIR moves its folder."""
 
 from __future__ import annotations
@@ -25,8 +27,17 @@ import threading
 from pathlib import Path
 
 PREFIJO = "Aura-Conector:"
+PREFIJOS = {"conector": PREFIJO, "boveda": "Aura-Boveda:"}  # what the keychain lists: names nothing secret
+_QUE = {"conector": "conector", "boveda": "dato de la bóveda"}
 _lock = threading.Lock()
 _backend: str | None = None
+
+
+def _clave(nombre: str, espacio: str) -> str:
+    """The entry's key in the Secret Service and in the file backend (connectors keep their old, bare names)."""
+    if espacio not in PREFIJOS:
+        raise ValueError(f"espacio desconocido: {espacio}")
+    return nombre if espacio == "conector" else f"{espacio}:{nombre}"
 
 
 def _carpeta() -> Path:
@@ -101,14 +112,14 @@ if sys.platform == "win32":
     def _w_borrar(target: str) -> None:
         _adv.CredDeleteW(target, _CRED_TYPE_GENERIC, 0)
 
-    def _win_guardar(nombre: str, texto: str) -> None:
+    def _win_guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
         data = texto.encode("utf-8")
         partes = [data[i:i + _MAX] for i in range(0, len(data), _MAX)] or [b""]
-        base = PREFIJO + nombre
+        base = PREFIJOS[espacio] + nombre
         antes = _w_leer(base)
         for i, p in enumerate(partes[1:], 1):
-            _w_escribir(f"{base}/{i}", p, "Aura: parte de un conector")
-        _w_escribir(base, partes[0], f"Aura: conector ({len(partes)} partes)")
+            _w_escribir(f"{base}/{i}", p, f"Aura: parte de un {_QUE[espacio]}")
+        _w_escribir(base, partes[0], f"Aura: {_QUE[espacio]} ({len(partes)} partes)")
         if antes is not None:  # drop parts the previous, longer value used
             n_antes = _partes(antes[1])
             for i in range(len(partes), n_antes):
@@ -120,8 +131,8 @@ if sys.platform == "win32":
         except (IndexError, ValueError):
             return 1
 
-    def _win_leer(nombre: str) -> str | None:
-        base = PREFIJO + nombre
+    def _win_leer(nombre: str, espacio: str = "conector") -> str | None:
+        base = PREFIJOS[espacio] + nombre
         r = _w_leer(base)
         if r is None:
             return None
@@ -133,8 +144,8 @@ if sys.platform == "win32":
             data += p[0]
         return data.decode("utf-8")
 
-    def _win_borrar(nombre: str) -> None:
-        base = PREFIJO + nombre
+    def _win_borrar(nombre: str, espacio: str = "conector") -> None:
+        base = PREFIJOS[espacio] + nombre
         r = _w_leer(base)
         n = _partes(r[1]) if r else 1
         _w_borrar(base)
@@ -162,22 +173,24 @@ def _secret_mod():
     return _secret or None
 
 
-def _sec_guardar(nombre: str, texto: str) -> None:
+def _sec_guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
     Secret, schema = _secret_mod()
-    ok = Secret.password_store_sync(schema, {"cuenta": nombre}, Secret.COLLECTION_DEFAULT,
-                                    f"Aura: conector {nombre}", texto, None)
+    # the label is readable while the keyring is locked: a vault entry's label names nothing
+    etiqueta = f"Aura: conector {nombre}" if espacio == "conector" else f"Aura: {_QUE[espacio]}"
+    ok = Secret.password_store_sync(schema, {"cuenta": _clave(nombre, espacio)}, Secret.COLLECTION_DEFAULT,
+                                    etiqueta, texto, None)
     if not ok:
         raise OSError("El llavero del sistema no guardó la clave.")
 
 
-def _sec_leer(nombre: str) -> str | None:
+def _sec_leer(nombre: str, espacio: str = "conector") -> str | None:
     Secret, schema = _secret_mod()
-    return Secret.password_lookup_sync(schema, {"cuenta": nombre}, None)
+    return Secret.password_lookup_sync(schema, {"cuenta": _clave(nombre, espacio)}, None)
 
 
-def _sec_borrar(nombre: str) -> None:
+def _sec_borrar(nombre: str, espacio: str = "conector") -> None:
     Secret, schema = _secret_mod()
-    Secret.password_clear_sync(schema, {"cuenta": nombre}, None)
+    Secret.password_clear_sync(schema, {"cuenta": _clave(nombre, espacio)}, None)
 
 
 # ------------------------------------------------------------------ encrypted file (last resort)
@@ -295,36 +308,36 @@ def backend_texto() -> str:
             }[backend()]
 
 
-def guardar(nombre: str, texto: str) -> None:
+def guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
     with _lock:
         b = backend()
         if b == "windows":
-            _win_guardar(nombre, texto)
+            _win_guardar(nombre, texto, espacio)
         elif b == "secret":
-            _sec_guardar(nombre, texto)
+            _sec_guardar(nombre, texto, espacio)
         else:
-            _arch_guardar(nombre, texto)
+            _arch_guardar(_clave(nombre, espacio), texto)
 
 
-def leer(nombre: str) -> str | None:
+def leer(nombre: str, espacio: str = "conector") -> str | None:
     with _lock:
         b = backend()
         if b == "windows":
-            return _win_leer(nombre)
+            return _win_leer(nombre, espacio)
         if b == "secret":
-            return _sec_leer(nombre)
-        return _arch_leer(nombre)
+            return _sec_leer(nombre, espacio)
+        return _arch_leer(_clave(nombre, espacio))
 
 
-def borrar(nombre: str) -> None:
+def borrar(nombre: str, espacio: str = "conector") -> None:
     with _lock:
         b = backend()
         if b == "windows":
-            _win_borrar(nombre)
+            _win_borrar(nombre, espacio)
         elif b == "secret":
-            _sec_borrar(nombre)
+            _sec_borrar(nombre, espacio)
         else:
-            _arch_borrar(nombre)
+            _arch_borrar(_clave(nombre, espacio))
 
 
 def guardar_json(nombre: str, d: dict) -> None:

@@ -13,7 +13,7 @@ import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
 
@@ -86,6 +86,7 @@ class Ajustes(QWidget):
         self.scroll.setWidget(self.inner)
         outer.addWidget(self.scroll)
         self.rules_box = None
+        self.anclas: dict[str, QWidget] = {}  # section key -> its title (abrir(app, ir_a=...) scrolls there)
         self._build()
         self.lay.addStretch(1)
 
@@ -217,6 +218,11 @@ class Ajustes(QWidget):
             ajustes_qt.seccion(self)
         except Exception as exc:  # noqa: BLE001
             print(f"ajustes: conectores no disponibles: {exc}", file=sys.stderr)
+        try:  # his saved accounts and cards (boveda.py): never breaks Ajustes
+            from . import boveda_qt
+            boveda_qt.seccion(self)
+        except Exception as exc:  # noqa: BLE001
+            print(f"ajustes: bóveda no disponible: {exc}", file=sys.stderr)
         self.section("CLAVES")
         bb, bl = box(False, 0, (0, 4, 0, 4))
         bl.addWidget(piezas.boton("Cambiar claves (.env)", "ff-secondary", self._open_env))
@@ -471,11 +477,29 @@ class Ajustes(QWidget):
         super().closeEvent(ev)
 
 
-def abrir(app) -> Ajustes:
-    """app.open_settings() in Qt: the open window comes to the front; else the menu hides and Ajustes opens."""
+def ir_a(win: Ajustes, seccion: str) -> None:
+    """Scroll Ajustes so that a section's title is at the top (once its layout is done)."""
+    w = win.anclas.get(seccion)
+    if w is None:
+        return
+
+    def go():
+        try:
+            win.inner.layout().activate()
+            win.scroll.verticalScrollBar().setValue(max(0, w.mapTo(win.inner, w.rect().topLeft()).y() - 8))
+        except RuntimeError:  # closed meanwhile
+            pass
+    QTimer.singleShot(0, go)
+
+
+def abrir(app, seccion: str | None = None) -> Ajustes:
+    """app.open_settings() in Qt: the open window comes to the front; else the menu hides and Ajustes opens.
+    seccion: the section to show first («boveda»)."""
     win = getattr(app, "settings_win", None)
     if isinstance(win, Ajustes):
         win.present()
+        if seccion:
+            ir_a(win, seccion)
         return win
     pop = getattr(app, "pop", None)
     if pop is not None:
@@ -487,4 +511,6 @@ def abrir(app) -> Ajustes:
         g = scr.availableGeometry()
         win.move(g.x() + (g.width() - win.width()) // 2, g.y() + (g.height() - win.height()) // 2)
     win.present()
+    if seccion:
+        ir_a(win, seccion)
     return win

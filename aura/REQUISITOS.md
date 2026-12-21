@@ -54,6 +54,18 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [~] Abrir webs y buscar (YouTube, Google...), escribir en campos y pulsar botones de páginas.
 - [ ] Pantalla completa de Netflix sin que se quite sola.
 - [~] Si una app no se deja manejar de fondo, puede usar el ratón y teclado del usuario.
+- [~] Bóveda (21/12, traída de la copia de Linux 1.0.11/1.0.12): cuentas y tarjetas cifradas en el almacén del
+      sistema (mismo que los conectores, espacio «Aura-Boveda:»), Ajustes → Bóveda y «abre la bóveda»; las escribe sin
+      que el modelo, los registros ni la voz vean los valores; cuenta solo en sus sitios https; tarjeta pregunta siempre
+      diciendo el sitio; sin capturas 15 min tras una tarjeta. También en incógnito/InPrivate y apps de escritorio
+      (AT-SPI en Linux; en Windows UI Automation con el patrón Value, sin teclado). Probado con páginas y datos falsos:
+      test_boveda (Windows: Administrador de credenciales real con un nombre de prueba; Linux: llavero desechable),
+      test_boveda_qt, test_formularios_windows (Edge InPrivate + app Qt), test_navegador_windows, y en WSL con Chrome
+      test_boveda_navegador y test_incognito. Falta probarla en su escritorio con una cuenta suya.
+- [~] Comandos que nunca esperan un teclado (paginador, «[S/n]», git/GCM pidiendo contraseña) y nunca ven las claves
+      de Aura, en Linux y Windows; sudo en Linux por la ventana de contraseña del sistema (askpass), Windows por UAC.
+      (test_comando_stream y test_comando_rutina en WSL con sudo y zenity falsos; test_comando_windows. Sin probar un
+      sudo real en el Mint.)
 
 ## Terminales y agentes
 - [~] Claude Code siempre con `claude --dangerously-skip-permissions`; `-c` para seguir la última; `--resume`

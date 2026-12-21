@@ -64,7 +64,16 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
 - Pestañas de todos los navegadores, leer (diálogo primero, fondo inerte, compacto: títulos `#`, tablas por filas,
   campos con su etiqueta; shadow DOM y marcos de la misma web), pulsar/escribir con eventos reales (hover/foco antes del
   clic, tecla a tecla), `imagenes`, `descargar` (a la carpeta de descargas del navegador), `red` (tráfico multimedia/json
-  visto, solo lectura). `abrir` reutiliza la pestaña del mismo sitio solo si no muestra otra cosa.
+  visto, solo lectura). `abrir` reutiliza una pestaña del mismo host (mail.google.com no es «la de Google» de una
+  búsqueda) solo si no muestra otra cosa; si una dirección lleva a otra (gmail.com → mail.google.com) lo aprende, y si
+  lleva a una página ya abierta va a esa pestaña en vez de duplicarla.
+- Controles repetidos en cada fila de una tabla o lista (casillas, «Ver», «Más acciones») llevan el texto de su fila en
+  el nombre (`checkbox "Seleccionar fila · Proyecto C"`) y salen todos; una fila larga (un correo) conserva su final,
+  donde suele estar la hora. `en=` con el nombre copiado de leer elige esa fila; el texto de la fila solo no elige sus
+  botones.
+- Un clic cuyo efecto llega tarde (un botón que primero pregunta a su servidor) se vigila hasta 1,4 s más antes de decir
+  «sin cambios». Un código de un solo uso escrito en una de sus casillas de un carácter se reparte, una por casilla,
+  desde la primera («N de M llenas»).
 - Por número (de leer, estable mientras la página siga; un número de otra página se rechaza) o por `en=` (texto visible
   o etiqueta: si coincide con varios, devuelve los candidatos con su fila). `leer en=` busca en toda la página y espera
   hasta 8 s a que aparezca. `rellenar campos={etiqueta: valor}` (texto, desplegable, casillas, grupos de opciones,
@@ -74,11 +83,22 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
   mundo de la página, `scripting` MAIN): aviso aceptado y contado, pregunta respondida con `dialogo=` (si no, Cancelar),
   emergente abierta como pestaña. Fuera de ese momento la página se comporta como siempre.
 - Contraseñas, códigos, tarjetas y botones que envían un login o un pago: nunca por `en=` ni `rellenar`; solo por su
-  número, cuando Aura ya conoce esos hechos del DOM (así el permiso de sus modos se pide siempre).
+  número, cuando Aura ya conoce esos hechos del DOM (así el permiso de sus modos se pide siempre). Leer nunca devuelve
+  el valor de un campo de contraseña, código o tarjeta, aunque sea de texto normal: sale `=(oculto)`, después de sus
+  hechos (`[pw] =(oculto)`).
+- Bóveda (`boveda.py`): `fill_probe {tab?}` inyecta una función del paquete (`vaultPage`, `scripting` en todos los
+  marcos: el formulario de pago suele estar en un iframe de otra empresa) y devuelve
+  `{tab, host, secure, frames: [{id, host, secure, kinds}]}`, solo los tipos de campo (usuario, clave, numero,
+  vencimiento, mes, anio, cvv, titular), nunca valores. `fill {tab, top, frames: [{id, host, values}]}` escribe en cada
+  marco si la pestaña sigue en `top` («cambió de sitio» si no) y el marco en su host con https o local («la página
+  cambió»); responde `{done, bad}` con tipos, jamás valores. Ignora campos ocultos, fuera de la página o transparentes
+  (trampas), elige mes/año en sus desplegables, escribe «MM/AA» en una sola casilla y borra lo que quedó a medias.
+- `front` → `{focused, n}`: si alguna ventana que la extensión ve tiene el foco (una ventana privada es invisible para
+  ella: si ninguna lo tiene, la de delante puede ser privada).
 - Los eventos son sintéticos (`isTrusted=false`): algunas webs muy estrictas pueden ignorarlos; los menús que solo se
   abren con `:hover` de CSS no se pueden activar sin ratón real.
 - Las páginas internas (`brave://`, `about:`, tiendas de extensiones) no se pueden leer ni controlar.
-- Marcos de otro sitio (pagos, anuncios, inserciones) no se leen. En un Chrome administrado por una empresa la política
+- Marcos de otro sitio (pagos, anuncios, inserciones) no se leen; solo la bóveda escribe en ellos (`fill`). En un Chrome administrado por una empresa la política
   puede prohibir extensiones sin publicar («Loading of unpacked extensions is disabled by the administrator»).
 
 Pruebas: `aura/tests/test_browser_bridge.py` (Linux, Xvfb: Brave, Chrome, Firefox) y `aura/tests/test_navegador_windows.py`
