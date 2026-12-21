@@ -265,3 +265,11 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       todo daba 403. Ahora compara lo concedido con lo pedido y lo dice (test_conectores_permisos).
       Falta para el público: marca (logo, inicio y política en bizzgrowth.com, dominio verificado), revisión de
       Google (sensibles) y CASA (Gmail/Drive completos); el secreto de escritorio tendría que ir en el instalador.
+      Usuarias de prueba: solopvppro@gmail.com y dayannerojas44@gmail.com (dayannerojas@bizzgrowth.co no es cuenta de
+      Google: Google la rechaza). Publicar fuera de «Prueba» pide página de inicio y política en un dominio propio
+      (bizzgrowth.co, cuando la web sea prioridad).
+- [x] GitHub con cuenta real (20/12): OAuth App «Aura» de la organización Bizzgrowth, Device Flow, client_id público
+      Ov23liR6eyFYGZw4bzN8 en catalogo.json (sin secreto). Validado con ldikay99: repos y notificaciones.
+- [ ] Microsoft: SoloPvPPro@hotmail.com no tiene directorio; Entra dice «La capacidad de crear aplicaciones fuera de
+      un directorio está en desuso. Para obtener su propio directorio, puede unirse al programa para desarrolladores
+      de M365 o registrarse en Azure.» Falta un directorio (Microsoft 365 de BizzGrowth o cuenta gratis de Azure).

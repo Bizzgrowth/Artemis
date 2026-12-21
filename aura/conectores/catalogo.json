@@ -64,7 +64,7 @@
    "revocar_manual": "https://github.com/settings/applications",
    "perfil": "https://api.github.com/user",
    "perfil_campo": "login",
-   "client_id": "",
+   "client_id": "Ov23liR6eyFYGZw4bzN8",
    "registro": "GitHub → Settings de la organización BizzGrowth → Developer settings → OAuth Apps → New OAuth App («Aura», homepage bizzgrowth.com, callback http://127.0.0.1/callback) → marcar «Enable Device Flow». Solo el client_id (público); el flujo de dispositivo no usa secreto."
   }
  },
