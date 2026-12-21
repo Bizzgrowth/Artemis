@@ -2329,9 +2329,11 @@ class App:
             return ""
         named = voice.is_named(text, m.get("local") or "") or voice.only_her_name(text) or voice.calls_aura(text)
         echo = bool(m.get("echo"))
+        said = getattr(self, "_last_said", None)  # what she was saying (her echo would be made of these words)
+        her = said[0] if said and time.monotonic() - said[1] < 60 else None
         why = voice.drop_reason(text, local=m.get("local"), stt=m.get("stt"), echo=echo, db=m.get("db"),
                                 his_db=self._his_level(), named=named,
-                                stop=echo and voice.is_stop(text, True))
+                                stop=echo and voice.is_stop(text, True), her=her)
         if not why and named and isinstance(m.get("db"), (int, float)) and not echo:
             self._his_db = (list(getattr(self, "_his_db", None) or []) + [float(m["db"])])[-self.HIS_LEVELS:]
         return why

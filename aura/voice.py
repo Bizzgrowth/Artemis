@@ -4,6 +4,7 @@ invented transcript, the adaptive end of a turn. Pure functions, stdlib only."""
 from __future__ import annotations
 
 import re
+import unicodedata
 
 RATE = 16_000
 FRAME = RATE // 50 * 2  # 20 ms of PCM16
@@ -290,8 +291,29 @@ FAR_DB = -42.0        # speech quieter than this is never him talking to her (an
 FAR_MARGIN_DB = 14.0  # ... nor this much quieter than his usual level when he says her name
 
 
+ECHO_TALK_WORDS = 6    # over her voice, a turn this long ...
+ECHO_TALK_OVERLAP = 0.3  # ... sharing less than this of its words with what she was saying is him, not her echo
+
+
+def _words(s: str) -> list[str]:
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    return re.findall(r"\w+", "".join(ch for ch in s if not unicodedata.combining(ch)))
+
+
+def talks_over(text: str, her: str | None) -> bool:
+    """A turn heard while she spoke that is him answering over her, not her voice back: long enough and made of
+    other words than hers (21/12: «Es la cuenta, mira la cuenta que dice Azure Linktic… ahí va la clave», said
+    over her answer, was dropped as her echo). Her echo comes back as a short garble or as her own words."""
+    w = _words(text)
+    if her is None or len(w) < ECHO_TALK_WORDS:
+        return False
+    hers = set(_words(her))
+    long_ = [x for x in w if len(x) >= 4] or w  # short function words («la», «que») say nothing about who spoke
+    return sum(x in hers for x in long_) / len(long_) < ECHO_TALK_OVERLAP
+
+
 def drop_reason(text: str, *, local: str | None, stt: str | None, echo: bool = False, db: float | None = None,
-                his_db: float | None = None, named: bool = False, stop: bool = False) -> str:
+                his_db: float | None = None, named: bool = False, stop: bool = False, her: str | None = None) -> str:
     """Why a transcript must NOT reach her as speech, before any meaning is judged ("" = it may). Acoustic and
     transcriber evidence only, no word lists, any language:
     - only the cloud heard words (Canary, on the same audio, heard none): a transcriber invention from noise or
@@ -306,7 +328,7 @@ def drop_reason(text: str, *, local: str | None, stt: str | None, echo: bool = F
     cloud_only = stt not in (None, "", "local") and local is not None and not local.strip()
     if cloud_only and not named:
         return "alucinación: solo la nube oyó palabras"
-    if echo and not named and not stop:
+    if echo and not named and not stop and not (not cloud_only and talks_over(t, her)):
         return "eco: sonaba ella"
     if db is not None and not named:
         floor = FAR_DB if his_db is None else max(FAR_DB, his_db - FAR_MARGIN_DB)

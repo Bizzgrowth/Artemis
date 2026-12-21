@@ -40,6 +40,21 @@ check("solo la nube sobre su voz y sin nombre: fuera", dr("Hay que tener en cuen
 check("eco sin nombre ni orden de parar: fuera («Ay, mira esa temperatura actual»)",
       dr("Ah, eso es una condición.", local="Ah, eso es una condición.", stt="local", echo=True)
       == "eco: sonaba ella")
+HER = ("No tengo esa clave guardada, así que no puedo validarte sola. Si la tienes a mano, la guardo en la bóveda "
+       "y la uso yo sin que la escribas.")
+check("sobre su voz, él le contesta con otra frase larga: pasa (21/12 «…ahí va la clave»)",
+      dr("Es la cuenta, mira la cuenta que dice Azure Linktic, esa es la cuenta, ahí va la clave.",
+         local="Es la cuenta, mira la cuenta que dice Azure Linktic, esa es la cuenta, ahí va la clave.",
+         stt="local", echo=True, her=HER) == "")
+check("sobre su voz, sus propias palabras de vuelta: fuera aunque sea larga",
+      dr("si la tienes a mano la guardo en la bóveda y la uso yo", local="si la tienes a mano la guardo en la bóveda",
+         stt="local", echo=True, her=HER) == "eco: sonaba ella")
+check("sobre su voz, un fragmento corto distinto: fuera (su eco deformado)",
+      dr("Ay, mira esa temperatura.", local="Ay, mira esa temperatura.", stt="local", echo=True, her=HER)
+      == "eco: sonaba ella")
+check("sobre su voz, frase larga que solo oyó la nube: fuera",
+      dr("Es la cuenta, mira la cuenta que dice Azure, esa es la cuenta.", local="", stt="gemini", echo=True,
+         her=HER) != "")
 check("eco con su nombre: pasa (él la interrumpe)",
       dr("Aura, espera.", local="Aura, espera.", stt="local", echo=True, named=True) == "")
 check("eco que es una orden de parar: pasa", dr("para", local="para", stt="local", echo=True, stop=True) == "")

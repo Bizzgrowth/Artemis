@@ -21,6 +21,7 @@ from . import piezas, tema
 W, H = 760, 420  # the window; the tip sits at (AX, AY) inside it
 AX, AY = 380, 170
 REST = (24, 20)  # Drop tip offset from the pointer
+SAY_CHARS = 240  # her bubble shows at most this much (7 lines of 260 px); longer answers scroll to the newest
 K, DAMP = 120.0, 2 * math.sqrt(120.0) * 0.72
 PILL_GAP = 37  # pill centre below the body centre
 TYPE_CPS = 45.0  # characters per second the speech bubble types
@@ -537,8 +538,7 @@ class Companion(QWidget):
         stop = self.state in ("working", "thinking")
         w = 10 + 6 + 7 + tw + (7 + 18 + 4 if stop else 10)
         h = 26
-        x = bodyc[0] - w / 2
-        y = bodyc[1] + PILL_GAP - h / 2
+        x, y = self._fit(bodyc[0] - w / 2, bodyc[1] + PILL_GAP - h / 2, w, h)
         tema.surface(p, x, y, w, h, h / 2)
         dot = tema.state_dot(self.state)
         alpha = 0.55 + 0.45 * math.cos(2 * math.pi * now / 1.2) if self.state == "listening" else 1.0
@@ -577,8 +577,7 @@ class Companion(QWidget):
         nw, nh = nowl.size()
         h = 34
         w = 6 + 22 + 8 + sw + 8 + iw + 8 + 1 + 8 + (cw + 18) + 8 + (nw + 12) + 6
-        x = bodyc[0] - w / 2
-        y = bodyc[1] + PILL_GAP - h / 2
+        x, y = self._fit(bodyc[0] - w / 2, bodyc[1] + PILL_GAP - h / 2, w, h)
         tema.surface(p, x, y, w, h, h / 2)
         rx, ry = x + 6 + 11, y + h / 2  # countdown ring
         hover = c["hover"] is not None
@@ -612,6 +611,22 @@ class Companion(QWidget):
         self.hit_rects["now"] = (cx, y, nw + 12, h)
         self.hit_rects["pill"] = (x, y, w, h)
 
+    def _screen_box(self) -> tuple[float, float, float, float]:
+        """(left, top, right, bottom), global logical px: the free area of the monitor under the Drop's tip."""
+        scr = piezas.screen_at(*(self.tip or (0, 0)))
+        if scr is None:
+            return (-1e9, -1e9, 1e9, 1e9)
+        g = scr.availableGeometry()
+        return (g.left(), g.top(), g.right() + 1, g.bottom() + 1)
+
+    def _fit(self, x: float, y: float, w: float, h: float) -> tuple[float, float]:
+        """A box drawn at window-local (x, y), moved the least so it is whole on the Drop's monitor and window."""
+        ox, oy = self.origin
+        sl, st, sr, sb = self._screen_box()
+        sl, sr = max(sl - ox, 4), min(sr - ox, W - 4)
+        st, sb = max(st - oy, 4), min(sb - oy, H - 4)
+        return max(sl, min(x, sr - w)), max(st, min(y, sb - h))
+
     @staticmethod
     def _stay(b) -> float:
         return 3 + 0.04 * len(b["text"].split())
@@ -633,10 +648,14 @@ class Companion(QWidget):
                     alpha, drift = 1 - k, -4 * k
         else:
             shown = text if len(text) <= 160 else "…" + text[-159:]  # live text: the newest words
-        lines = 3 if mine else 4
+        lines = 3 if mine else 7
+        width = 216 if mine else 260
+        if not mine and len(shown) > SAY_CHARS:  # a long answer is never cut: it scrolls, the newest words show
+            shown = "…" + shown[-(SAY_CHARS - 1):]
         draft = mine and kind == "you" and bool(b.get("live"))  # the ear's draft: grey italic until final
-        lay = _Lay(shown, 13.5, "medium", width=216, lines=lines, italic=draft)
-        full = lay if mine else _Lay(text, 13.5, "medium", width=216, lines=lines, italic=draft)
+        lay = _Lay(shown, 13.5, "medium", width=width, lines=lines, italic=draft)
+        full = lay if mine else _Lay(text if len(text) <= SAY_CHARS else "…" + text[-(SAY_CHARS - 1):], 13.5,
+                                     "medium", width=width, lines=lines, italic=draft)
         tag_text = "Tú" if mine else "Aura"
         if mine and b.get("hint"):
             tag_text += f" · {b['hint']}"
@@ -647,12 +666,21 @@ class Companion(QWidget):
         caret = 4 if live else 0
         bw = max(tw, gw) + 24 + caret
         bh = th + gh + 20
-        scr = piezas.screen_at(*(self.tip or (0, 0)))
-        right = scr.geometry().right() + 1 if scr is not None else 1 << 30
-        flip = self.tip is not None and self.tip[0] + 13 + 24 + 240 > right
+        # The screen the Drop is on (several monitors, any layout or scale): the bubble stays inside it on every
+        # side, and inside this window. 21/12: with the pointer near the top-left of his left monitor the bubble
+        # went past the edge and was cut.
+        ox, oy = self.origin
+        sl, st, sr, sb = self._screen_box()
+        sl, sr = max(sl - ox, 4), min(sr - ox, W - 4)
+        st, sb = max(st - oy, 4), min(sb - oy, H - 4)
         tail = 8
+        flip = bodyc[0] + 16 + tail + bw > sr
+        if flip and bodyc[0] - 16 - tail - bw < sl:  # no room on either side: the side with more room
+            flip = (bodyc[0] - sl) > (sr - bodyc[0])
         bx = bodyc[0] - 16 - tail - bw if flip else bodyc[0] + 16 + tail
-        by = max(4, above - 8 - bh) if above is not None else bodyc[1] - bh / 2 + drift
+        bx = max(sl, min(bx, sr - bw))
+        by = above - 8 - bh if above is not None else bodyc[1] - bh / 2 + drift
+        by = max(st, min(by, sb - bh))
         p.save()
         p.setOpacity(max(0.0, alpha))
         rad = min(14, bh / 2)

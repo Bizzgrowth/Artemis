@@ -287,8 +287,14 @@ def _elegir(nombre: str, tipo: str, host: str = "") -> tuple[dict | None, str]:
     if len(pool) == 1:
         return pool[0], ""
     names = ", ".join(f"«{m['nombre']}» ({m['tipo']})" for m in (pool or todas)[:12])
+    # 21/12: with only «no hay» the model told him «no tengo esa clave guardada» right after he named the entry
+    # that was listed here; the next step must be explicit (the entry exists, name it and it is used).
+    retry = (f" Están guardadas: si él nombra una de estas (aunque la diga a medias o mal transcrita), repite con "
+             f"nombre=«{(pool or todas)[0]['nombre']}» o la que sea: se usa aunque no esté anotada para este sitio. "
+             f"No digas que no está guardada." if (pool or todas) else "")
     return None, (f"Hay varias que encajan: {names}. Pregúntale cuál." if pool else
-                  f"No hay una entrada que encaje{f' con «{nombre}»' if nombre else ' con este sitio'}. Hay: {names}.")
+                  f"No hay una entrada que encaje{f' con «{nombre}»' if nombre else ' con este sitio'}. Hay: {names}."
+                  + retry)
 
 
 # ------------------------------------------------------------------ the page (extension)
