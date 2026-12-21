@@ -54,6 +54,10 @@ foreach ($f in "config.json", "vocab.txt", "encoder-model.int8.onnx", "decoder-m
 }
 # (the multilingual-e5-small embeddings download themselves at first start, ~135 MB)
 
+Write-Host "==> supresor de ruido del micrófono (DeepFilterNet3, modelo oficial)"
+& (Join-Path $Root ".venv\Scripts\python.exe") -I (Join-Path $Here "supresor.py") instalar
+if ($LASTEXITCODE -ne 0) { Write-Host "No pude bajar el supresor: Aura oye igual, solo con la puerta de ruido. Reintenta: .venv\Scripts\python.exe aura\supresor.py instalar" }
+
 Write-Host "==> puente con el navegador (Brave, Chrome, Edge, Firefox...)"
 & (Join-Path $Root ".venv\Scripts\python.exe") (Join-Path $Here "browser_install.py")
 

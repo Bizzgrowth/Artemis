@@ -21,6 +21,8 @@ C = {
     "holdDeep": hexc("#4A6FD6"),
     "cutaway": hexc("#F0506E"),
     "landed": hexc("#22B07D"),
+    "wake": hexc("#2FD67B"),        # she heard her name / the window to keep talking is open (green)
+    "wakeHi": hexc("#B8F5D2"),
     "ink": hexc("#14324F"),
     "ink2": hexc("#4F6B86"),
     "ink3": hexc("#8CA3B9"),

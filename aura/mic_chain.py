@@ -1,38 +1,138 @@
 """Aura's mic chain, with knobs that act at once.
 
     USB mic -> echo-cancel (WebRTC: Aura's own voice out, light noise cleaning, automatic gain) = "aura_mic"
-            -> RNNoise (neural noise suppressor, LADSPA, in its own PipeWire filter-chain process) = "aura_voz"
-            -> the ear
+            -> neural noise suppressor (DeepFilterNet; RNNoise when it is missing)
+            -> noise gate (LSP Gate: what is quieter than the threshold is cut: the TV, people farther away)
+            = "aura_voz" -> the ear
 
-The RNNoise knobs (how strict it is about what counts as voice, how long it stays open after a word) are set
-LIVE on the running filter with pw-cli: no reload, no gap. The mic's own gain is the source volume (pactl):
-also live. Only the WebRTC switches (echo cancellation, voice enhancement) need the echo-cancel module reloaded.
+A noise suppressor keeps anything that sounds like a voice, a TV or a video included; the gate is what
+cuts a voice that is not close to the mic, by its level. Every knob is set LIVE on the running filter with
+pw-cli: no reload, no gap. The mic's own gain is the source volume (pactl): also live.
 
-The plugin is werman/noise-suppression-for-voice (GPL-3), installed at ~/.local/share/aura/ladspa/.
+Plugins (in ~/.local/share/aura/ladspa/): DeepFilterNet LADSPA (MIT/Apache-2.0, Rikorose/DeepFilterNet),
+LSP Plugins (LGPL-3), werman/noise-suppression-for-voice RNNoise (GPL-3). `python3 mic_chain.py instalar`
+(install.sh runs it) downloads the first two from their GitHub releases (pinned versions; LSP comes as .7z: `7z`).
+Linux only: Windows runs the same suppressor and gate inside the ear (supresor.py), with these same settings keys.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
+import shutil
 import subprocess
+import sys
+import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
-PLUGIN = Path.home() / ".local/share/aura/ladspa/librnnoise_ladspa.so"
-CONF = Path.home() / ".local/share/aura/pw/aura-rnnoise.conf"
-SOURCE = "aura_voz"          # what the ear hears when the suppressor is on
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rutas  # noqa: E402
+
+LADSPA = rutas.data("ladspa")
+RNNOISE = LADSPA / "librnnoise_ladspa.so"
+DEEPFILTER = LADSPA / "libdeep_filter_ladspa.so"
+LSP = LADSPA / "lsp-plugins-ladspa.so"
+PLUGIN = RNNOISE  # kept for older callers
+CONF = rutas.data("pw", "aura-rnnoise.conf")
+SOURCE = "aura_voz"          # what the ear hears when the chain is on
 INPUT = "aura_voz.entrada"
 UPSTREAM = "aura_mic"        # the echo-cancelled mic
-CONTROLS = {"umbral": "VAD Threshold (%)", "gracia": "VAD Grace Period (ms)"}
-DEFAULTS = {"mic.rn_umbral": 85, "mic.rn_gracia": 300, "mic.ganancia": 100}
+GATE = "http://lsp-plug.in/plugins/ladspa/gate_mono"
+
+# Ajustes keys -> defaults. All live.
+DEFAULTS = {
+    "mic.supresor": 85,           # % strength of the suppressor
+    "mic.rn_gracia": 300,         # ms the RNNoise voice detector stays open (only with RNNoise)
+    "mic.puerta": True,           # the gate is on
+    "mic.puerta_umbral": -24,     # dBFS: quieter than this is cut (-32 let the TV through: 20/12 22:31)
+    "mic.puerta_ataque": 5,       # ms to open
+    "mic.puerta_mantener": 250,   # ms it stays open after the voice drops
+    "mic.puerta_soltar": 300,     # ms to close
+    "mic.puerta_reduccion": 60,   # dB lower for what is cut
+    "mic.ganancia": 100,
+}
+LIVE_KEYS = tuple(k for k in DEFAULTS if k != "mic.ganancia")
+# Windows (supresor.py, inside the ear, after the system's voice processor): measured on his saved Windows turns
+# (21/12), Canary got WORSE with DeepFilterNet at 85 (word errors 44 % -> 68 %, empty texts 6 -> 14 of 30) and the
+# -24 dB gate silenced all his quieter turns (his level there goes from -14 to -56 dBFS with the Windows mic gain).
+# So on Windows both start off; he can turn them on in Ajustes (intensity 15 was about neutral).
+WINDOWS_DEFAULTS = {"mic.supresor": 0, "mic.puerta": False}
+
+
+def defaults(platform: str | None = None) -> dict:
+    """This system's defaults for the mic.* keys (Linux: the PipeWire chain he tuned; Windows: off, see above)."""
+    out = dict(DEFAULTS)
+    if (platform or sys.platform) == "win32":
+        out.update(WINDOWS_DEFAULTS)
+    return out
 
 
 def available() -> bool:
-    return PLUGIN.is_file()
+    return DEEPFILTER.is_file() or RNNOISE.is_file()
 
 
-def _conf(umbral: float, gracia: float) -> str:
+def engine() -> str:
+    return "deepfilter" if DEEPFILTER.is_file() else ("rnnoise" if RNNOISE.is_file() else "")
+
+
+def _db_to_g(db: float) -> float:
+    return 10 ** (float(db) / 20.0)
+
+
+def _get(settings: dict, key: str):
+    v = settings.get(key)
+    return DEFAULTS[key] if v is None else v
+
+
+def controls(settings: dict, eng: str | None = None) -> dict:
+    """{"node:Control name": value} for every knob, from the settings."""
+    eng = eng or engine()
+    out = {}
+    strength = max(0.0, min(100.0, float(_get(settings, "mic.supresor"))))
+    if eng == "deepfilter":
+        out["dn:Attenuation Limit (dB)"] = strength  # 0 = no cleaning, 100 = everything that is not voice
+    elif eng == "rnnoise":
+        out["dn:VAD Threshold (%)"] = min(99.0, strength)
+        out["dn:VAD Grace Period (ms)"] = float(_get(settings, "mic.rn_gracia"))
+    if LSP.is_file():
+        out["gate:Bypass"] = 0.0 if _get(settings, "mic.puerta") else 1.0
+        out["gate:Curve threshold (G)"] = min(1.0, _db_to_g(_get(settings, "mic.puerta_umbral")))
+        out["gate:Attack (ms)"] = float(_get(settings, "mic.puerta_ataque"))
+        out["gate:Hold time (ms)"] = float(_get(settings, "mic.puerta_mantener"))
+        out["gate:Release (ms)"] = float(_get(settings, "mic.puerta_soltar"))
+        out["gate:Reduction (G)"] = _db_to_g(-abs(float(_get(settings, "mic.puerta_reduccion"))))
+    return out
+
+
+def _conf(settings: dict) -> str:
+    eng = engine()
+    ctl = controls(settings, eng)
+
+    def block(prefix: str, fixed: dict | None = None) -> str:
+        items = dict(fixed or {})
+        items.update({k.split(":", 1)[1]: v for k, v in ctl.items() if k.startswith(prefix + ":")})
+        return " ".join(f'"{k}" {float(v):.6f}' for k, v in items.items())
+
+    nodes = []
+    if eng == "deepfilter":
+        nodes.append(f'{{ type = ladspa name = dn plugin = "{DEEPFILTER}" label = deep_filter_mono\n'
+                     f'  control = {{ {block("dn")} }} }}')
+        dn_in, dn_out = "dn:Audio In", "dn:Audio Out"
+    else:
+        nodes.append(f'{{ type = ladspa name = dn plugin = "{RNNOISE}" label = noise_suppressor_mono\n'
+                     f'  control = {{ {block("dn", {"Retroactive VAD Grace (ms)": 0.0})} }} }}')
+        dn_in, dn_out = "dn:Input", "dn:Output"
+    links, out = "", dn_out
+    if LSP.is_file():
+        fixed = {"Curve zone size (G)": 0.5, "Hysteresis": 0.0, "Input gain (G)": 1.0, "Output gain (G)": 1.0,
+                 "Makeup gain (G)": 1.0, "Dry gain (G)": 0.0, "Wet gain (G)": 1.0, "Dry/Wet balance (%)": 100.0}
+        nodes.append(f'{{ type = ladspa name = gate plugin = "{LSP}" label = "{GATE}"\n'
+                     f'  control = {{ {block("gate", fixed)} }} }}')
+        links = f'links = [ {{ output = "{dn_out}" input = "gate:Input" }} ]'
+        out = "gate:Output"
     return f"""context.properties = {{ log.level = 0 }}
 context.spa-libs = {{
     audio.convert.* = audioconvert/libspa-audioconvert
@@ -49,18 +149,11 @@ context.modules = [
             media.name       = "Aura-voz-limpia"
             filter.graph = {{
                 nodes = [
-                    {{
-                        type   = ladspa
-                        name   = rn
-                        plugin = "{PLUGIN}"
-                        label  = noise_suppressor_mono
-                        control = {{
-                            "VAD Threshold (%)" {float(umbral):.1f}
-                            "VAD Grace Period (ms)" {float(gracia):.1f}
-                            "Retroactive VAD Grace (ms)" 0.0
-                        }}
-                    }}
+                    {chr(10).join(nodes)}
                 ]
+                {links}
+                inputs = [ "{dn_in}" ]
+                outputs = [ "{out}" ]
             }}
             audio.rate = 48000
             audio.position = [ MONO ]
@@ -82,7 +175,7 @@ context.modules = [
 
 
 class Chain:
-    """The RNNoise filter process. start() waits until its source exists (or gives up)."""
+    """The filter process (suppressor + gate). start() waits until its source exists (or gives up)."""
 
     def __init__(self):
         self.proc: subprocess.Popen | None = None
@@ -96,8 +189,7 @@ class Chain:
         self.stop()
         _kill_strays()
         CONF.parent.mkdir(parents=True, exist_ok=True)
-        CONF.write_text(_conf(settings.get("mic.rn_umbral", DEFAULTS["mic.rn_umbral"]),
-                              settings.get("mic.rn_gracia", DEFAULTS["mic.rn_gracia"])))
+        CONF.write_text(_conf(settings))
         try:
             self.proc = subprocess.Popen(["pipewire", "-c", str(CONF)], stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, start_new_session=True)
@@ -122,19 +214,33 @@ class Chain:
                 self.proc.kill()
         self.proc = None
 
-    def set(self, umbral: float | None = None, gracia: float | None = None) -> bool:
-        """Change a knob on the running filter, at once (pw-cli set-param on the filter node)."""
-        params = []
-        if umbral is not None:
-            params += [f'"rn:{CONTROLS["umbral"]}"', f"{float(umbral):.1f}"]
-        if gracia is not None:
-            params += [f'"rn:{CONTROLS["gracia"]}"', f"{float(gracia):.1f}"]
+    def set(self, settings: dict, keys=None) -> bool:
+        """Change knobs on the running filter, at once (pw-cli set-param on the filter node)."""
+        ctl = controls(settings)
+        if keys is not None:
+            want = set()
+            for k in keys:
+                want |= {c for c in ctl if _KEY_CONTROLS.get(k, ()) and c.split(":", 1)[1] in _KEY_CONTROLS[k]}
+            ctl = {c: v for c, v in ctl.items() if c in want}
         nid = _node_id(INPUT)
-        if not params or nid is None:
+        if not ctl or nid is None:
             return False
-        r = subprocess.run(["pw-cli", "set-param", str(nid), "Props", "{ params = [ " + " ".join(params) + " ] }"],
+        params = " ".join(f'"{c}" {float(v):.6f}' for c, v in ctl.items())
+        r = subprocess.run(["pw-cli", "set-param", str(nid), "Props", "{ params = [ " + params + " ] }"],
                            capture_output=True, text=True, timeout=5)
         return r.returncode == 0
+
+
+_KEY_CONTROLS = {
+    "mic.supresor": ("Attenuation Limit (dB)", "VAD Threshold (%)"),
+    "mic.rn_gracia": ("VAD Grace Period (ms)",),
+    "mic.puerta": ("Bypass",),
+    "mic.puerta_umbral": ("Curve threshold (G)",),
+    "mic.puerta_ataque": ("Attack (ms)",),
+    "mic.puerta_mantener": ("Hold time (ms)",),
+    "mic.puerta_soltar": ("Release (ms)",),
+    "mic.puerta_reduccion": ("Reduction (G)",),
+}
 
 
 def _kill_strays() -> None:
@@ -185,3 +291,44 @@ def get_gain() -> int | None:
         return int(out.split("/")[1].strip().rstrip("%"))
     except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
         return None
+
+
+# Pinned releases (bumped deliberately, like pyproject.toml): what install.sh downloads.
+RELEASES = {
+    "deepfilter": ("https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/"
+                   "libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so", DEEPFILTER),
+    "lsp": ("https://github.com/lsp-plugins/lsp-plugins/releases/download/1.2.38/"
+            "lsp-plugins-1.2.38-Linux-x86_64.7z", LSP),
+}
+
+
+def instalar(force: bool = False) -> list[str]:
+    """Download DeepFilterNet's LADSPA and LSP Plugins' LADSPA (their GitHub releases) into LADSPA. A plugin that
+    is already there is kept (force: download again). LSP comes as .7z: without `7z` it is skipped and said."""
+    done = []
+    LADSPA.mkdir(parents=True, exist_ok=True)
+    for name, (url, dest) in RELEASES.items():
+        if dest.is_file() and dest.stat().st_size > 0 and not force:
+            done.append(f"{name}: ya estaba")
+            continue
+        seven = shutil.which("7z") or shutil.which("7za")
+        if url.endswith(".7z") and not seven:
+            done.append(f"{name}: falta 7z (sudo apt install 7zip); sin la puerta de ruido por ahora")
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / url.rsplit("/", 1)[1]
+            urllib.request.urlretrieve(url, f)
+            if f.suffix == ".7z":
+                subprocess.run([seven, "x", "-y", f"-o{tmp}/x", str(f)], check=True, capture_output=True)
+                f = next(Path(tmp, "x").rglob("lsp-plugins-ladspa.so"))
+            shutil.copy2(f, dest.with_suffix(".tmp"))
+            os.replace(dest.with_suffix(".tmp"), dest)
+        done.append(f"{name}: {url.rsplit('/', 1)[1]}")
+    return done
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["instalar"]:
+        print("\n".join(instalar(force="--forzar" in sys.argv)))
+    elif sys.argv[1:2] == ["conf"]:
+        print(_conf({}))

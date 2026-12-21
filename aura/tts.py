@@ -543,7 +543,8 @@ class Speaker:
                 b = turn.get("batch")
                 if b is not None and b.fetch is None and not b.go and b.level == level and \
                         (b in self._q or b is self._cur):
-                    if not b.first or (len(b.text) + 1 + len(text) <= SHORT_CHARS and b.parts < SHORT_SENTENCES):
+                    if not b.first or (not self._whole_only() and len(b.text) + 1 + len(text) <= SHORT_CHARS
+                                       and b.parts < SHORT_SENTENCES):
                         b.text += " " + text
                         b.parts += 1
                         b.last_add = now
@@ -553,7 +554,8 @@ class Speaker:
                     b.go = True  # a long answer: its first part goes now, this starts the rest
                 item.deferred, item.last_add = True, now
                 turn["batch"], turn["batch_t0"] = item, now
-            elif paid and tag and not turn.get("started") and level < 2 and len(text) < SHORT_CHARS:
+            elif paid and tag and not turn.get("started") and level < 2 and len(text) < SHORT_CHARS \
+                    and not self._whole_only():
                 # The first sentence of a streamed answer: wait a moment for the next one (or end()).
                 item.deferred = item.first = True
                 item.last_add = now
@@ -566,6 +568,17 @@ class Speaker:
         if went_quiet:
             self._set(False)
         self._start_worker()
+
+    def _whole_only(self) -> bool:
+        """Only the voices that send the audio in one piece are left (gemini-2.5-*: 3-5 s before a sound, more
+        for a long text; the gemini-3.x ones stream it). Then the first sentence goes alone and at once, and
+        the rest downloads while it plays: one more request per answer, seconds less of silence (20/12 22:10:
+        5.8 s before her first word)."""
+        try:
+            return self.cfg()[0] == "gemini" and not any(
+                self._quota_ok(m) for m in GEMINI_CHAIN if m.startswith("gemini-3"))
+        except Exception:  # noqa: BLE001
+            return False
 
     def ack(self, kind: str = "vale") -> bool:
         """Play a short cached clip at once. False if she is already talking or the clip is not ready
@@ -774,11 +787,28 @@ class Speaker:
                     except (OSError, http.client.HTTPException, ValueError):
                         if pcm or attempt or cancel():
                             raise
+                    except QuotaError:
+                        raise
+                    except RuntimeError as exc:
+                        # a 400 «Model tried to generate text…» / a 5xx is the service's whim on this sentence:
+                        # once more on the same model (20/12 22:21: three sentences silent in a row)
+                        if pcm or attempt or cancel() or "HTTP " not in str(exc):
+                            raise
             except QuotaError as exc:
                 if pcm:
                     raise
                 quota = exc
                 continue  # the whole answer moves to the next model (nothing of it sounded yet)
+            except RuntimeError as exc:
+                if pcm or cancel() or "HTTP " not in str(exc) or turn.get("fixed"):
+                    raise
+                try:
+                    import store as st
+                    st.event("log", {"where": "voz", "model": model}, f"voz: {model} falló dos veces "
+                             f"({str(exc)[:80]}); la respuesta pasa al siguiente modelo")
+                except Exception:  # noqa: BLE001
+                    pass
+                continue  # nothing of this answer sounded yet: the next model in the chain says it
             self.chars += len(item.text)
             short = False
             if pcm and not cancel():

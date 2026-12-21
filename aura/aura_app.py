@@ -157,12 +157,15 @@ DEFAULTS = {
     "modo": "manual",  # manual | normal | auto: what Aura asks before doing (tasks.needs_confirm)
     "approval_timeout": 60,  # s to approve; no answer = no (announced)
     "followup_s": 5,  # after her answer ENDS sounding, a follow-up within this time needs no «Aura» (UI: 0–60 s)
+    "followup_pregunta_s": 15,  # the same when she has just asked him something (UI: 0–60 s)
+    "solo_nombre": True,  # idle, only her name wakes her (no name-less «orders» from the room); Ajustes
+    "stt_idle_corto": 4,  # idle: phrases of up to this many words are confirmed with the cloud (0 = never; Ajustes)
     "aviso_lento_s": 12,  # a command running this long: she says once that it takes a while (0 = never; Ajustes)
     "mejora_silencio_min": 15,  # no self-improvement starts or is proposed until he has not talked to her this
     #                             long (UI: Ajustes, 0–120 min)
     "arranque_sesion": False,  # start Aura when the user logs in (sistema.fijar_arranque_con_sesion; Ajustes)
-    "sesion_s": 120,  # he talked to her this recently: a request without «Aura» is not dropped blind, the LLM router
-    #                   decides (house talk stays silent). 0 = off (UI: 0–600 s)
+    "sesion_s": 0,  # he talked to her this recently: a request without «Aura» is not dropped blind, the LLM router
+    #                 decides (house talk stays silent). 0 = off (UI: 0–600 s). Only with solo_nombre off.
     "approval_rules": [],  # «Siempre»: [{"key", "desc", "added"}] (engine.allow), removable in Ajustes
     "countdown": 10,
     "recent": [],
@@ -234,10 +237,12 @@ def speech_blocks(text: str, one: int = ONE_BLOCK, first_min: int = FIRST_MIN) -
 
 # Why an utterance went to Aura (utterance event "why"). Only these open/extend the follow-up window when she
 # answers: a name-less match of this PC's vocabulary (a video saying its own title) never starts a conversation.
-# "conversation" is NOT here: an answer to something said inside the window must not reopen it, or background talk
-# chains forever (20/12 09:43–09:45: «a desayunar» -> «Que aproveches», «Ayer leí ese artículo» -> «¿Y qué te
-# pareció?»...). One follow-up after a named request, then her name again — like Alexa/Siri.
-FOLLOWUP_WHYS = {"named", "one_shot", "mic_closed", "confirm", "busy", "speaking", "command", "merge", "typed"}
+# «conversation» (a follow-up inside the window) and «named_like» re-open it too: the chain goes on as long as he
+# keeps answering in time (20/12 22:33: «¿puedes abrirlo?» worked, her answer to it opened nothing, and «¿sabes manejar
+# la app?» right after was dropped). The noise gate keeps the TV out and only her name wakes her (solo_nombre), so the
+# chain no longer feeds on background talk (20/12 09:43: «a desayunar» -> «Que aproveches»...).
+FOLLOWUP_WHYS = {"named", "named_like", "conversation", "one_shot", "mic_closed", "confirm", "busy", "speaking",
+                 "command", "merge", "typed"}
 # Her answer says the speech was not for her (a video, the TV, people talking): dropped silently, no voice.
 NOT_FOR_ME = re.compile(
     r"\b(?:audio|di[aá]logo|sonido|voces?)\s+de\s+(?:un|una|la|el|algún|alguna)\s+(?:v[ií]deo|pel[ií]cula|serie|"
@@ -252,7 +257,9 @@ def vocab_guard(cloud: str, local: str, vocab: str) -> str:
     if not cloud or not local or not vocab:
         return cloud
     import difflib
-    names = {w for n in vocab.lower().split(",") for w in re.findall(r"\w{3,}", n)}
+    # her own name is never undone: the hint is right there (20/12 20:29 cloud «Hola Aura» became the local
+    # «Hola Laura» and he was ignored)
+    names = {w for n in vocab.lower().split(",") for w in re.findall(r"\w{3,}", n)} - {"aura"}
     cw = cloud.split()
     key = lambda w: re.sub(r"\W+", "", w.lower())  # noqa: E731
     ck, lk = [key(w) for w in cw], [key(w) for w in local.split()]
@@ -523,6 +530,12 @@ def load_settings(path: Path | None = None) -> dict:
         saved = json.loads((path or CONFIG_FILE).read_text())
         if isinstance(saved, dict):
             settings.update(saved)
+            if "mic.rn_umbral" in saved and "mic.supresor" not in saved and sys.platform != "win32":
+                # one strength knob for any suppressor (Linux: his RNNoise setting carries over)
+                settings["mic.supresor"] = saved["mic.rn_umbral"]
+            if not saved.get("_m_sesion"):  # 120 s was a code default he never chose: the name rule wins (20/12)
+                settings["sesion_s"] = 0
+                settings["_m_sesion"] = 1
     except (OSError, ValueError):
         pass
     return settings
@@ -532,6 +545,7 @@ class App:
     def __init__(self):
         self.env = load_env()
         self.settings = load_settings()
+        self.settings.setdefault("mic.puerta", bool(self._chain_settings().get("mic.puerta", True)))  # menu + Ajustes
         self.aec_module = None
         self.ear = Ear(self.env, self._ear_event)
         self.stt = self.ear
@@ -595,6 +609,8 @@ class App:
         (ICON_DIR / "aura.svg").write_text(new_icon.read_text() if new_icon.exists() else theme.app_svg())
 
         self.companion = Companion(self._confirm_answer, self.stop_all)
+        self._win_until, self._win_total = 0.0, 0.0
+        bucle.after(150, self._window_tick)  # the pointer's ring: may he talk without her name right now?
         self._start_visuals()
         self.companion.enabled = self.settings["show_buddy"]
         self.companion.follow = self.settings["follow"]
@@ -1228,6 +1244,7 @@ class App:
         section("MICRÓFONO (lo que oye Aura)")
         for k in ("mic.eco", "mic.ruido", "mic.ruido_fuerte", "mic.mejora"):
             self.settings.setdefault(k, True)
+        self.settings.setdefault("mic.puerta", bool(self._chain_settings().get("mic.puerta", True)))
         # off by default: with music always in the canceller's reference, WebRTC treats every moment as double
         # talk and suppresses his voice too (20/12 11:17: he had to shout and could not talk over her)
         self.settings.setdefault("mic.eco_todo", False)
@@ -1240,7 +1257,10 @@ class App:
                "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la letra de una "
                "canción o un vídeo con tu voz. Se oye igual, por tus mismos altavoces.")
         switch("Supresor de ruido", "mic.ruido", apply_now,
-               "Supresor neuronal (RNNoise) más el de WebRTC: ventilador, calle, teclado, voces lejanas.")
+               "Supresor neuronal (DeepFilterNet) más el de WebRTC: ventilador, calle, teclado, eco del cuarto.")
+        switch("Puerta de ruido", "mic.puerta", lambda v: self.mic_param("mic.puerta", int(bool(v))),
+               "Corta todo lo que llega más bajo que el umbral: la tele, gente lejos. Solo pasa la voz cerca "
+               "del micrófono. Súbele el umbral si aún entra la tele; bájalo si te corta a ti.")
         switch("Supresor de ruido fuerte", "mic.ruido_fuerte", apply_now,
                "Más agresivo con ruidos de fondo continuos.")
         switch("Mejora de voz", "mic.mejora", apply_now,
@@ -1321,6 +1341,9 @@ class App:
         """A filter switch (menu or settings): saved and applied at once."""
         if bool(self.settings.get(key, True)) == bool(on):
             return
+        if key == "mic.puerta":  # the gate is a live knob of the running filter (Linux) / of the ear (Windows)
+            self.mic_param(key, int(bool(on)))
+            return
         self.settings[key] = bool(on)
         self._mic_apply()
 
@@ -1333,7 +1356,7 @@ class App:
             # voice). «Supresor fuerte» has no Windows equivalent and Ajustes says so.
             self.ear.env = dict(self.ear.env, AURA_MIC_NS="1" if self.settings.get("mic.ruido", True) else "0",
                                 AURA_MIC_HPF="1" if self.settings.get("mic.mejora", True) else "0",
-                                AURA_MIC_AGC="0")
+                                AURA_MIC_AGC="0", AURA_MIC_CADENA=json.dumps(self._chain_settings()))
             return "eco:" if self.settings.get("mic.eco", True) else ""
         chain = getattr(self, "mic_chain", None)
         if chain is None and mic_chain is not None:
@@ -1354,7 +1377,7 @@ class App:
     def mic_param(self, key: str, value: float) -> None:
         """A slider moved (menu or Ajustes): applied LIVE on the running filter / mic, no reload, no gap.
         Debounced: only the last value of a drag is sent."""
-        self.settings[key] = int(value)
+        self.settings[key] = bool(value) if key == "mic.puerta" else int(value)
         pend = self.__dict__.setdefault("_mic_param_pending", {})
         first = not pend
         pend[key] = int(value)
@@ -1365,10 +1388,15 @@ class App:
         pend, self._mic_param_pending = dict(self._mic_param_pending), {}
         self.save()
 
+        if sys.platform == "win32":  # the suppressor and the gate live in the ear: one line on its stdin
+            self.ear._send({"supresor": self._chain_settings()})
+            return False
+
         def work():
             chain = getattr(self, "mic_chain", None)
-            if chain is not None and chain.running() and ("mic.rn_umbral" in pend or "mic.rn_gracia" in pend):
-                chain.set(umbral=pend.get("mic.rn_umbral"), gracia=pend.get("mic.rn_gracia"))
+            live = [k for k in pend if k in mic_chain.LIVE_KEYS] if mic_chain is not None else []
+            if chain is not None and chain.running() and live:
+                chain.set(self.settings, live)
             if "mic.ganancia" in pend and mic_chain is not None:
                 mic_chain.set_gain(pend["mic.ganancia"])
         threading.Thread(target=work, daemon=True, name="aura-mic-param").start()
@@ -1379,7 +1407,21 @@ class App:
             g = mic_chain.get_gain()
             if g is not None:
                 return g
-        return int(self.settings.get(key, (mic_chain.DEFAULTS if mic_chain else {}).get(key, 0)))
+        v = self.settings.get(key)
+        return int((mic_chain.defaults() if mic_chain else {}).get(key, 0) if v is None else v)
+
+    def _chain_settings(self) -> dict:
+        """The suppressor/gate settings (mic.*) with this system's defaults: what the Windows ear's chain gets."""
+        out = mic_chain.defaults() if mic_chain is not None else {}
+        out.update({k: v for k, v in self.settings.items() if isinstance(k, str) and k.startswith("mic.")})
+        out.setdefault("mic.ruido", True)
+        return out
+
+    def _idle_short(self) -> int:
+        try:
+            return max(0, int(self.settings.get("stt_idle_corto", 4)))
+        except (TypeError, ValueError):
+            return 4
 
     def _mic_monitor(self, on: bool, keep_switch: bool = False, tries: int = 1) -> None:
         """Mic test: his cleaned voice (exactly what the ear gets), live, to the real speakers/headphones (a
@@ -1551,7 +1593,9 @@ class App:
             log_task(f"vocab: {exc}")
         if not getattr(self, "_ear_configured", False):  # once per ear start: HUD spectrum + pause budgets
             self._ear_configured = True
-            cfg = {"spectrum": self.hud is not None}
+            cfg = {"spectrum": self.hud is not None, "idle_short": self._idle_short()}
+            if sys.platform == "win32":  # the suppressor and gate run inside the ear there (supresor.py)
+                cfg["supresor"] = self._chain_settings()
             for k in ("end_ms", "think_ms", "max_pause_ms"):  # optional user settings ear.end_ms etc.
                 v = self.settings.get(f"ear.{k}")
                 if isinstance(v, (int, float)):
@@ -1754,13 +1798,43 @@ class App:
         row.pack_start(label("Seguir hablando sin decir «Aura» (tras su respuesta), en segundos", "ff-body",
                              wrap=True), True, True, 0)
         fspin = Gtk.SpinButton.new_with_range(0, 60, 1)
-        fspin.set_value(self._followup())
+        fspin.set_value(float(self.settings.get("followup_s", 5) or 0))
         fspin.connect("value-changed", lambda s: (self.settings.__setitem__("followup_s", int(s.get_value())),
                                                   self.save()))
         self.followup_spin = fspin
         fspin.set_valign(Gtk.Align.CENTER)
         row.pack_end(fspin, False, False, 0)
         inner.pack_start(row, False, False, 0)
+
+        def spin_row(title, sub, key, lo, hi, step, default, after=None):
+            r = Gtk.Box(spacing=12)
+            c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            c.pack_start(label(title, "ff-body", wrap=True), False, False, 0)
+            if sub:
+                c.pack_start(label(sub, ("ff-caption",), wrap=True), False, False, 0)
+            r.pack_start(c, True, True, 0)
+            sp = Gtk.SpinButton.new_with_range(lo, hi, step)
+            sp.set_value(float(self.settings.get(key, default)))
+
+            def changed(w):
+                self.settings[key] = int(w.get_value())
+                self.save()
+                if after is not None:
+                    after(int(w.get_value()))
+            sp.connect("value-changed", changed)
+            sp.set_valign(Gtk.Align.CENTER)
+            r.pack_end(sp, False, False, 0)
+            inner.pack_start(r, False, False, 0)
+
+        spin_row("Si ella te preguntó algo, esperar tu respuesta, en segundos", "", "followup_pregunta_s", 0, 60, 1,
+                 15)
+        spin_row("Revisar en la nube las frases cortas (palabras)",
+                 "El transcriptor local a veces oye «Aura» como «o» u «hola». Sin conversación abierta, las frases de "
+                 "hasta estas palabras se confirman con el de la nube para no perderte. 0 = nunca.",
+                 "stt_idle_corto", 0, 12, 1, 4, lambda v: self.ear._send({"idle_short": v}))
+        switch("Solo despierta con su nombre", "solo_nombre", None,
+               "Sin «Aura» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
+               "Apagado: también toma órdenes sueltas sin su nombre.")
         row = Gtk.Box(spacing=12)
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         col.pack_start(label("Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Aura» no se "
@@ -1769,7 +1843,7 @@ class App:
                              ("ff-caption",), wrap=True), False, False, 0)
         row.pack_start(col, True, True, 0)
         sspin = Gtk.SpinButton.new_with_range(0, 600, 10)
-        sspin.set_value(float(self.settings.get("sesion_s", 120)))
+        sspin.set_value(float(self.settings.get("sesion_s", 0)))
         sspin.connect("value-changed", lambda s: (self.settings.__setitem__("sesion_s", int(s.get_value())),
                                                   self.save()))
         sspin.set_valign(Gtk.Align.CENTER)
@@ -2028,6 +2102,8 @@ class App:
         if "aec" in m:
             self._aec_state(bool(m["aec"]), str(m.get("error") or ""))
         if "text" in m:
+            # when he STARTED talking (the follow-up window counts from there, not from when he finished)
+            self._utt_start = time.monotonic() - float(m.get("secs") or 0) - float(m.get("wait_ms") or 0) / 1000
             text = "" if m.get("empty") else (m["text"] or "")  # empty: noise with no words = rejected
             text = vocab_guard(text, m.get("local") or "", getattr(self, "vocab_names", ""))
             self._heard_wav = m.get("wav") or None  # every utterance event of this turn names its recording
@@ -2038,12 +2114,21 @@ class App:
                             echo=bool(m.get("echo")))
                 text = ""
             elif not text.strip() and m.get("wav"):
+                # nothing is lost without a trace: a real stretch of sound shows in the panel as «Omitido»
+                secs = float(m.get("secs") or 0)
                 sev("utterance", {"text": "", "for_aura": False, "why": "sin palabras", "wav": m.get("wav"),
-                                  "db": m.get("db"), "echo": bool(m.get("echo"))}, "")
+                                  "db": m.get("db"), "echo": bool(m.get("echo")), "secs": m.get("secs"),
+                                  "stt": m.get("stt")},
+                    f"(sonido sin palabras · {secs:.1f} s)" if secs >= 0.8 and not m.get("echo") else "")
+                if secs >= 0.8:
+                    self._feed_soon()
+            self._heard_echo = bool(m.get("echo"))  # it sounded while her voice was coming out of the speakers
             self._heard_local = m.get("local") or ""  # the local transcriber may have kept her name when the cloud
             self._transcribed(text, None, complete=bool(m.get("complete")), part=bool(m.get("part")))
             self._heard_local = ""
             self._heard_wav = None
+            self._heard_echo = False
+            self._utt_start = float("inf")  # only for this sentence: never a stale start for a later check
         elif m.get("failed"):  # the transcription failed: nothing is pending any more
             self._transcribed("", None)
         if m.get("cloud_stats") is not None:
@@ -2094,7 +2179,7 @@ class App:
         invention, her own voice back through the speakers, a far voice. Named turns teach his level."""
         if not (text or "").strip():
             return ""
-        named = voice.is_named(text, m.get("local") or "")
+        named = voice.is_named(text, m.get("local") or "") or voice.only_her_name(text) or voice.calls_aura(text)
         echo = bool(m.get("echo"))
         why = voice.drop_reason(text, local=m.get("local"), stt=m.get("stt"), echo=echo, db=m.get("db"),
                                 his_db=self._his_level(), named=named,
@@ -2130,6 +2215,7 @@ class App:
         self._feed_soon()
         if for_aura is True:
             self._last_for_aura = time.time()
+            self._heard_at = time.monotonic()  # _followup: her question was answered
         if for_aura is True and self.voice_out.speaking:
             self.voice_out.fade_out()  # he spoke TO her over her voice: she yields
         if for_aura and memory is not None:
@@ -2152,6 +2238,44 @@ class App:
                 self._media_refresh()
             time.sleep(2.0)
 
+    def listen_window(self) -> tuple | None:
+        """What the pointer shows: may he talk WITHOUT her name right now? The same tests as _addressed_why:
+        ("busy", 0, 0) while she listens anyway (a task he asked for, her voice in a real exchange, a question,
+        a sentence in progress), ("open", until, total) for the seconds after her voice, None when only her
+        name wakes her. If he talks inside it and she does not answer, that is a bug."""
+        now = time.monotonic()
+        if self.one_shot or self.confirm_current is not None:
+            return ("busy", 0.0, 0.0)
+        if not self.settings.get("open_mic", True):
+            return None
+        if getattr(self, "pending_parts", None) or self._real_busy() or \
+                ((self.voice_out.speaking or self.voice_speaking) and self.followup_armed):
+            return ("busy", 0.0, 0.0)
+        if now < self.conversation_until:
+            if self.conversation_until != self._win_until:  # a new window (or a longer one): the ring refills
+                self._win_until, self._win_total = self.conversation_until, self.conversation_until - now
+            return ("open", self.conversation_until, max(0.1, self._win_total))
+        return None
+
+    def _window_tick(self) -> bool:
+        try:
+            fn = getattr(self.companion, "set_window", None)
+            if fn is not None:
+                fn(self.listen_window())
+        except Exception as exc:  # noqa: BLE001
+            if not getattr(self, "_win_warned", False):
+                self._win_warned = True
+                log_task(f"puntero: ventana falló: {exc}")
+        return True
+
+    def _woke(self) -> None:
+        fn = getattr(self.companion, "woke", None)
+        if fn is not None:
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _real_busy(self) -> bool:
         """A task he really asked for is running (not a Claude message, not one a name-less match started)."""
         return any(ui.get("live") and ui.get("followup") for ui in self.task_ui.values())
@@ -2168,8 +2292,9 @@ class App:
             return "mic_closed"
         if self.pending_parts:
             return "pending:" + (self.pending_why or "?")
-        if time.monotonic() < self.conversation_until:
-            return "conversation"
+        if time.monotonic() < self.conversation_until or \
+                getattr(self, "_utt_start", float("inf")) < self.conversation_until - 0.3:
+            return "conversation"  # he started inside the window (a long sentence may end after it)
         if self._real_busy():
             return "busy"
         lu = self.last_utt
@@ -2178,6 +2303,14 @@ class App:
             return "merge:" + lu.get("why", "")  # the rest of what he just said to her (_merge_backup joins them)
         if (self.voice_out.speaking or self.voice_speaking) and self.followup_armed:
             return "speaking"
+        if self.settings.get("solo_nombre", True):
+            # he wakes her with her name; after that only the follow-up window (followup_s after her voice ends)
+            # and a running task listen without it (20/12 20:13: background talk 2 min later was taken as orders).
+            # A word that sounds like «Aura» at the start («Auda, …», «Ahora vamos a Netflix») counts if it is an
+            # order or a question for her (by meaning: «ahora vamos a comer» does not).
+            if voice.calls_aura(text) or voice.calls_aura(getattr(self, "_heard_local", "") or ""):
+                return "named_like"
+            return ""
         if voice.is_command(text):
             return "command"
         fa = getattr(voice, "for_aura", None)
@@ -2250,7 +2383,7 @@ class App:
 
     def _session_open(self) -> bool:
         """He spoke to her within sesion_s (also across a restart: the store remembers when)."""
-        lim = float(self.settings.get("sesion_s", 120) or 0)
+        lim = float(self.settings.get("sesion_s", 0) or 0)
         if lim <= 0:
             return False
         last = getattr(self, "_last_for_aura", None)
@@ -2299,11 +2432,34 @@ class App:
             return False
         # her name in either transcript: 20/12 11:05 the cloud wrote «Okay, ahora pausa…» where the local model
         # heard «Okay, Aura, eh, pausa…», and the playing video's gate dropped his order as its dialogue.
-        named = bool(voice.is_named(text, getattr(self, "_heard_local", "") or "")
+        local = getattr(self, "_heard_local", "") or ""
+        named = bool(voice.is_named(text, local)
                      or re.search(r"\b(?:aura|ura)\b", text, re.I)
-                     or re.search(r"\baura\b", getattr(self, "_heard_local", "") or "", re.I))
+                     or re.search(r"\baura\b", local, re.I)
+                     or voice.calls_aura(text) or voice.calls_aura(local))
         busy = self.engine.busy
         talking = self.voice_out.speaking or self.voice_speaking
+        if (named or voice.only_her_name(text)) and getattr(self, "_heard_echo", False) and self._her_words(text):
+            # «Soy Aura» in HER voice, back through the speakers: her own name never stops her or answers «¿Sí?»
+            log_task(f"  descartado (eco de su voz con su nombre): «{text[:80]}»")
+            self._utter(text, False, "eco de su voz")
+            self._unduck()
+            return False
+        if named or voice.only_her_name(text):
+            self._woke()  # green flash on the pointer: she heard her name
+        if named and talking:  # he calls her while she talks: she stops and listens (it only ducked before)
+            self.voice_out.hush()
+            talking = False
+        if voice.only_her_name(text) and not self.pending_parts:
+            # only her name («Aura», «Oye Aura»): answer at once, no model call, and listen (20/12 20:37: a lone
+            # «Aura» got no answer at all). «¿Sí?» is a question: the window is followup_pregunta_s.
+            self._utter(text, True, "named")
+            self.companion.heard(text)
+            self.followup_armed = True
+            self._reply("¿Sí?")
+            self.conversation_until = max(self.conversation_until, time.monotonic() + self._followup() + 3)
+            self._sync_ear()
+            return False
         ctx = self._route_ctx()
         d = router.rules(text, ctx)
         if d is not None and d.intent == "not_for_aura" and (d.extra or {}).get("why") in ("vocativo", "semantic") \
@@ -2400,6 +2556,9 @@ class App:
             strip = getattr(voice, "strip_name", None)
             text = strip(text) if strip is not None else (
                 re.sub(r"^\s*(?:oye\s+|hola\s+)?a?ura\b[\s,.:;!¡¿?]*", "", text, flags=re.I).strip() or text)
+            if why == "named_like":  # «Auda, vamos a Netflix»: what sounded like her name is not part of the order
+                i = voice.opener_sounds_like_aura(text)
+                text = (text[i:].strip(" ,.;:") or text) if i >= 0 else text
             self.route_and_dispatch(text, source="voice", why=why or "?")
         if self.one_shot:
             # Ctrl+Space with the mic closed: keep it open a moment more, a second piece may follow.
@@ -2526,7 +2685,7 @@ class App:
             return
         why = why if source == "voice" else (why or source)
         ctx = self._route_ctx()
-        if why in ("named", "conversation", "typed", "session") or source != "voice":
+        if why in ("named", "named_like", "conversation", "typed", "session") or source != "voice":
             # he called her by name (stripped from text by now) or typed it: never dropped by the small head alone
             # (20/12 11:02: «Hola Aura, parece que ya te restauraron…» -> not_for_aura 0.83 once the name was cut)
             ctx["conversation"] = True
@@ -2584,6 +2743,10 @@ class App:
             except Exception:  # noqa: BLE001
                 pass
             dec = router.llm_route(text, ctx, cfg)
+            if dec.intent == "not_for_aura" and why in ("named", "named_like"):
+                # he said her name (cut from the text the router saw): never silence (20/12 22:59, twice). The
+                # engine answers, or stays quiet itself if it really was for someone else
+                dec = router.Decision("new_task", mode="parallel", text=text, extra={"why": "nombrada"})
 
             def done():
                 self.routing = max(0, self.routing - 1)
@@ -2650,7 +2813,7 @@ class App:
         elif i in ("modify", "add_step"):
             t = sched.get(d.target) or sched.recent()
             if t is not None and t.active and self.engine.inject(t.id, d.text or text, i):
-                self.conversation_until = time.monotonic() + 40
+                self.conversation_until = max(self.conversation_until, time.monotonic() + self._followup())
                 if source == "voice":
                     self.companion.transcript(text)
             else:  # the task already ended: a new one (the history has what it did)
@@ -2680,6 +2843,10 @@ class App:
             if any(w in what for w in ("call", "silencio", "shh", "chis", "no hables")):
                 self.voice_out.hush()  # she goes quiet; the tasks go on
                 self.companion.set_state("idle", "Me callo")
+            elif not any(callable(getattr(self.voice_out, k, None)) for k in ("louder", "softer", "slower", "faster")):
+                # her voice has no such quick knob, and «baja un poco más» may be about what she just did (20/12
+                # 22:57, a page): the engine has the conversation and the settings
+                self._start_task(text, "parallel", source)
             else:
                 fn = None
                 if "alto" in what or "fuerte" in what or "sube" in what:
@@ -2712,8 +2879,8 @@ class App:
                 return
             self._start_task(f"Deshaz lo último que hiciste (fue: {'; '.join(acts[-3:])}). Si no se puede "
                              "deshacer, dilo en una frase.", "queue" if self.engine.busy else "parallel", source)
-        elif i == "clarify":
-            self.conversation_until = time.monotonic() + 30
+        elif i == "clarify":  # her question's window opens when her voice ends (followup_pregunta_s)
+            self.followup_armed = True
             self._reply(d.reply or "¿A qué te refieres?", show=True)
         elif i in ("confirm_yes", "confirm_no"):
             self._answer_confirm(i == "confirm_yes")
@@ -2729,12 +2896,14 @@ class App:
 
     def _start_task(self, text: str, mode: str, source: str):
         was_busy = self.engine.busy
-        if not was_busy:
+        if not was_busy and (self.voice_out.speaking or self.voice_speaking):
+            # only what is SOUNDING is cut for a new request; an answer still being synthesized (3-5 s on the
+            # slower voices) is kept, or every «buenas tardes»/«hmm» meanwhile left her mute (20/12 22:06)
             self.voice_out.hush()
         why = (self._utt_cur or {}).get("why", "") if source == "voice" else source
         real = source != "voice" or self._utt_cur is None or followup_ok(why)
-        if real:
-            self.conversation_until = time.monotonic() + 40
+        if real:  # while it runs, «busy» listens; after, followup_s from the end of her voice
+            self.conversation_until = max(self.conversation_until, time.monotonic() + self._followup())
         t = self.engine.submit(text, mode, source)
         if t is None:
             self._reply("Tengo demasiadas cosas en cola; espera a que acabe alguna.")
@@ -3313,10 +3482,28 @@ class App:
                 self._say(line, level=2, append=True, tag=tid)
 
     def _followup(self) -> float:
+        """Seconds he may go on without «Aura». Longer when the last thing she said is a question he has not answered
+        (20/12 23:10: his answer, 11 s later, was dropped), and by the reading time when her voice cannot sound."""
+        def num(k, d):
+            try:
+                return float(self.settings.get(k, d))
+            except (TypeError, ValueError):
+                return float(d)
+
+        s = num("followup_s", 5)
+        if s <= 0:
+            return s  # he turned it off
+        said, at = getattr(self, "_last_said", None) or ("", 0.0)
+        if not said or time.monotonic() - at > 60:
+            return s
+        if said.rstrip(" .»\"").endswith("?") and at >= getattr(self, "_heard_at", 0.0):
+            s = max(s, num("followup_pregunta_s", 15))
         try:
-            return float(self.settings.get("followup_s", 5))
-        except (TypeError, ValueError):
-            return 5.0
+            mute = not (self.settings.get("voice") or {}).get("enabled", True) or \
+                float(getattr(self.voice_out, "quota_until", 0) or 0) > time.time()
+        except (AttributeError, TypeError, ValueError):
+            mute = False
+        return s + (min(15.0, len(said.split()) / 3) if mute else 0.0)
 
     def _engine_idle(self, tid: str, ok: bool, secs: float, followup: bool = True) -> None:
         ui = self.task_ui.get(tid) or {}
@@ -3442,6 +3629,14 @@ class App:
         self._sync_ear()
         self._hud_sync()
         return False
+
+    def _her_words(self, text: str) -> bool:
+        """Every word of text is in what she is saying / just said: her own voice back (used with the ear's echo
+        flag, so a short «Soy Aura» of hers never counts as him calling her)."""
+        said = getattr(self.voice_out, "said", "")
+        said = (said if isinstance(said, str) else "") or self.last_said or ""
+        mine, hers = voice._words(text), set(voice._words(said))
+        return bool(mine) and bool(hers) and all(w in hers for w in mine)
 
     def _is_echo(self, text: str) -> bool:
         """Her own voice heard back through the speakers. Never with the echo-cancelled mic; otherwise only

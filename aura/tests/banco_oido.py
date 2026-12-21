@@ -96,7 +96,8 @@ def run_ear(wav: Path, segs: list[dict], ear_dir: Path, cloud: bool, env_extra: 
     env = dict(os.environ, PYTHONNOUSERSITE="1", AURA_SPEECH_LANGUAGE="es", **env_extra)
     if not cloud:
         env["AURA_STT"] = "local"
-    py = ROOT / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    py = Path(os.environ.get("AURA_BANCO_PY") or (ROOT / ".venv" / ("Scripts/python.exe" if sys.platform == "win32"
+                                                                   else "bin/python")))  # a worktree: its venv
     import locale  # the ear (python -I) writes its pipe in the locale's encoding, as the app reads it
     p = subprocess.Popen([str(py), "-I", str(ear_dir / "ear_worker.py"), f"file:{wav}"], env=env, text=True,
                          encoding=locale.getencoding(), errors="replace", stdin=subprocess.PIPE,

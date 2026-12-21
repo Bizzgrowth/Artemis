@@ -109,6 +109,10 @@ class Companion(Gtk.Window):
         self.last = time.monotonic()
         self.origin = (0, 0)
         self.hit_rects: dict[str, tuple[float, float, float, float]] = {}
+        # the window to talk without her name: ("open", until, total) counting down after her voice ends,
+        # ("busy", 0, 0) while she listens anyway (working, speaking, a question pending), None when closed
+        self.window: tuple | None = None
+        self.t_woke = -99.0  # she heard her name: a green flash
         self.timer = GLib.timeout_add(16, self._tick)
         self.idle_frames = 0
 
@@ -126,6 +130,17 @@ class Companion(Gtk.Window):
             stamp = self.t_change
             GLib.timeout_add(4000, lambda: (self.state == state and self.t_change == stamp
                                              and self.set_state("idle")) and False)
+
+    def woke(self) -> None:
+        """She heard her name: a short green burst on the Drop."""
+        self.t_woke = time.monotonic()
+
+    def set_window(self, window: tuple | None) -> None:
+        self.window = window
+
+    def _window_open(self, now: float) -> bool:
+        w = self.window
+        return w is not None and (w[0] == "busy" or w[1] > now)
 
     def set_level(self, level: float) -> None:
         self.raw_level = max(0.0, min(1.0, level))
@@ -264,7 +279,8 @@ class Companion(Gtk.Window):
         if self.tip is None:
             self.tip = target
         quiet = (self.state == "idle" and self.flight is None and not self.ripples and self.bubble is None
-                 and self.ububble is None and self.confirm is None)
+                 and self.ububble is None and self.confirm is None and not self._window_open(now)
+                 and now - self.t_woke > 1.2)
         if quiet and not self.follow:
             # Only while it works: no second pointer at rest. Come back at the pointer.
             if self.get_visible():
@@ -313,7 +329,8 @@ class Companion(Gtk.Window):
             self._answer(False)  # time-out means no
             self.last_timeout = False
         animating = (moved or self.state != "idle" or self.ripples or self.bubble is not None
-                     or self.ububble is not None or self.confirm is not None)
+                     or self.ububble is not None or self.confirm is not None or self._window_open(now)
+                     or now - self.t_woke < 1.2)
         if not animating:
             # Idle and still: breathe at a lower frame rate.
             self.idle_frames += 1
@@ -422,6 +439,7 @@ class Companion(Gtk.Window):
         cr.scale(s, s)
         cr.translate(-16, -16)
         theme.draw_drop(cairo, cr, self.state, now, self.level, now - self.t_done)
+        self._draw_window(cr, now)
         cr.restore()
 
         # two bubbles, never mixed: hers beside the Drop, his stacked above (sky tint, «Tú»)
@@ -438,6 +456,37 @@ class Companion(Gtk.Window):
             self._draw_label(cr, now, bodyc)
         self._input_shape()
         return True
+
+    def _draw_window(self, cr, now) -> None:
+        """In the Drop's 28 box: the green burst when she hears her name, and the ring of the window to keep
+        talking without it: full while she listens anyway, emptying as the seconds after her voice run out."""
+        k = (now - self.t_woke) / 1.2
+        if 0 <= k < 1:
+            wc = C["wake"]
+            cr.set_source_rgba(wc[0], wc[1], wc[2], 0.75 * (1 - k))
+            cr.set_line_width(2.4)
+            cr.arc(16, 16, 11 * (0.9 + 1.4 * k), 0, 2 * math.pi)
+            cr.stroke()
+        w = self.window
+        if not self._window_open(now):
+            return
+        wc = C["wake"]
+        r = 13.5
+        cr.set_line_width(2.6)
+        cr.set_source_rgba(wc[0], wc[1], wc[2], 0.18)
+        cr.arc(16, 16, r, 0, 2 * math.pi)
+        cr.stroke()
+        if w[0] == "busy":
+            frac = 1.0
+            alpha = 0.65 + 0.3 * math.cos(2 * math.pi * now / 1.6)
+        else:
+            frac = max(0.0, min(1.0, (w[1] - now) / max(0.1, w[2])))
+            alpha = 0.95
+        cr.set_source_rgba(wc[0], wc[1], wc[2], alpha)
+        cr.set_line_cap(1)
+        cr.arc(16, 16, r, -math.pi / 2, -math.pi / 2 + 2 * math.pi * frac)
+        cr.stroke()
+        cr.set_line_cap(0)
 
     def _draw_label(self, cr, now, bodyc) -> None:
         text = self.text

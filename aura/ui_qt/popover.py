@@ -20,8 +20,12 @@ from .tema import C
 WIDTH = 360
 
 MIC_KNOBS = (
-    ("mic.rn_umbral", "Intensidad del supresor", 0, 99, 1, "%"),
-    ("mic.rn_gracia", "Mantener la voz tras hablar", 0, 1000, 10, " ms"),
+    ("mic.supresor", "Intensidad del supresor", 0, 100, 1, "%"),
+    ("mic.puerta_umbral", "Puerta: umbral (más alto = solo voz cercana)", -70, -6, 1, " dB"),
+    ("mic.puerta_reduccion", "Puerta: cuánto baja lo demás", 0, 90, 1, " dB"),
+    ("mic.puerta_ataque", "Puerta: apertura", 1, 100, 1, " ms"),
+    ("mic.puerta_mantener", "Puerta: mantener abierta tras hablar", 0, 1500, 10, " ms"),
+    ("mic.puerta_soltar", "Puerta: cierre", 10, 2000, 10, " ms"),
     ("mic.ganancia", "Volumen del micrófono", 10, 150, 1, "%"),
 )
 
@@ -260,7 +264,7 @@ class Popover(QWidget):
         fil.setContentsMargins(2, 2, 2, 2)
         fil.setSpacing(2)
         self.filters: dict[str, QPushButton] = {}
-        for key, name in (("mic.ruido", "Supresor de ruido"), ("mic.eco", "Cancelar eco"),
+        for key, name in (("mic.ruido", "Supresor"), ("mic.puerta", "Puerta"), ("mic.eco", "Cancelar eco"),
                           ("mic.mejora", "Mejora de voz")):
             tb = QPushButton(name)
             set_cls(tb, ("ff-seg", "ff-filter"))
@@ -275,11 +279,8 @@ class Popover(QWidget):
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(bl, self.app, key, name, lo, hi, step, unit)
-        if sys.platform == "win32":  # the Linux suppressor's knobs: shown off, and said why (Ajustes too)
-            for w in self.mic_scales.values():
-                w.setEnabled(False)
-            bl.addWidget(label("En Windows estas perillas no aplican (son del supresor de Linux).", "ff-caption",
-                               wrap=True))
+        if sys.platform == "win32":  # the mic's own volume is Windows' (Ajustes says so); the rest acts at once
+            self.mic_scales["mic.ganancia"].setEnabled(False)
         self.engine_note = opt_label("", ("ff-callout", "ff-ink2"), wrap=True, lines=3)
         bl.addWidget(self.engine_note)
         root.addWidget(block)

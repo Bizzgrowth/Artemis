@@ -154,8 +154,12 @@ def label(text: str = "", cls: str | tuple = (), xalign: float = 0.0, wrap: bool
 
 
 MIC_KNOBS = (
-    ("mic.rn_umbral", "Intensidad del supresor", 0, 99, 1, "%"),
-    ("mic.rn_gracia", "Mantener la voz tras hablar", 0, 1000, 10, " ms"),
+    ("mic.supresor", "Intensidad del supresor", 0, 100, 1, "%"),
+    ("mic.puerta_umbral", "Puerta: umbral (más alto = solo voz cercana)", -70, -6, 1, " dB"),
+    ("mic.puerta_reduccion", "Puerta: cuánto baja lo demás", 0, 90, 1, " dB"),
+    ("mic.puerta_ataque", "Puerta: apertura", 1, 100, 1, " ms"),
+    ("mic.puerta_mantener", "Puerta: mantener abierta tras hablar", 0, 1500, 10, " ms"),
+    ("mic.puerta_soltar", "Puerta: cierre", 10, 2000, 10, " ms"),
     ("mic.ganancia", "Volumen del micrófono", 10, 150, 1, "%"),
 )
 
@@ -364,7 +368,7 @@ class Popover(Gtk.Window):
         block.pack_start(mon, False, False, 0)
         filt = Gtk.Box(spacing=2, homogeneous=True)
         filt.get_style_context().add_class("ff-track")
-        for key, name in (("mic.ruido", "Supresor de ruido"), ("mic.eco", "Cancelar eco"),
+        for key, name in (("mic.ruido", "Supresor"), ("mic.puerta", "Puerta"), ("mic.eco", "Cancelar eco"),
                           ("mic.mejora", "Mejora de voz")):
             tb = Gtk.ToggleButton(label=name)
             tb.get_style_context().add_class("ff-seg")
