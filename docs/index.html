@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aura · la asistente de voz que maneja tu computadora · BizzGrowth</title>
+  <meta name="description" content="Aura es una asistente de voz de escritorio de BizzGrowth: le hablas y abre apps, busca, escribe, mueve archivos y te enseña dónde pulsar.">
+  <link rel="icon" type="image/svg+xml" href="aura/icono.svg">
+  <link rel="icon" type="image/png" href="aura/icono.png">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="barra">
+  <div class="envoltura">
+    <a class="marca" href="./"><img src="aura/icono.svg" alt="">Aura</a>
+    <nav class="menu" aria-label="Páginas">
+      <a href="./" aria-current="page">Inicio</a>
+      <a href="#descargar">Descargar</a>
+      <a href="privacidad.html">Privacidad</a>
+      <a href="terminos.html">Términos</a>
+      <a href="#english">English</a>
+    </nav>
+  </div>
+</header>
+
+<main class="envoltura">
+  <img class="banner" src="aura/banner.svg" alt="Aura: la asistente de voz que maneja tu computadora por ti">
+
+  <h1 class="centro">Le hablas. Ella lo hace.</h1>
+  <p class="lema centro">
+    Aura vive en tu escritorio y entiende lo que le pides, como alguien sentado a tu lado:
+    abre apps, busca, escribe, mueve archivos y te enseña dónde pulsar.
+  </p>
+
+  <img class="promo" src="aura/promo.webp" width="880" height="495" loading="lazy"
+       alt="Aura en acción: le pides «Abre Spotify y pon mi lista de concentración» y responde «Listo»; señala dónde escribir y pulsar, y pregunta «¿Lo hago?» antes de enviar un correo">
+
+  <div class="rejilla">
+    <div class="tarjeta">
+      <img src="aura/habla.png" width="1200" height="750" loading="lazy" alt="Pides «Abre Spotify y pon mi lista de concentración» y Aura responde que ya suena">
+      <h3>Le hablas y lo hace</h3>
+      <p>Sin teclear ni abrir ventanas: dilo en voz alta y Aura se encarga.</p>
+    </div>
+    <div class="tarjeta">
+      <img src="aura/senala.png" width="1200" height="750" loading="lazy" alt="Aura marca sobre la pantalla dónde escribir y dónde pulsar">
+      <h3>Señala y dibuja sobre tu pantalla</h3>
+      <p>Círculos, flechas y pasos numerados justo donde hay que mirar.</p>
+    </div>
+    <div class="tarjeta">
+      <img src="aura/permiso.png" width="1200" height="750" loading="lazy" alt="Aura pregunta «¿Lo hago?» antes de enviar un correo">
+      <h3>Te pide permiso solo cuando importa</h3>
+      <p>Tú eliges cuánto pregunta; enviar, borrar o pagar nunca pasa sin tu visto bueno.</p>
+    </div>
+    <div class="tarjeta">
+      <img src="aura/recuerda.png" width="1200" height="750" loading="lazy" alt="La conversación con Aura, con lo que dijiste tú y lo que respondió ella">
+      <h3>Recuerda y aprende de sus errores</h3>
+      <p>Guarda lo que pasa en tu equipo y, con tu permiso, se corrige cuando algo le falla.</p>
+    </div>
+  </div>
+
+  <h2>Tus cuentas, conectadas con tu permiso</h2>
+  <p>
+    Aura puede usar tus servicios (Gmail, Google Calendar, Drive, Outlook, GitHub, Notion, Shopify y más) por su API
+    oficial, en lugar de abrir el navegador. Tú pulsas «Conectar» en Ajustes y apruebas en la página del servicio.
+    El permiso se guarda cifrado solo en tu equipo y lo retiras cuando quieras. Detalles en la
+    <a href="privacidad.html">política de privacidad</a>.
+  </p>
+
+  <h2 id="descargar">Descargar e instalar</h2>
+  <p>
+    <a class="boton" href="https://github.com/Bizzgrowth/Aura/archive/refs/heads/main.zip">Descargar (.zip)</a>
+    <a class="boton secundario" href="https://github.com/Bizzgrowth/Aura">Ver el código en GitHub</a>
+  </p>
+  <p><strong>Windows</strong> (en pruebas):</p>
+<pre><code>git clone https://github.com/Bizzgrowth/Aura.git
+cd Aura
+powershell -ExecutionPolicy Bypass -File aura\install.ps1
+notepad .env      # tus claves: al menos DEEPSEEK_API_KEY y GEMINI_API_KEY</code></pre>
+  <p>Ábrela desde el menú Inicio («Aura»).</p>
+  <p><strong>Linux</strong> (Mint / Cinnamon, X11):</p>
+<pre><code>git clone https://github.com/Bizzgrowth/Aura.git
+cd Aura
+aura/install.sh
+$EDITOR .env      # tus claves: al menos DEEPSEEK_API_KEY y GEMINI_API_KEY
+aura/restart_aura.sh</code></pre>
+  <p>macOS, más adelante.</p>
+
+  <h2>Contacto</h2>
+  <p>
+    Preguntas, errores o peticiones: abre una incidencia en
+    <a href="https://github.com/Bizzgrowth/Aura/issues">github.com/Bizzgrowth/Aura/issues</a>.
+  </p>
+
+  <section class="ingles" id="english" lang="en">
+    <h2>Aura in English</h2>
+    <p>
+      <strong>You talk. She does it.</strong> Aura is a voice desktop assistant made by BizzGrowth. She lives on your
+      computer and understands what you ask: she opens apps, searches, types, moves files, draws on the screen to show
+      you where to click, and asks before anything that matters (sending, deleting, paying).
+    </p>
+    <p>
+      She can use your accounts (Gmail, Google Calendar, Drive, Outlook, GitHub, Notion, Shopify…) through their
+      official APIs once you press «Connect» and approve on the service's own page. Permissions are stored encrypted on
+      your device only and you can revoke them at any time. See the <a href="privacidad.html#english">privacy policy</a>
+      and the <a href="terminos.html#english">terms of use</a>.
+    </p>
+    <p>
+      <strong>Download:</strong> <a href="https://github.com/Bizzgrowth/Aura/archive/refs/heads/main.zip">zip</a> or
+      <a href="https://github.com/Bizzgrowth/Aura">GitHub</a> (Windows in testing, Linux; macOS later; the install
+      steps are above). <strong>Contact:</strong>
+      <a href="https://github.com/Bizzgrowth/Aura/issues">GitHub issues</a>.
+    </p>
+  </section>
+</main>
+
+<footer>
+  <div class="envoltura">
+    <span><img src="aura/icono.svg" alt=""> © 2026 BizzGrowth · Aura es un producto de BizzGrowth</span>
+    <a href="privacidad.html">Privacidad</a>
+    <a href="terminos.html">Términos</a>
+    <a href="https://github.com/Bizzgrowth/Aura/issues">Contacto</a>
+  </div>
+</footer>
+</body>
+</html>

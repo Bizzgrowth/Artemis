@@ -1,8 +1,8 @@
 {
  "version": 1,
  "actualizado": "2026-12-20",
- "cimd_url": "",
- "cimd_nota": "Documento de cliente de Aura (cliente_aura.json) publicado por BizzGrowth en una URL https estable; los servidores MCP que lo admiten (Vercel, ClickUp, Notion, Linear…) aceptan a Aura sin registro.",
+ "cimd_url": "https://bizzgrowth.github.io/Aura/cliente.json",
+ "cimd_nota": "Documento de cliente de Aura (docs/cliente.json del repo, publicado en GitHub Pages; su client_id es su propia URL); los servidores MCP que lo admiten (Vercel, ClickUp, Notion, Linear…) aceptan a Aura sin registro.",
  "proveedores": {
   "google": {
    "nombre": "Google",
@@ -737,8 +737,8 @@
     "tienda shopify"
    ],
    "puede": "datos de tu tienda (pedidos, productos, clientes) por su API GraphQL de administración, temas",
-   "bizzgrowth": "Publicar el documento de cliente de Aura (CIMD, sin registro: su servidor anuncia client_id_metadata_document_supported y clientes públicos). Shopify MCP está en acceso anticipado: si su página de permiso rechaza a Aura, pedir acceso de socio en https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform.",
-   "estado": "implementado (MCP + CIMD); pendiente del CIMD y de cuenta real",
+   "bizzgrowth": "Nada más: el documento de cliente de Aura (CIMD) ya está publicado en https://bizzgrowth.github.io/Aura/cliente.json (sin registro: su servidor anuncia client_id_metadata_document_supported y clientes públicos). Shopify MCP está en acceso anticipado: si su página de permiso rechaza a Aura, pedir acceso de socio en https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform.",
+   "estado": "implementado (MCP + CIMD publicado); pendiente de cuenta real",
    "notas": "MCP oficial de Shopify en acceso anticipado: sus herramientas pueden cambiar. https://mcp.shopify.com solo crea tiendas nuevas. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
    "fuente": "https://shopify.dev/docs/api/shopify-mcp",
    "fuentes": [

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Política de privacidad · Aura · BizzGrowth</title>
+  <meta name="description" content="Política de privacidad de Aura, la asistente de voz de escritorio de BizzGrowth.">
+  <link rel="icon" type="image/svg+xml" href="aura/icono.svg">
+  <link rel="icon" type="image/png" href="aura/icono.png">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="barra">
+  <div class="envoltura">
+    <a class="marca" href="./"><img src="aura/icono.svg" alt="">Aura</a>
+    <nav class="menu" aria-label="Páginas">
+      <a href="./">Inicio</a>
+      <a href="privacidad.html" aria-current="page">Privacidad</a>
+      <a href="terminos.html">Términos</a>
+      <a href="#english">English</a>
+    </nav>
+  </div>
+</header>
+
+<main class="envoltura">
+  <h1>Política de privacidad de Aura</h1>
+  <p class="fecha">Última actualización: 20 de diciembre de 2026</p>
+
+  <p>
+    Aura es una asistente de voz de escritorio de <strong>BizzGrowth</strong> que funciona en tu propio equipo
+    (Windows o Linux). Esta política explica qué datos usa, adónde van y cómo los controlas.
+  </p>
+
+  <h2>En resumen</h2>
+  <div class="aviso">
+    <ul>
+      <li>Aura funciona en tu equipo. <strong>BizzGrowth no tiene servidores que reciban, guarden o vean tus datos o
+        tus permisos.</strong></li>
+      <li>Para entender tu pedido y responderte, Aura envía lo necesario al proveedor de IA que tú eliges; a nadie más.</li>
+      <li>Tus datos no se venden, no se usan para publicidad y no se usan para entrenar modelos de IA.</li>
+      <li>Enviar, borrar, pagar o publicar pasa por tu aprobación según el modo que elijas.</li>
+      <li>Desconectas un servicio cuando quieras, desde Ajustes → Conectores.</li>
+    </ul>
+  </div>
+
+  <h2>Lo que se queda en tu equipo</h2>
+  <ul>
+    <li><strong>Tu voz.</strong> El micrófono y la transcripción (voz a texto) se procesan con modelos locales; el
+      audio no sale de tu equipo.</li>
+    <li><strong>Memoria e historial.</strong> Lo que pasa con Aura (pedidos, respuestas, acciones) se guarda en una
+      base de datos local, en tu carpeta de usuario. Los índices de búsqueda de la memoria también se calculan en
+      local.</li>
+    <li><strong>Claves y permisos.</strong> Las claves de los proveedores de IA que pones en el archivo
+      <code>.env</code> y los permisos de los servicios que conectas se quedan en tu equipo. Los permisos se guardan
+      cifrados en el almacén de credenciales del sistema (Administrador de credenciales de Windows o Secret Service
+      de Linux).</li>
+  </ul>
+
+  <h2>Lo que sale de tu equipo, y adónde</h2>
+  <ul>
+    <li><strong>Al proveedor de IA que eliges</strong> (por ejemplo DeepSeek, Google Gemini u otro compatible que
+      configures, con tu propia clave): el texto de tu pedido y el contexto necesario para cumplirlo, como el nombre
+      de la ventana activa, el texto de la pantalla que hace falta leer, recuerdos relevantes y, si lo pides, el
+      contenido de un servicio conectado (por ejemplo, el asunto y texto de un correo que quieres que resuma). Cuando
+      hace falta mirar la pantalla, una captura puede enviarse al modelo de visión. Ese proveedor lo trata según sus
+      propias condiciones; elige proveedores cuya API no entrene con lo que recibe.</li>
+    <li><strong>A la voz de Aura</strong> (síntesis de voz en la nube, Google Gemini por defecto): el texto de las
+      respuestas que Aura te dice en voz alta.</li>
+    <li><strong>A los servicios que conectas</strong> (Gmail, Calendar, Outlook, GitHub, Notion, Shopify…): las
+      peticiones necesarias para hacer lo que pides, directamente desde tu equipo a la API del servicio.</li>
+    <li><strong>A los agentes de programación que tú tengas instalados</strong> (si le encargas a Aura un trabajo
+      que delega en ellos): la descripción del trabajo, con tu propia cuenta de ese agente.</li>
+  </ul>
+  <p>Nada de lo anterior pasa por servidores de BizzGrowth.</p>
+
+  <h2>Cuentas conectadas</h2>
+  <p>
+    Cuando conectas un servicio, su permiso se guarda cifrado solo en tu equipo, en el almacén de credenciales del
+    sistema. Aura lee o cambia datos de ese servicio solo cuando tú se lo pides y solo para hacerlo. Para entender tu
+    pedido y responderte, Aura envía lo necesario al modelo de IA que tú eliges en Ajustes; a nadie más. Personas de
+    BizzGrowth no leen esos datos: no les llegan.
+  </p>
+
+  <h2 id="google">Datos de Google</h2>
+  <p>
+    Si conectas una cuenta de Google (Gmail, Calendar, Drive, Docs, Sheets, Contactos o Tasks), Aura accede solo a lo
+    que apruebas en la pantalla de permiso de Google y lo usa solo para hacer lo que le pides, desde tu equipo.
+  </p>
+  <p>
+    <strong>El uso y la transferencia a cualquier otra aplicación de la información recibida de las API de Google por
+    parte de Aura cumplen la
+    <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos de Usuario de los
+    Servicios de API de Google</a>, incluidos los requisitos de Uso Limitado.</strong>
+  </p>
+  <ul>
+    <li>Los datos de Google solo se transfieren al proveedor de IA que tú eliges, para hacer lo que pides y con tu
+      conocimiento (Ajustes → Conectores lo dice antes de conectar).</li>
+    <li>No se venden, no se usan para publicidad y no se usan para desarrollar, mejorar ni entrenar modelos de IA
+      generalizados.</li>
+    <li>Nadie los lee salvo tú; BizzGrowth no los recibe.</li>
+  </ul>
+
+  <h2>Cómo retirar el permiso y borrar tus datos</h2>
+  <ul>
+    <li><strong>Desconectar un servicio:</strong> Ajustes → Conectores → Desconectar. Aura borra el permiso de tu
+      equipo y lo retira también en el servicio. También puedes retirarlo desde el propio servicio (en Google:
+      <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>; en Microsoft:
+      <a href="https://account.live.com/consent/Manage">account.live.com/consent/Manage</a>; en GitHub: Settings →
+      Applications).</li>
+    <li><strong>Borrar la memoria y el historial:</strong> borra la carpeta de datos de Aura
+      (Windows: <code>%LOCALAPPDATA%\Aura</code> y <code>%APPDATA%\Aura</code>; Linux: <code>~/.local/share/aura</code>
+      y <code>~/.config/aura</code>).</li>
+    <li><strong>Desinstalar:</strong> en Windows, <code>aura\install.ps1 -Desinstalar</code> quita los accesos y
+      registros; tus datos quedan hasta que borres esas carpetas.</li>
+  </ul>
+
+  <h2>Menores</h2>
+  <p>Aura no está dirigida a menores de 13 años.</p>
+
+  <h2>Cambios y contacto</h2>
+  <p>
+    Si esta política cambia, se actualiza aquí con su fecha. Preguntas o solicitudes: abre una incidencia en
+    <a href="https://github.com/Bizzgrowth/Aura/issues">github.com/Bizzgrowth/Aura/issues</a>.
+  </p>
+
+  <section class="ingles" id="english" lang="en">
+    <h2>Privacy policy (English)</h2>
+    <p class="fecha">Last updated: December 20, 2026</p>
+    <p>
+      Aura is a voice desktop assistant by <strong>BizzGrowth</strong> that runs on your own computer.
+      <strong>BizzGrowth has no servers that receive, store or see your data or your permissions.</strong>
+    </p>
+    <ul>
+      <li><strong>Stays on your device:</strong> your voice (speech recognition runs locally), Aura's memory and history
+        (a local database), your AI provider keys, and the permissions of connected services (encrypted in the
+        system's credential store).</li>
+      <li><strong>Leaves your device:</strong> to understand and answer your request, Aura sends what is needed (your
+        request, the relevant context, a screenshot when it must look at the screen, and connected-service content you
+        asked about) to the AI provider you choose with your own key; the text Aura speaks goes to the cloud voice
+        (Google Gemini by default); requests to connected services go directly from your device to their APIs.
+        Nothing goes through BizzGrowth.</li>
+      <li>Your data is not sold, not used for advertising and not used to train AI models.</li>
+      <li>Sending, deleting, paying or publishing needs your approval according to the mode you choose.</li>
+    </ul>
+    <p>
+      <strong>Google user data.</strong> Aura's use and transfer to any other app of information received from Google
+      APIs will adhere to the
+      <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data
+      Policy</a>, including the Limited Use requirements. Google data is only transferred to the AI provider you
+      choose, to do what you ask; it is never sold, used for ads, or used to develop, improve or train generalized
+      AI models, and no one at BizzGrowth reads it.
+    </p>
+    <p>
+      <strong>Revoke and delete:</strong> Settings → Connectors → Disconnect removes the permission from your device
+      and revokes it at the service (you can also revoke it at
+      <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>). Delete Aura's data
+      folders to erase its memory (Windows <code>%LOCALAPPDATA%\Aura</code>, <code>%APPDATA%\Aura</code>; Linux
+      <code>~/.local/share/aura</code>, <code>~/.config/aura</code>).
+    </p>
+    <p>Aura is not directed at children under 13. Contact: <a href="https://github.com/Bizzgrowth/Aura/issues">GitHub issues</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="envoltura">
+    <span><img src="aura/icono.svg" alt=""> © 2026 BizzGrowth · Aura es un producto de BizzGrowth</span>
+    <a href="./">Inicio</a>
+    <a href="terminos.html">Términos</a>
+    <a href="https://github.com/Bizzgrowth/Aura/issues">Contacto</a>
+  </div>
+</footer>
+</body>
+</html>

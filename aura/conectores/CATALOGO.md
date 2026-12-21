@@ -55,7 +55,7 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 | Intercom | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | conversaciones y contactos | implementado; pendiente de cuenta real |
 | Stripe | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | clientes, pagos, facturas, reembolsos (lo que cobra pasa siempre por tu aprobación) | implementado; pendiente de cuenta real |
 | PayPal | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | facturas, pedidos, transacciones | implementado; pendiente de cuenta real |
-| Shopify | MCP remoto (CIMD, sin registro) | 2 | Publicar el documento de cliente de Aura (CIMD, ver abajo). Su MCP está en acceso anticipado: si rechaza a Aura, pedir acceso de socio. | datos de tu tienda (pedidos, productos, clientes) por GraphQL de administración, temas | implementado (MCP + CIMD); pendiente del CIMD y de cuenta real |
+| Shopify | MCP remoto (CIMD, sin registro) | 2 | Nada más: el documento de cliente de Aura (CIMD) ya está publicado (ver abajo). Su MCP está en acceso anticipado: si rechaza a Aura, pedir acceso de socio. | datos de tu tienda (pedidos, productos, clientes) por GraphQL de administración, temas | implementado (MCP + CIMD publicado); pendiente de cuenta real |
 | Hostinger | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | dominios, DNS, VPS, hosting | implementado; pendiente de cuenta real |
 | Supabase | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | proyectos, tablas, SQL, funciones | implementado; pendiente de cuenta real |
 | Cloudflare | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | toda la API de Cloudflare (DNS, Workers…) | implementado; pendiente de cuenta real |
@@ -74,8 +74,14 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 **Google (Gmail, Calendar, Drive, Docs, Sheets, Contactos, Tasks): una sola app.** Gratis salvo la evaluación CASA.
 1. https://console.cloud.google.com → proyecto nuevo «Aura». *APIs y servicios → Biblioteca*: activar Gmail, Calendar,
    Drive, Docs, Sheets, People y Tasks.
-2. *Google Auth Platform → Branding*: nombre «Aura», correo de soporte, logo, página de inicio y política de
-   privacidad en `bizzgrowth.com` (texto abajo); dominio verificado en Search Console.
+2. *Google Auth Platform → Branding*: nombre «Aura», correo de soporte, logo `docs/aura/icono.png` (256×256),
+   página de inicio `https://bizzgrowth.github.io/Aura/`, política de privacidad
+   `https://bizzgrowth.github.io/Aura/privacidad.html` (texto abajo, con la frase de Uso Limitado), términos
+   `https://bizzgrowth.github.io/Aura/terminos.html`; dominio autorizado `bizzgrowth.github.io`. Las páginas son
+   `docs/` de la rama `main` publicada con GitHub Pages (sin Actions propias; `docs/.nojekyll`). Verificar el dominio
+   en Search Console: propiedad de prefijo de URL `https://bizzgrowth.github.io/Aura/` con el archivo HTML que da
+   Google dentro de `docs/`; si Google pide la raíz `https://bizzgrowth.github.io/`, crear el repo
+   `Bizzgrowth/bizzgrowth.github.io` solo con ese archivo (o pasar a `bizzgrowth.co` cuando la web sea prioridad).
 3. *Audience*: External. Mientras está en «Testing» añade tus cuentas como usuarios de prueba (máx. 100): ya puedes
    conectar todo (el permiso caduca cada 7 días; Aura pide reconectar).
 4. *Clients → Create client → Desktop app*. Copia el **client_id** en `catalogo.json` → `proveedores.google.client_id`
@@ -117,9 +123,10 @@ Apps → New*: «Aura», homepage `https://bizzgrowth.com`, callback `http://127
 Device Flow**. Copia el **client_id** en `proveedores.github.client_id`. Hasta entonces cada usuario conecta GitHub
 con un token personal (3 clics).
 
-**Documento de cliente de Aura (CIMD), opcional y sin servidor.** Publica `conectores/cliente_aura.json` como archivo
-estático en `https://bizzgrowth.com/aura/cliente.json` (o GitHub Pages; su `client_id` debe ser su propia URL) y pon
-esa URL en `catalogo.json` → `cimd_url`. Los MCP que lo admiten (Vercel, Shopify, ClickUp, Notion, Linear, Lucid…) aceptan
+**Documento de cliente de Aura (CIMD), publicado (20/12).** `docs/cliente.json` se sirve en
+`https://bizzgrowth.github.io/Aura/cliente.json` (GitHub Pages, `application/json`; su `client_id` es su propia URL)
+y esa URL está en `catalogo.json` → `cimd_url`. Si cambia de sitio, cambia a la vez su `client_id` y `cimd_url`
+(los permisos ya dados quedan atados al viejo). Los MCP que lo admiten (Vercel, Shopify, ClickUp, Notion, Linear, Lucid…) aceptan
 entonces a Aura sin registro (Vercel podría pasar de clave a su MCP con 2 clics: su entrada a `"via": "mcp",
 "auth": "cimd", "url": "https://mcp.vercel.com"`). Pendiente de probar con cuenta real que acepten el
 puerto variable de 127.0.0.1.
@@ -133,7 +140,7 @@ usuarios) ([fuente](https://developer.spotify.com/personal/documentation/web-api
 [cambios](https://developer.spotify.com/documentation/web-api/references/changes/december-2026),
 [redirect](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)).
 
-**Shopify: solo el CIMD.** Su MCP de administración `https://setup.shopify.com/mcp` anuncia
+**Shopify: solo el CIMD (ya publicado).** Su MCP de administración `https://setup.shopify.com/mcp` anuncia
 `client_id_metadata_document_supported` y clientes públicos (sin registro dinámico): con `cimd_url` publicado, 2 clics.
 Está en acceso anticipado ([fuente](https://shopify.dev/docs/api/shopify-mcp)); si su página de permiso rechaza a Aura,
 pedir acceso de socio en su [formulario](https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform).

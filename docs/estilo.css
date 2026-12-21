@@ -1,0 +1,71 @@
+/* Aura · páginas públicas (GitHub Pages). Azules claros y fríos, como el README. */
+:root {
+  --fondo: #f6fbff;
+  --tarjeta: #ffffff;
+  --borde: #d3ebfd;
+  --texto: #14304a;
+  --suave: #4f6b85;
+  --azul: #1b7fd6;
+  --cielo: #3aa8f5;
+  --claro: #e8f5ff;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--texto);
+  background: linear-gradient(180deg, #ffffff 0, var(--fondo) 420px) no-repeat, var(--fondo);
+}
+a { color: var(--azul); text-underline-offset: 2px; }
+a:hover { color: var(--cielo); }
+img { max-width: 100%; height: auto; }
+.envoltura { max-width: 960px; margin: 0 auto; padding: 0 22px; }
+header.barra { border-bottom: 1px solid var(--borde); background: rgba(255, 255, 255, .85); }
+header.barra .envoltura { display: flex; align-items: center; gap: 12px; min-height: 64px; flex-wrap: wrap; }
+.marca { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--texto); text-decoration: none; }
+.marca img { width: 36px; height: 36px; }
+nav.menu { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; }
+nav.menu a { text-decoration: none; color: var(--suave); }
+nav.menu a:hover, nav.menu a[aria-current="page"] { color: var(--azul); }
+main { padding: 28px 0 48px; }
+h1 { font-size: 2.1rem; line-height: 1.2; margin: .6em 0 .3em; letter-spacing: -.01em; }
+h2 { font-size: 1.35rem; margin: 1.8em 0 .4em; }
+h3 { font-size: 1.08rem; margin: 1.2em 0 .3em; }
+p, li { color: var(--texto); }
+.lema { font-size: 1.2rem; color: var(--suave); margin-top: 0; }
+.centro { text-align: center; }
+.banner { display: block; width: 100%; margin: 8px 0 6px; }
+.promo { display: block; width: 100%; max-width: 760px; margin: 22px auto; border-radius: 16px; box-shadow: 0 10px 30px rgba(27, 127, 214, .12); }
+.rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin: 24px 0; }
+.tarjeta {
+  background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 16px; padding: 14px 16px 16px;
+}
+.tarjeta img { border-radius: 10px; display: block; }
+.tarjeta h3 { margin-top: .7em; }
+.tarjeta p { margin: .2em 0 0; color: var(--suave); font-size: 15.5px; }
+.boton {
+  display: inline-block; background: var(--azul); color: #fff; text-decoration: none; padding: 10px 18px;
+  border-radius: 999px; font-weight: 600; margin: 4px 6px 4px 0;
+}
+.boton:hover { background: var(--cielo); color: #fff; }
+.boton.secundario { background: var(--claro); color: var(--azul); border: 1px solid var(--borde); }
+pre {
+  background: #0f2a44; color: #e8f5ff; padding: 14px 16px; border-radius: 12px; overflow-x: auto;
+  font-size: 14px; line-height: 1.5;
+}
+code { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; }
+p code, li code { background: var(--claro); padding: 1px 5px; border-radius: 5px; font-size: .92em; }
+.aviso { background: var(--claro); border: 1px solid var(--borde); border-radius: 12px; padding: 12px 16px; }
+.ingles { margin-top: 48px; padding-top: 10px; border-top: 2px solid var(--borde); }
+.ingles h2:first-child { margin-top: .6em; }
+.fecha { color: var(--suave); font-size: 15px; }
+footer { border-top: 1px solid var(--borde); padding: 22px 0 34px; color: var(--suave); font-size: 14px; }
+footer .envoltura { display: flex; gap: 10px 20px; flex-wrap: wrap; align-items: center; }
+footer img { width: 28px; height: 28px; vertical-align: middle; }
+footer a { color: var(--suave); }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  h1 { font-size: 1.7rem; }
+  nav.menu { margin-left: 0; }
+}
