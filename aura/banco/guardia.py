@@ -18,6 +18,9 @@ Reglas (lista blanca: una herramienta que no está aquí se bloquea):
 - volumen y media: solo estado. portapapeles: solo en las tareas que lo permiten (el banco lo guarda y lo
   restaura); en Windows se copia sin dejar rastro en el historial del portapapeles.
 - ver_pantalla: bloqueada salvo --permitir-capturas (y entonces solo de ventanas propias); se cuenta igual.
+- navegador (la extensión): solo llega al navegador de prueba (AURA_BROWSER_DIR es la carpeta del banco: no hay otro
+  conectado); abrir/descargar url solo páginas del servidor local; subir solo archivos de la carpeta temporal;
+  media pantalla_completa (tecla real) y recargar_extension, nunca.
 - notificar: emulada (sin sonido). Todo lo demás (canal, mejora, rutinas, terminales, instalar...): bloqueado.
 """
 from __future__ import annotations
@@ -186,6 +189,8 @@ class Guardia:
             return run() if ok else self._no(rec, por)
         if name == "notificar":
             return self._emulada(rec, f"Notificación mostrada: «{str(args.get('titulo', ''))[:60]}».")
+        if name == "navegador":
+            return self._navegador(args, acc, run, rec)
         return self._no(rec, f"la herramienta {name} no se usa en el banco")
 
     def _abrir_app(self, args, rec):
@@ -223,6 +228,31 @@ class Guardia:
         if not self.e.abrir_en_navegador(url):
             return self._no(rec, "el navegador de prueba no está abierto")
         return self._emulada(rec, f"Abrí {url} en el navegador de prueba.", settle=True)
+
+    def _navegador(self, args, acc, run, rec):
+        """La extensión: el único navegador conectado es el de prueba (su socket está en la carpeta del banco)."""
+        try:
+            import aura_browser as ab
+            carpeta = ab.run_dir()
+        except Exception:  # noqa: BLE001
+            return self._no(rec, "la extensión no está disponible")
+        if not self.e.dentro(carpeta):
+            return self._no(rec, "la extensión hablaría con un navegador que no es de prueba")
+        acc = acc.replace(" ", "_")
+        if acc in ("recargar_extension",):
+            return self._no(rec, "la extensión no se recarga en el banco")
+        if acc == "media" and _norm(args.get("op")) in ("pantalla completa", "pantalla_completa"):
+            return self._no(rec, "pantalla completa pulsa una tecla real; no en el banco")
+        if args.get("url") and acc in ("abrir", "descargar"):
+            url = self._url_de_prueba(args.get("url"))
+            if not url:
+                return self._no(rec, f"solo las páginas de prueba ({self.e.url or 'servidor local'})")
+            args = {**args, "url": url}
+        elif args.get("url"):
+            return self._no(rec, "url solo para abrir o descargar páginas de prueba")
+        if args.get("archivo") and not self.e.dentro(os.path.expanduser(str(args["archivo"]).strip().strip('"'))):
+            return self._no(rec, "solo archivos de la carpeta de pruebas")
+        return self.orig("navegador", args, None, task=rec.get("tarea"))
 
     def _bloques_pestanas(self, texto: str) -> list[tuple[bool, str]]:
         """La salida de pestanas(listar) por ventana: (propia, bloque)."""

@@ -195,8 +195,19 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              fallar (fondo_s); programar o investigar a fondo va a encargo (pista en el prompt).
        - [x] Robustez: un paso que falla o se cuelga, o una tarea cancelada, nunca deja las manos tomadas (vigía del
              motor: manos > 45 s = esa tarea se cancela); una tarjeta «trabajando» sin tarea detrás se cierra sola.
-       - [ ] Linux: la lista de nombres sigue armándose en el hilo de GTK (Wnck) cuando caduca; en Xvfb no pasa de
-             100 ms, falta medirlo en su Mint con el vigía.
+       - [~] Linux: la lista de nombres ya no se arma en el hilo de GTK: allí solo se leen las ventanas (Wnck) y el
+             resto (apps instaladas, barra de Cinnamon por gdbus, pestañas, nombres cortos) va en un hilo de fondo que
+             luego reemplaza la caché (vocab.py). Medido 20/12 en WSL, Xvfb + wm_minimo (test_vocab_hilos): con 80
+             ventanas 2,5 ms de mediana y 3,0 ms de máximo en la interfaz (antes todo en GTK: 11 / 26 ms), con 300
+             ventanas 7,1 / 8,6 ms (antes 9 / 29 ms); vigía: 0 bloqueos > 100 ms. Arreglado de paso: en Linux la lista
+             se quedaba sin las apps instaladas. Falta medirlo en su Mint (allí gdbus a Cinnamon sí tarda).
+       - [~] Comandos de fondo como rutinas: un comando corre desde el principio como trabajo del reactor de rutinas
+             (tipo «fondo»; en Windows bajo rutinas_worker), así que pasado fondo_s sigue tal cual y un reinicio de Aura
+             lo retoma; «para» lo detiene y el aviso de fin/fallo es el de siempre (también si terminó con Aura cerrada).
+             En Windows solo los que piden timeout > 30 s (arrancar uno así cuesta ~2,5 s frente a 0,01–0,3 s del
+             PowerShell listo): los de 30 s siguen en el proceso (como mucho 10 s de fondo) y no sobreviven un reinicio.
+             test_comando_rutina (procesos reales, reinicio simulado como la app) en Windows y Linux; falta un reinicio
+             real de la app.
 5. [~] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
        (comando admin=si; probado sin abrir el aviso real; falta una prueba real con su aprobación)
 6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
@@ -212,9 +223,17 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              administrado y no deja cargar extensiones sin publicar (Edge sí): publicarla o permitirla por política.
        - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y Firefox (en Chrome gestionado no deja cargarla
              sin tienda); pasos para Jonathan con la cuenta de BizzGrowth.
-       - [ ] El banco debe cargar la extensión en su Edge para medir `navegador` (banco/entorno.py).
-       - [ ] Etiquetas de estado para «rellenar» y «subir» en la app; revisar la regla del prompt «relee tras cada cambio»
+       - [x] El banco carga la extensión en su navegador desechable (Edge en Windows, Chrome en Linux; versión de
+             prueba por el relevo WebSocket de banco/relevo.py, el mismo de test_navegador_windows, con el
+             browser_host.py real; sin tocar el registro ni los manifiestos del usuario) y `navegador` está registrada
+             en las tareas del navegador. 8 tareas por la extensión (4 nuevas: rellenar con etiquetas, tabla, enlace a
+             pestaña nueva, descarga) + 1 de accesibilidad aparte (web_precio_pro_uia). Seco 20/12: Windows 8/8 (con
+             la sesión bloqueada; la de accesibilidad se omite porque necesita traer la ventana delante), Linux (WSL,
+             Chrome 159) 8/8. Falta una corrida real (de pago).
+       - [x] Etiquetas de estado para «rellenar» y «subir» en la app; revisar la regla del prompt «relee tras cada cambio»
              ahora que cada acción devuelve «ahora: …».
+       - [~] Regla del prompt: «relee solo si su resultado no muestra ya el cambio («ahora: …», ✓, navegó) o te faltan
+             los n de una página nueva» (prompt 7164 de 7200 caracteres; falta verla en una corrida real).
 
 ## Conectores (20/12) — conectar en 1 a 3 clics
 Lo que pidió: que Aura use los servicios por su API, no por el navegador (revisar Gmail por el navegador es lento y

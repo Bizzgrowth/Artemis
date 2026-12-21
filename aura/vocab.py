@@ -10,11 +10,17 @@ and decides with context; nothing in the transcript is replaced blindly.
 from __future__ import annotations
 
 import re
+import sys
+import threading
 import time
 import unicodedata
 
 _cache: dict = {"t": 0.0, "items": []}
 TTL = 20.0
+LINUX = sys.platform.startswith("linux")
+_resto: dict = {"items": [], "t": 0.0}  # Linux: the last apps / taskbar / tabs gathered by the worker
+_worker = threading.Lock()  # Linux: one worker at a time (a second refresh while one runs just waits for it)
+stats: dict = {}  # last build: ms on the interface thread (ventanas_ms), ms of the worker (resto_ms), counts
 
 
 def _plain(s: str) -> str:
@@ -58,15 +64,31 @@ def similarity(a: str, b: str) -> float:
     return 1.0 - _lev(ka, kb) / max(len(ka), len(kb))
 
 
-def _gather() -> list[tuple[str, str]]:
-    """(name, kind) of everything the user might name right now."""
+def _windows_now() -> list[tuple[str, str]]:
+    """The open windows: app and title of each. Linux: Wnck, so only on the interface (GTK) thread; it reads what
+    Wnck already has (and /proc for a window without an app name): a few ms even with many windows."""
     import system_tools as st
 
     items: list[tuple[str, str]] = []
     try:
-        if hasattr(st, "installed_apps"):  # Windows: the Start menu's own list
+        for w in st.windows():
+            items.append((st.window_app(w), "ventana abierta"))
+            items.append((w.get_name() or "", "ventana abierta"))
+    except Exception:  # noqa: BLE001
+        pass
+    return items
+
+
+def _rest_now() -> list[tuple[str, str]]:
+    """Installed apps, taskbar and browser tabs. Any thread: Gio's app list, a gdbus call to Cinnamon (the taskbar,
+    up to 4 s), the browsers' session files (their windows are asked on the interface thread, a short hop)."""
+    import system_tools as st
+
+    items: list[tuple[str, str]] = []
+    try:
+        if not LINUX and hasattr(st, "installed_apps"):  # Windows: the Start menu's own list
             items += [(a.name, "app instalada") for a in st.installed_apps() if getattr(a, "name", "")]
-        else:
+        else:  # Linux: Gio's list (st.installed_apps() gives Gio.AppInfo, which has no .name: it gave no apps)
             from gi.repository import Gio
 
             for app in Gio.AppInfo.get_all():
@@ -85,12 +107,6 @@ def _gather() -> list[tuple[str, str]]:
     except Exception:  # noqa: BLE001
         pass
     try:
-        for w in st.windows():
-            items.append((st.window_app(w), "ventana abierta"))
-            items.append((w.get_name() or "", "ventana abierta"))
-    except Exception:  # noqa: BLE001
-        pass
-    try:
         for _b, _w, tabs, _a in st._session_windows():
             for t in tabs:
                 items.append((t["title"], "pestaña del navegador"))
@@ -98,7 +114,12 @@ def _gather() -> list[tuple[str, str]]:
                               "web abierta en una pestaña"))
     except Exception:  # noqa: BLE001
         pass
-    # Long names are also said by their first word(s): "Minecraft" for "Minecraft Launcher".
+    return items
+
+
+def _finish(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Long names also by their first word(s) ("Minecraft" for "Minecraft Launcher"); clean and dedupe."""
+    items = list(items)
     for name, kind in list(items):
         words = re.findall(r"[\w]+", name)
         if len(words) >= 2:
@@ -113,6 +134,67 @@ def _gather() -> list[tuple[str, str]]:
         seen.add((name.lower(), kind))
         out.append((name, kind))
     return out
+
+
+def _on_ui_thread() -> bool:
+    return threading.current_thread() is threading.main_thread()
+
+
+def _rest_worker(wins: list[tuple[str, str]]) -> None:
+    """Linux, off the interface: the slow part, then the whole list replaces the cache."""
+    try:
+        t0 = time.perf_counter()
+        rest = _rest_now()
+        full = _finish(wins + rest)
+        _resto.update(items=rest, t=time.monotonic())
+        _cache.update(items=full, t=time.monotonic())
+        stats.update(resto_ms=round((time.perf_counter() - t0) * 1000, 1), items=len(full),
+                     hilo_resto=threading.current_thread().name)
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        _worker.release()
+
+
+def _gather() -> list[tuple[str, str]]:
+    """(name, kind) of everything the user might name right now.
+
+    Linux on the interface thread (the engine refreshes it there because Wnck lives there): only the window list
+    is read here (< 20 ms); the rest (installed apps, taskbar, browser tabs, first-word names) is built by a worker
+    thread that then replaces the cache. Until it does, the fresh windows go with the last apps/tabs it gathered.
+    Linux on any other thread: the windows through a short hop to the interface thread, the rest right here."""
+    if not LINUX:
+        t0 = time.perf_counter()
+        out = _finish(_rest_now() + _windows_now())
+        stats.update(ventanas_ms=None, resto_ms=round((time.perf_counter() - t0) * 1000, 1), items=len(out))
+        return out
+    if _on_ui_thread():
+        t0 = time.perf_counter()
+        wins = _windows_now()
+        out = _finish(wins + list(_resto["items"]))
+        stats.update(ventanas_ms=round((time.perf_counter() - t0) * 1000, 2), ventanas=len(wins) // 2)
+        if _worker.acquire(blocking=False):
+            try:
+                threading.Thread(target=_rest_worker, args=(wins,), daemon=True, name="aura-vocab-resto").start()
+            except RuntimeError:
+                _worker.release()
+        return out
+    import system_tools as st
+    try:
+        wins = st.on_main(_windows_now) if hasattr(st, "on_main") else _windows_now()
+    except Exception:  # noqa: BLE001  (interface busy or gone: the windows of the last build)
+        wins = [it for it in _cache["items"] if it[1] == "ventana abierta"]
+    rest = _rest_now()
+    _resto.update(items=rest, t=time.monotonic())
+    return _finish(wins + rest)
+
+
+def wait_rest(timeout: float = 10.0) -> bool:
+    """Linux: wait for a running worker (tests, startup). True when none is running."""
+    if _worker.acquire(timeout=timeout):
+        _worker.release()
+        return True
+    return False
 
 
 def vocabulary() -> list[tuple[str, str]]:

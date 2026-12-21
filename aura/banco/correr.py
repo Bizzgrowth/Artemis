@@ -198,6 +198,14 @@ class Banco:
                 interfaz.register(desktop, None)
             except Exception:  # noqa: BLE001
                 pass
+        self.ab = None
+        if self.e.navegador_disponible():
+            try:  # como la app: `navegador` aparece mientras la extensión del navegador (el de prueba) está conectada
+                import aura_browser
+                aura_browser.register(desktop)
+                self.ab = aura_browser
+            except Exception as exc:  # noqa: BLE001
+                print(f"  (extensión del navegador no disponible: {exc})")
         from guardia import Guardia
         self.g = Guardia(self.e, desktop, self.a.permitir_capturas)
         self.g.instalar()
@@ -223,6 +231,10 @@ class Banco:
                 v = self.g.orig("volumen", {"accion": "estado"})
                 if not v.get("ok"):
                     return "no se puede leer el volumen aquí"
+            if r == "primer_plano" and WINDOWS:  # pulsar por accesibilidad trae la ventana delante
+                import system_tools as st
+                if getattr(st, "session_locked", lambda: False)():
+                    return "la sesión de Windows está bloqueada: ninguna ventana puede ponerse delante"
             if r == "portapapeles" and WINDOWS and self._clip_guardar() is None:
                 return "el portapapeles del usuario tiene algo que no se puede restaurar exactamente"
         return ""
@@ -304,7 +316,22 @@ class Banco:
                 except Exception:  # noqa: BLE001
                     pass
 
+    def _pestanas_ext(self) -> list[dict]:
+        """Las pestañas del navegador de prueba según su extensión ([] sin extensión)."""
+        if not (self.ab and self.e.con_extension):
+            return []
+        out = []
+        for h in self.ab.hosts(fresh=True):
+            r = self.ab.call("tabs", sock=h["sock"])
+            out += [t for t in (r.get("data") or []) if r.get("ok") and isinstance(t, dict)]
+        return out
+
     def _titulo_navegador(self) -> str:
+        """El título de la pestaña delante: por la extensión si está (no depende de ventanas ni de la sesión de
+        Windows), si no por la ventana del navegador."""
+        activa = [t for t in self._pestanas_ext() if t.get("active")]
+        if activa:
+            return str(activa[-1].get("title") or "")
         import system_tools as st
         pids = self.e.pids_navegador()
         ws = [w for w in st.windows() if w.get_pid() in pids]
@@ -312,11 +339,31 @@ class Banco:
 
     def _esperar_navegador(self, titulo: str, espera: float = 25.0) -> bool:
         t0 = time.monotonic()
+        self.visto = ""
         while time.monotonic() - t0 < espera:
-            if titulo.lower() in self._titulo_navegador().lower():
-                time.sleep(1.0)  # que termine de pintar la página
+            if self.e.con_extension:
+                ts = self._pestanas_ext()
+                self.visto = "; ".join(str(t.get("title") or t.get("url") or "") for t in ts) or "sin pestañas"
+                hay = any(titulo.lower() in str(t.get("title") or "").lower() for t in ts)
+            else:
+                self.visto = self._titulo_navegador()
+                hay = titulo.lower() in self.visto.lower()
+            if hay:
+                time.sleep(0.3 if self.e.con_extension else 1.0)  # que termine de pintar la página
                 return True
             time.sleep(0.25)
+        return False
+
+    def _esperar_extension(self, conectada: bool, espera: float = 40.0) -> bool:
+        """Hasta que `navegador` esté (o ya no esté) entre las herramientas, como la vería el modelo: el vigía de
+        aura_browser la pone o la quita cada 3 s según haya un navegador conectado."""
+        if self.ab is None:
+            return not conectada
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < espera:
+            if ("navegador" in self.desktop.TOOLS) == conectada and bool(self.ab.hosts(fresh=True)) == conectada:
+                return True
+            time.sleep(0.2)
         return False
 
     # -------------------------------------------------------------- una tarea
@@ -338,12 +385,24 @@ class Banco:
                 r.update(estado="error_montaje", exito=False, error="la app de prueba no arrancó")
                 return self._vacio(r)
             if ini.get("navegador"):
-                if not e.abrir_navegador(ini["navegador"]):
+                con_ext = self.ab is not None and not ini.get("sin_extension")
+                if not con_ext and not self._esperar_extension(False, 8):
+                    r.update(estado="error_montaje", exito=False, error="la extensión de la tarea anterior sigue "
+                                                                        "conectada")
+                    return self._vacio(r)
+                if not e.abrir_navegador(ini["navegador"], extension=con_ext):
                     r.update(estado="error_montaje", exito=False, error="no se pudo abrir el navegador de prueba")
                     return self._vacio(r)
+                if con_ext and not (e.con_extension and self._esperar_extension(True)):
+                    e.con_extension = False
+                    r.update(estado="error_montaje", exito=False, error="la extensión de Aura no se conectó en el "
+                                                                        "navegador de prueba")
+                    return self._vacio(r)
+                r["extension"] = con_ext
                 primera = entorno_mod.PAGINAS[ini["navegador"][0]][0]
                 if not self._esperar_navegador(primera):
-                    r.update(estado="error_montaje", exito=False, error="el navegador de prueba no mostró la página")
+                    r.update(estado="error_montaje", exito=False, error="el navegador de prueba no mostró la página "
+                                                                        f"(se ve: {getattr(self, 'visto', '')[:200]})")
                     return self._vacio(r)
             if hasattr(self.desktop, "_target_xid"):
                 self.desktop._target_xid = 0  # sin «ventana de trabajo» de la tarea anterior
@@ -356,7 +415,9 @@ class Banco:
                 r["aviso"] = "no se pudo restaurar el portapapeles"
             self.g.permisos = set()
             e.cerrar_app()
-            e.cerrar_navegador()
+            if e.nav is not None:
+                e.cerrar_navegador()
+                self._esperar_extension(False, 8)  # la siguiente tarea ve las herramientas de siempre
             self._devolver_foco(foco)
 
     def _vacio(self, r: dict) -> dict:

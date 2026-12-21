@@ -125,6 +125,7 @@ HOLD_MAX = 90  # chars of content held back while streaming: more than that is a
 
 # Orchestration (REQUISITOS, Plan item 4): she stays available while she works.
 FONDO_S = 20.0  # a shell command still running after this goes on in the background (fondo) and the task answers
+COMANDO_TIMEOUT = 30  # comando's own default time limit (s); its maximum is 600
 REAP_S = 0.35  # a cancelled task whose thread has not come back by then is ended anyway (UI, hands, queue freed)
 HANDS_MAX_S = 45.0  # one keyboard/mouse step holding the hands this long is stuck: that task is cancelled
 PARTES_MAX = 4  # parts of one request run at once (paralelo)
@@ -308,7 +309,8 @@ escritorio como texto (ventanas, barra, elementos con id).
 - Nunca afirmes algo que no hiciste o no comprobaste. Si una acción cambia la página y su resultado no lo
   confirma («Ahora dice…»), compruébalo (leer) antes de darla por hecha.
 - Si existe la herramienta navegador, úsala para toda página web en vez de ver_pantalla/leer_pagina: leer →
-  pulsar/escribir con el n de esa lectura (relee tras cada cambio); avisos para cerrar diálogos y avisos (nunca
+  pulsar/escribir con el n de esa lectura; relee solo si su resultado no muestra ya el cambio («ahora: …», ✓,
+  navegó) o te faltan los n de una página nueva; avisos para cerrar diálogos y avisos (nunca
   cierres la ventana ni la pestaña); desplazar si falta algo. Un vídeo o canción que abres suena solo: no
   pulses play, k ni espacio para arrancarlo. Qué suena: navegador pestañas (♪), no media estado. Para bajar
   vídeo, audio o álbumes de una página usa medios con su url. Si él lo va a ver («vamos a ver…»),
@@ -585,9 +587,11 @@ class Engine:
         self.post = bucle.post  # run on the interface thread
         self._snap = (0.0, "")
         self._system: str | None = None
-        self.fondo: dict[str, dict] = {}  # f1 -> a command that went on in the background (see _long_tool)
+        self.fondo: dict[str, dict] = {}  # f1 / c7 -> a command that went on in the background (see _long_tool)
         self._fondo_n = 0
         self._fondo_lock = threading.Lock()
+        if rutinas is not None and hasattr(rutinas, "set_fondo_hook") and on_event is not None:
+            rutinas.set_fondo_hook(self._fondo_hook)  # commands run as routines: restart re-attach and their end
         self._watcher: threading.Thread | None = None
         register_paralelo()
 
@@ -773,6 +777,13 @@ class Engine:
                 if (fid is None or k == fid) and job.get("state") == "running":
                     job["stop"].set()
                     out.append(k)
+        for k in out:  # one run as a routine: the routines reactor stops its whole process tree
+            rid = self.fondo.get(k, {}).get("rutina")
+            if rid:
+                try:
+                    rutinas.cancel(rid)
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"  {k}: no pude pararlo: {exc}")
         return out
 
     # ------------------------------------------------------------ the watcher: cancels that stick, stuck hands
@@ -1731,10 +1742,149 @@ class Engine:
         except (TypeError, ValueError):
             return FONDO_S
 
+    def _as_rutina(self, task: Task, args: dict) -> bool:
+        """Run this command as a routine (the routines reactor / rutinas_worker): it then survives an Aura restart
+        (re-attached by pid, its output in a log) and «para» still stops it. Only when the app runs the routines
+        reactor (not in tests or the bench, whose guard checks comando), never as administrator (UAC / pkexec go
+        through comando), and on Windows only when the model asked for a time limit past the default: there a job
+        starts a cold PowerShell under the worker (~2.5 s against 0.01-0.3 s for the warm one)."""
+        if rutinas is None or getattr(rutinas, "_MGR", None) is None or not hasattr(rutinas, "FONDO"):
+            return False
+        if self.fondo_s() <= 0 or task.source == "claude" or not str(args.get("comando") or "").strip():
+            return False
+        if str(args.get("admin") or "").strip().lower() in ("si", "sí", "true", "1", "yes"):
+            return False
+        if sys.platform == "win32":
+            try:
+                return int(args.get("timeout") or COMANDO_TIMEOUT) > max(COMANDO_TIMEOUT, self.fondo_s())
+            except (TypeError, ValueError):
+                return False
+        return True
+
+    def _rutina_result(self, rec: dict) -> dict:
+        """comando's result from a finished routine record: its whole output (the job's log, read here and then
+        deleted: the reactor keeps it for us), else the lines the reactor kept."""
+        raw = b""
+        if rec.get("log"):
+            try:
+                with open(rec["log"], "rb") as f:
+                    f.seek(0, 2)
+                    f.seek(max(0, f.tell() - 400_000))
+                    raw = f.read()
+                os.unlink(rec["log"])
+            except OSError:
+                pass
+        if not raw:
+            raw = "\n".join(ln for ln in (rec.get("tail") or []) if ln).encode("utf-8")
+        state, rc = rec.get("state"), rec.get("rc")
+        why = ("Lo paré porque me lo pediste." if state == "cancelled" else
+               f"Tardó más de {int(rec.get('timeout') or 0)} s y lo paré (si debe durar más, sube timeout)."
+               if state == "timed_out" else "")
+        if rc is None and not why:
+            out = raw.decode("utf-8", "replace").strip()[-3000:]
+            return {"text": str(rec.get("summary") or "El comando terminó sin código de salida.")
+                    + (f"\n{out}" if out else ""), "ok": False}
+        import desktop_comun
+        return desktop_comun.shell_result(raw, rc, why)
+
+    def _long_rutina(self, task: Task, args: dict) -> dict | None:
+        """_long_tool through the routines reactor: the command is a job (kind fondo) from the start, the task waits
+        for it as for any command (progress every 2 s, «para» kills it) and, past fondo_s, it goes on in the
+        background as it is: no restart, nothing done twice. Its end comes through rutinas.set_fondo_hook.
+        None: the reactor did not take it (nothing started): the caller runs it the usual way."""
+        cmd = str(args.get("comando") or "").strip()
+        win = sys.platform == "win32"
+        cwd = os.path.expanduser(str(args.get("carpeta") or "~"))
+        if win:
+            cwd = os.path.expandvars(cwd)
+        try:
+            timeout = max(1, min(int(args.get("timeout") or COMANDO_TIMEOUT), 600))
+        except (TypeError, ValueError):
+            timeout = COMANDO_TIMEOUT
+        try:
+            mgr = rutinas.get()
+            rid = mgr.start(cmd=cmd if win else None, argv=None if win else ["bash", "-lc", cmd], name=cmd[:50],
+                            cwd=cwd, timeout=timeout, notify="none", idle=None, task=task.id, kind=rutinas.FONDO,
+                            prefix="c", extra={"texto": cmd[:200]})
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"  [{task.id}] comando como rutina: {type(exc).__name__}: {exc}")
+            return None
+        t0 = time.monotonic()
+        limit = self.fondo_s()
+        next_prog = t0 + 2.0
+        rec: dict = {}
+        while True:
+            rec = mgr.get(rid) or {}
+            if rec.get("state") in ("done", "failed", "cancelled", "timed_out"):
+                return self._rutina_result(rec)
+            now = time.monotonic()
+            if task.cancel.is_set():
+                rutinas.cancel(rid)
+                raise Cancelled()
+            if now >= next_prog:
+                next_prog = now + 2.0
+                last = next((ln for ln in reversed(rec.get("tail") or []) if ln), "")
+                self._emit(task, "progress", ("comando", float(now - t0), last[:90]))
+            if now - t0 >= limit:
+                break
+            time.sleep(0.05)
+        last = next((ln for ln in reversed(rec.get("tail") or []) if ln), "")
+        job = {"stop": threading.Event(), "detached": True, "last": last, "t0": t0, "text": cmd[:200],
+               "task": task.id, "state": "running", "id": rid, "rutina": rid}
+        with self._fondo_lock:
+            self.fondo[rid] = job
+        secs = int(time.monotonic() - t0)
+        self.log(f"  [{task.id}] el comando sigue de fondo como rutina {rid} ({secs} s): {cmd[:60]}")
+        _store("task_state", f"fondo:{rid}", "running", text=job["text"], kind="fondo", source=task.id)
+        ev("fondo", {"id": rid, "phase": "start", "secs": secs, "task": task.id, "rutina": True}, job["text"],
+           task=task.id)
+        end = mgr.get(rid) or {}
+        if end.get("state") in ("done", "failed", "cancelled", "timed_out"):  # it ended right at the hand-off
+            self._fondo_hook("end", {"rec": end})
+        task.wrap_up = "el comando sigue de fondo y avisará solo; responde ya"
+        tail = f" Última línea: {last[:120]}." if last else ""
+        return {"text": f"Sigue ejecutándose de fondo ({rid}, {secs} s){'.' if not tail else ''}{tail} Avisaré "
+                        "al usuario cuando termine con el resultado: no lo esperes ni lo consultes; dile en "
+                        "una frase que sigue de fondo y que le avisarás.", "ok": True, "fondo": rid}
+
+    def _fondo_hook(self, event: str, data: dict) -> None:
+        """rutinas (notifier thread): a command run as a routine was re-attached after a restart, or ended. One
+        that the user was told runs in the background (or that a restart left running) gets the same notice as
+        before (_fondo_end); one that ended while its task still waited for it is that task's business."""
+        rec = (data or {}).get("rec") or {}
+        rid = str(rec.get("id") or "")
+        if not rid:
+            return
+        with self._fondo_lock:
+            job = self.fondo.get(rid)
+            adopt = job is None and (event == "reattached" or rec.get("reattached") or (data or {}).get("orphan"))
+            if adopt:  # a restart: the previous Aura started it; this one keeps watching it
+                age = max(0.0, time.time() - float(rec.get("started") or time.time()))
+                job = {"stop": threading.Event(), "detached": True, "t0": time.monotonic() - age,
+                       "text": str(rec.get("texto") or rec.get("cmd") or "")[:200], "task": rec.get("task"),
+                       "state": "running", "id": rid, "rutina": rid,
+                       "last": next((ln for ln in reversed(rec.get("tail") or []) if ln), "")}
+                self.fondo[rid] = job
+            if job is None or event != "end" or job.get("noticed"):
+                job = None if event == "end" else job
+            else:
+                job["noticed"] = True
+        if adopt:
+            self.log(f"  {rid}: el comando de fondo sigue tras reiniciar: {job['text'][:60]}")
+            _store("task_state", f"fondo:{rid}", "running", text=job["text"], kind="fondo", source=job.get("task"))
+        if event == "end" and job is not None:
+            if rec.get("state") == "cancelled":
+                job["stop"].set()
+            self._fondo_end(job, self._rutina_result(rec))
+
     def _long_tool(self, task: Task, name: str, args: dict) -> dict:
         """A shell command in its own thread. The task waits for it (and «para» kills it at once); if it is still
         running after fondo_s, it goes on in the background (fondo: f1, f2…): the task is told so, answers now and
         the user gets a notice when it ends. Nothing keeps a task (or him) waiting behind a long build."""
+        if self._as_rutina(task, args):
+            res = self._long_rutina(task, args)
+            if res is not None:
+                return res
         job = {"stop": threading.Event(), "detached": False, "last": "", "t0": time.monotonic(), "text":
                str(args.get("comando") or "")[:200], "task": task.id, "state": "running"}
         box: dict = {}

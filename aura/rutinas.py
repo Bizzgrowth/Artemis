@@ -19,6 +19,11 @@ Push to Aura (all called from one notifier thread, never the reactor; marshal to
                       coalesced (per id+kind >= 4 s apart; > 5 urgent in 5 s -> one "batch")
     set_listener(fn)  same signature, every state change (semáforo UI), not rate-limited
     watch(..., on_event=fn) fn(kind, data) per monitor
+    set_fondo_hook(fn) fn(event, data) for the engine's background commands (kind="fondo": a `comando` that the
+                      engine runs as a job so it survives an Aura restart): "reattached" (Aura restarted and the
+                      command still runs) and "end" (with its state, rc and last lines). Those jobs send nothing to the
+                      notifier, the listener or the store: the engine owns their notice and their «fondo:<id>» row.
+                      Events before the hook is set wait for it.
 Permissions: set_permit(fn(category, summary, task) -> bool); categories in CATEGORY / category(name, args).
 Store: store.task_state("rutina:<id>", state, ...) and store.event("rutina", ...) when store.py imports.
 
@@ -108,6 +113,10 @@ _NOTIFIER = None
 _LISTENER = None
 _PERMIT = None
 _WINDOW_HOOK = None
+_FONDO_HOOK = None
+_FONDO_PENDING: list = []  # fondo events that came before the engine set its hook (startup re-attach)
+_FONDO_LOCK = threading.Lock()
+FONDO = "fondo"  # kind of the engine's background commands (see set_fondo_hook)
 
 
 def set_notifier(fn) -> None:
@@ -132,6 +141,31 @@ def set_window_hook(fn) -> None:
     """fn(title_regex, on_match(title)) -> cancel(): MANOS/MOTOR wire Wnck 'window-opened' on the GTK thread."""
     global _WINDOW_HOOK
     _WINDOW_HOOK = fn
+
+
+def set_fondo_hook(fn) -> None:
+    """fn(event, data) for the engine's background commands (kind "fondo"): event "reattached" or "end", data =
+    {"rec": the job's record (with "tail"), "orphan": it ended while Aura was closed}. From the notifier thread;
+    events that came before (a restart re-attaches before the engine exists) are delivered now, here."""
+    global _FONDO_HOOK
+    with _FONDO_LOCK:
+        _FONDO_HOOK = fn
+        pending, _FONDO_PENDING[:] = list(_FONDO_PENDING), []
+    for ev, data in pending if fn else []:
+        try:
+            fn(ev, data)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _fondo_deliver(ev: str, data: dict) -> None:
+    with _FONDO_LOCK:
+        fn = _FONDO_HOOK
+        if fn is None:
+            _FONDO_PENDING.append((ev, data))
+            del _FONDO_PENDING[:-50]
+            return
+    fn(ev, data)
 
 
 # ------------------------------------------------------------------ small helpers
@@ -506,6 +540,9 @@ class _Notifier:
         if what == "cb":
             self._call(cb, kind, data)
             return
+        if what == FONDO:
+            self._call(_fondo_deliver, kind, data)
+            return
         now = time.time()
         if urgent:
             while self.sent and now - self.sent[0] > BURST[1]:
@@ -751,6 +788,8 @@ class Manager:
 
     # ---- events out
     def _db(self, rec: dict, state: str | None = None, text: str = "", data: dict | None = None) -> None:
+        if rec.get("kind") == FONDO:  # the engine writes its «fondo:<id>» row and events itself
+            return
         key = f"rutina:{rec['id']}"
         try:
             if _store is not None:
@@ -779,6 +818,10 @@ class Manager:
             rec["summary"] = text
         self.save_now = True
         self._db(rec, state, text)
+        if rec.get("kind") == FONDO:  # no routine card nor routine notice: only the engine hears it
+            if state in ENDED:
+                self._fondo_push(rec, "end")
+            return
         d = {"state": state, "color": SEMAFORO[state], "name": rec.get("name"), "type": rec.get("type"),
              "task": rec.get("task"), **(data or {})}
         self.notify.push(("listen", rec["id"], kind or state, text or STATE_ES[state], d, False, None))
@@ -788,6 +831,10 @@ class Manager:
     def _emit(self, rec: dict, kind: str, text: str, data: dict | None = None, notify: bool = True,
               urgent: bool = False) -> None:
         """A non-state event (line match, progress, stall, monitor fire)."""
+        if rec.get("kind") == FONDO:
+            if kind == "reattached":
+                self._fondo_push(rec, "reattached")
+            return
         self._db(rec, None, text, {"kind": kind, **(data or {})})
         d = {"state": rec["state"], "color": SEMAFORO[rec["state"]], "name": rec.get("name"),
              "type": rec.get("type"), "task": rec.get("task"), **(data or {})}
@@ -797,6 +844,13 @@ class Manager:
             self.notify.push(("cb", rec["id"], kind, text, {"text": text, **d}, False, cb))
         if notify:
             self.notify.push(("notify", rec["id"], kind, text, d, urgent, None))
+
+    def _fondo_push(self, rec: dict, ev: str) -> None:
+        r = dict(rec)
+        rt = self.rt.get(rec["id"]) or {}
+        if "ring" in rt:
+            r["tail"] = list(rt["ring"])
+        self.notify.push((FONDO, rec["id"], ev, "", {"rec": r, "orphan": bool(rec.get("orphan"))}, False, None))
 
     # ---- startup / re-attach
     def _startup(self) -> None:
@@ -845,6 +899,7 @@ class Manager:
                 return
         self._job_read(rec, final=True)
         rc = self._rc_file(rec)
+        rec["orphan"] = True
         self._finish(rec, rc, orphan=True)
 
     # ---- inotify plumbing
@@ -940,11 +995,17 @@ class Manager:
         return rid
 
     def _pump(self) -> None:
-        running = sum(1 for r in self.items.values() if r["type"] == "job" and r["state"] == "running")
+        """Queued jobs start while fewer than MAX_RUNNING run. The engine's commands (kind fondo) never wait: the
+        user is waiting for them (they only become background work after fondo_s) and they do not count."""
+        running = sum(1 for r in self.items.values() if r["type"] == "job" and r["state"] == "running"
+                      and r.get("kind") != FONDO)
         for rec in sorted((r for r in self.items.values() if r["type"] == "job" and r["state"] == "queued"),
                           key=lambda r: r["created"]):
+            if rec.get("kind") == FONDO:
+                self._spawn(rec)
+                continue
             if running >= MAX_RUNNING:
-                break
+                continue
             self._spawn(rec)
             running += 1
 
@@ -1337,8 +1398,9 @@ class Manager:
                     except OSError:
                         pass
                 self.later(KILL_GRACE, self._signal_session, sid, signal.SIGKILL, -1)
-        # keep the log only if it is large (the ring buffer and the summary are in the table / store)
-        if rec.get("log") and rec.get("bytes", 0) < LOG_KEEP and not rec.get("truncated"):
+        # keep the log only if it is large (the ring buffer and the summary are in the table / store); the engine's
+        # commands keep it: the engine reads the whole output (comando's result) and deletes it
+        if rec.get("log") and rec.get("bytes", 0) < LOG_KEEP and not rec.get("truncated") and rec.get("kind") != FONDO:
             try:
                 os.unlink(rec["log"])
             except OSError:
@@ -1978,8 +2040,9 @@ class Manager:
         return f"{r['id']} «{_short(r['name'], 34)}»: {st}"
 
     def summary(self, limit: int = 200) -> str:
-        """Compact text of active routines for the engine's [Tareas ahora] block (<= limit chars, '' if none)."""
-        act = sorted(self.active(), key=lambda r: r["created"])
+        """Compact text of active routines for the engine's [Tareas ahora] block (<= limit chars, '' if none).
+        The engine's background commands (kind fondo) are listed by the engine itself."""
+        act = sorted((r for r in self.active() if r.get("kind") != FONDO), key=lambda r: r["created"])
         if not act:
             return ""
         now = time.time()
