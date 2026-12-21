@@ -254,7 +254,8 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       (test_conectores con servidores falsos en Windows y Linux; Secret Service sin probar: WSL no tiene llavero)
 - [~] Una herramienta compacta para el motor (no 100 herramientas en el prompt): descubrir y usar acciones bajo
       demanda; las acciones de riesgo (enviar, borrar, pagar) pasan por los 3 modos.
-      (`conector`, 330 caracteres; falta registrarla en aura_app)
+      (`conector`: registrada en aura_app en Windows y Linux; su descripción lista lo conectado. Probado real 20/12:
+      calendario, correos sin leer y notificaciones de GitHub por voz, 2 llamadas y ~3 s cada una, 0,0005 USD)
 - [~] Ajustes → Conectores: un botón por servicio, estado, desconectar. (test_conectores_ajustes, Qt sin pantalla)
 - [ ] Probar cada conector con una cuenta real cuando Jonathan conecte la suya; sin eso queda [~].
 - [x] Google con cuenta real (20/12): app OAuth «Aura» en el proyecto BidStimate de solopvppro@gmail.com (modo
@@ -275,6 +276,10 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       últimos minutos, durante una tarea que el usuario pidió), lo escribe y sigue; nunca lo dice en voz alta ni lo
       reenvía. Probado a mano el 20/12 con Vercel (2 códigos leídos con el conector de Gmail; Vercel conectado y
       validado: proyectos y despliegues). Falta: acción propia «codigo» en Gmail/Outlook y que el motor la use sola.
+- [x] Notion con cuenta real (20/12): MCP oficial; Aura entró con el código de correo que leyó de Gmail; búsqueda OK.
+- [~] Los 9 sin vía (20/12): Asana, HubSpot y Figma con clave (hechos, sin cuenta real); Shopify espera publicar el
+      documento CIMD de BizzGrowth; Spotify espera registrar su app (client_id); Slack y Zoom piden app revisada
+      (Marketplace / App Review); Box sin vía sin secreto; Keep sin API para cuentas personales.
 - [x] Vercel con cuenta real (20/12): clave «Aura» de 1 año, todos los proyectos; proyectos y despliegues leídos.
 - [ ] Microsoft: SoloPvPPro@hotmail.com no tiene directorio; Entra dice «La capacidad de crear aplicaciones fuera de
       un directorio está en desuso. Para obtener su propio directorio, puede unirse al programa para desarrolladores

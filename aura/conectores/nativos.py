@@ -207,6 +207,27 @@ def gm_buscar(c: Ctx, a: dict) -> str:
     return "\n".join(out)
 
 
+def gm_contar(c: Ctx, a: dict) -> str:
+    """How many: unread in the inbox exactly (the inbox label's counters: one call, no message read), else Gmail's
+    estimate for a search. «¿cuántos correos sin leer tengo?» must not be answered by counting a page of 8."""
+    q = " ".join(str(a.get("q") or a.get("buscar") or "").split())
+    if _fold_q(q) in ("", "is:unread", "is:unread in:inbox", "in:inbox is:unread", "label:unread",
+                      "label:inbox is:unread"):
+        j = c.json("GET", f"{GM}/labels/INBOX")
+        return (f"Sin leer en la bandeja de entrada: {j.get('messagesUnread', 0)} correos "
+                f"({j.get('threadsUnread', 0)} conversaciones) de {j.get('messagesTotal', 0)}.")
+    j = c.json("GET", f"{GM}/messages", params={"q": q, "maxResults": 500, "fields": "resultSizeEstimate,"
+                                                                                       "nextPageToken,messages/id"})
+    n = len(j.get("messages") or [])
+    if j.get("nextPageToken"):
+        return f"Más de {n} correos para «{q}» (Gmail estima {j.get('resultSizeEstimate', n)})."
+    return f"{n} correos para «{q}»."
+
+
+def _fold_q(q: str) -> str:
+    return " ".join(q.lower().split())
+
+
 def _gm_cuerpo(p: dict) -> tuple[str, list[str]]:
     texto, htmls, adj = [], [], []
 
@@ -786,9 +807,11 @@ def gh_comentar(c: Ctx, a: dict) -> str:
 
 
 def gh_notificaciones(c: Ctx, a: dict) -> str:
-    j = _gh(c, "GET", "/notifications", params={"per_page": _n(a, "max", 15, 50)})
-    return "\n".join(f"{n.get('repository', {}).get('full_name', '')} · {n.get('subject', {}).get('type', '')} · "
-                     f"{n.get('subject', {}).get('title', '')} · {n.get('reason', '')}" for n in j) or "Sin notificaciones."
+    tope = _n(a, "max", 15, 50)
+    j = _gh(c, "GET", "/notifications", params={"per_page": tope})
+    txt = "\n".join(f"{n.get('repository', {}).get('full_name', '')} · {n.get('subject', {}).get('type', '')} · "
+                    f"{n.get('subject', {}).get('title', '')} · {n.get('reason', '')}" for n in j) or "Sin notificaciones."
+    return txt + (f"\n(Mostré {tope}: puede haber más.)" if len(j) >= tope else "")  # never «tienes 10» for 40
 
 
 # ------------------------------------------------------------------ Render, Vercel (personal key)
@@ -953,6 +976,7 @@ def obsidian_bovedas() -> list[str]:
 ACCIONES: dict[str, dict[str, tuple]] = {
     "gmail": {
         "buscar": ("lectura", gm_buscar, "q (sintaxis de Gmail: from:, is:unread…), max", "busca correos"),
+        "contar": ("lectura", gm_contar, "q? (sin q: sin leer de la bandeja)", "cuántos correos (exacto sin leer)"),
         "leer": ("lectura", gm_leer, "id", "lee un correo"),
         "borrador": ("cuenta_cambio", gm_borrador, "para, asunto, texto, cc?, responde_a?", "guarda un borrador"),
         "enviar": ("enviar", gm_enviar, "para, asunto, texto, cc? | borrador", "envía un correo o un borrador"),
@@ -1059,3 +1083,10 @@ def categoria(adaptador: str, accion: str, a: dict) -> str | None:
     if accion == "crear" and adaptador in ("gcalendar", "outlook_calendario") and _lista(a.get("invitados")):
         return "enviar"  # the guests get an invitation
     return cat
+
+
+# Asana, HubSpot, Figma (personal keys) and Spotify live in nativos_extra.py; same table, merged here.
+from .nativos_extra import ACCIONES as _ACCIONES_EXTRA  # noqa: E402
+
+for _k, _v in _ACCIONES_EXTRA.items():
+    ACCIONES.setdefault(_k, _v)

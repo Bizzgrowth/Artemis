@@ -133,7 +133,8 @@ class Fila:
             self._campo_clave()
             self.clave_box.show()
             self.clave.setFocus()
-            self.mensaje = (f"Crea la clave en la página que se abrió y pégala aquí (se guarda en el "
+            pasos = f" ({svc['clave_pasos']})" if svc.get("clave_pasos") else ""
+            self.mensaje = (f"Crea la clave en la página que se abrió{pasos} y pégala aquí (se guarda en el "
                             f"{boveda.backend_texto()}).")
             self.pintar()
             return

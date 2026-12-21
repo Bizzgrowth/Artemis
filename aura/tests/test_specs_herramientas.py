@@ -1,5 +1,5 @@
 """Every tool the model sees has a real parameter schema: the late tools (navegador, medios, novedades,
-aura_interfaz) build theirs with desktop.P. Until 1.5.0 the desktop modules did not re-export P, so those specs
+aura_interfaz; conector from conectores) build theirs with desktop.P or their own. Until 1.5.0 the desktop modules did not re-export P, so those specs
 went out with "parameters": null and the model called navegador with {} first on every browser task (one wasted
 model call each). Also: the streamed tool call is assembled exactly as DeepSeek sends it (raw SSE captured in a
 real run with `correr.py --real --depurar`), so a {} really is the model's, not ours.
@@ -33,12 +33,14 @@ def register_late_tools() -> list[str]:
     """What the app registers at startup (aura_app), with the browser extension taken as connected."""
     import aura_browser
     import cambios
+    import conectores
     import medios
     aura_browser.available = lambda fresh=False: True
     aura_browser.register(desktop)
     medios.register(desktop)
+    conectores.register(desktop)
     cambios.register(desktop)
-    names = ["navegador", "medios", "novedades"]
+    names = ["navegador", "medios", "conector", "novedades"]
     try:  # whichever interface this Python can import (Qt everywhere, GTK on Linux)
         from ui_qt import interfaz
         interfaz.register(desktop, None)
@@ -71,6 +73,11 @@ def test_every_spec_has_parameters():
     acc = ((nav.get("properties") or {}).get("accion") or {}).get("description", "")
     check("navegador's accion lists its actions", "leer" in acc and "pestañas" in acc, acc[:80])
     check("medios requires url", ((specs.get("medios") or {}).get("parameters") or {}).get("required") == ["url"])
+    con = specs.get("conector") or {}
+    check("conector: servicio, accion, args", set(((con.get("parameters") or {}).get("properties") or {})) ==
+          {"servicio", "accion", "args"})
+    check("conector: offered as a read tool that runs beside the hands", desktop.tool_class("conector") == "read"
+          and "conector" in desktop.THREAD_SAFE)
 
 
 def _chunk(delta: dict, finish=None, usage=None) -> bytes:

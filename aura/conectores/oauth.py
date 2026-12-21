@@ -32,6 +32,11 @@ PAGINA_MAL = ("<!doctype html><html lang=es><meta charset=utf-8><title>Aura</tit
               "place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2>No se conectó</h2>"
               "<p style='opacity:.7'>{motivo}</p><p style='opacity:.7'>Puedes cerrar esta pestaña y volver a "
               "intentarlo desde Aura.</p></div></body></html>")
+PAGINA_DUDA = ("<!doctype html><html lang=es><meta charset=utf-8><title>Aura</title>"
+               "<body style='font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8ea;display:grid;"
+               "place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2>Permiso recibido</h2>"
+               "<p style='opacity:.7'>Vuelve a Aura: ella te dirá si {servicio} quedó conectado.</p></div></body>"
+               "</html>")
 
 
 def pkce() -> tuple[str, str]:
@@ -55,7 +60,11 @@ def con_caducidad(tok: dict) -> dict:
 # ------------------------------------------------------------------ loopback redirect
 class Loopback:
     """A one-shot HTTP server on 127.0.0.1 (and ::1 when the redirect says «localhost») that waits for the
-    provider's redirect: ?code=…&state=… . Anything else gets a 404; a wrong state is refused."""
+    provider's redirect: ?code=…&state=… . Anything else gets a 404; a wrong state is refused.
+
+    The page for a code is held until the caller says how it ended (responder): the code is exchanged and the token
+    checked (e.g. the permissions really granted) first, so the browser never says «Conectado» for a connection
+    that then fails."""
 
     def __init__(self, host: str = "127.0.0.1", ruta: str = "/callback", servicio: str = "El servicio",
                  puerto: int = 0):
@@ -63,8 +72,12 @@ class Loopback:
         self.ruta = ruta if ruta.startswith("/") else "/" + ruta
         self.servicio = servicio
         self.state = ""
+        self.espera_pagina = 120.0  # how long the browser's page waits for the caller's verdict
         self._ev = threading.Event()
         self._res: dict = {}
+        self._veredicto = threading.Event()
+        self._pagina = ""
+        self._servida = threading.Event()
         padre = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -92,8 +105,12 @@ class Loopback:
                 if not q.get("code"):
                     self._html(400, PAGINA_MAL.format(motivo="Faltó el código de autorización."))
                     return
-                self._html(200, PAGINA_OK.format(servicio=html.escape(padre.servicio)))
                 padre._fin({"code": q["code"], "iss": q.get("iss", "")})
+                padre._veredicto.wait(padre.espera_pagina)  # exchange + checks first (autorizar → responder)
+                try:
+                    self._html(200, padre._pagina or PAGINA_DUDA.format(servicio=html.escape(padre.servicio)))
+                finally:
+                    padre._servida.set()
 
             def _html(self, code: int, body: str):
                 b = body.encode("utf-8")
@@ -130,6 +147,18 @@ class Loopback:
             self._res = res
             self._ev.set()
 
+    def responder(self, ok: bool, motivo: str = "") -> None:
+        """The page the browser gets for the code: «Conectado» only when ok (once; later calls are ignored)."""
+        if self._veredicto.is_set():
+            return
+        self._pagina = (PAGINA_OK.format(servicio=html.escape(self.servicio)) if ok else
+                        PAGINA_MAL.format(motivo=html.escape(motivo or "No se completó la conexión.")))
+        self._veredicto.set()
+
+    def esperar_pagina(self, timeout: float = 3.0) -> bool:
+        """True once the browser got its page (after responder)."""
+        return self._servida.wait(timeout)
+
     def esperar(self, timeout: float, cancelar=None) -> dict:
         fin = time.monotonic() + timeout
         try:
@@ -154,9 +183,12 @@ class Loopback:
 
 def autorizar(meta: dict, client_id: str, scopes: list[str] | str, *, servicio: str = "El servicio",
               client_secret: str = "", recurso: str = "", extra: dict | None = None, abrir=None,
-              timeout: float = 300.0, host: str = "127.0.0.1", loop: Loopback | None = None, cancelar=None) -> dict:
+              timeout: float = 300.0, host: str = "127.0.0.1", loop: Loopback | None = None, cancelar=None,
+              validar=None) -> dict:
     """Authorization code + PKCE. meta: {authorization_endpoint, token_endpoint}. abrir(url) shows the consent page
-    (default: the system browser). Returns the token response with expires_at."""
+    (default: the system browser; called on its own thread, so a browser that waits for the page never blocks the
+    exchange). validar(tok) may raise ErrorConector (e.g. fewer permissions than asked): the browser's page then says
+    why instead of «Conectado». Returns the token response with expires_at."""
     if not meta.get("authorization_endpoint") or not meta.get("token_endpoint"):
         raise ErrorConector("El servicio no publica dónde pedir permiso (faltan los endpoints de OAuth).")
     loop = loop or Loopback(host=host, servicio=servicio)
@@ -172,27 +204,53 @@ def autorizar(meta: dict, client_id: str, scopes: list[str] | str, *, servicio: 
     q.update(extra or {})
     sep = "&" if "?" in meta["authorization_endpoint"] else "?"
     url = meta["authorization_endpoint"] + sep + urllib.parse.urlencode(q)
+    fallo: list[Exception] = []
+
+    def _abrir():
+        try:
+            (abrir or webbrowser.open)(url)
+        except Exception as e:  # noqa: BLE001
+            fallo.append(e)
+    hilo = threading.Thread(target=_abrir, daemon=True, name="aura-oauth-abrir")
+    hilo.start()
     try:
-        (abrir or webbrowser.open)(url)
-    except Exception as e:  # noqa: BLE001
-        loop.cerrar()
-        raise ErrorConector(f"No pude abrir el navegador: {e}") from None
-    res = loop.esperar(timeout, cancelar)
+        res = loop.esperar(timeout, lambda: bool(fallo) or (cancelar is not None and cancelar()))
+    except ErrorConector:
+        if fallo:
+            raise ErrorConector(f"No pude abrir el navegador: {fallo[0]}") from None
+        raise
     if res.get("error"):
         raise ErrorConector(res.get("motivo") or "No se dio el permiso.")
-    if res.get("iss") and meta.get("issuer") and res["iss"] != meta["issuer"]:  # RFC 9207 mix-up defence
-        raise ErrorConector("La respuesta vino de otro servidor de autorización; no la usé.")
-    form = {"grant_type": "authorization_code", "code": res["code"], "redirect_uri": loop.redirect_uri,
-            "client_id": client_id, "code_verifier": verifier}
-    if client_secret:
-        form["client_secret"] = client_secret
-    if recurso:
-        form["resource"] = recurso
-    r = pedir("POST", meta["token_endpoint"], form=form)
-    tok = r.json()
-    if not r.ok or not isinstance(tok, dict) or not tok.get("access_token"):
-        raise ErrorConector(explica(r, "No pude canjear el permiso"))
-    return con_caducidad(tok)
+    ok = False
+    try:
+        if res.get("iss") and meta.get("issuer") and res["iss"] != meta["issuer"]:  # RFC 9207 mix-up defence
+            raise ErrorConector("La respuesta vino de otro servidor de autorización; no la usé.")
+        form = {"grant_type": "authorization_code", "code": res["code"], "redirect_uri": loop.redirect_uri,
+                "client_id": client_id, "code_verifier": verifier}
+        if client_secret:
+            form["client_secret"] = client_secret
+        if recurso:
+            form["resource"] = recurso
+        r = pedir("POST", meta["token_endpoint"], form=form)
+        tok = r.json()
+        if not r.ok or not isinstance(tok, dict) or not tok.get("access_token"):
+            raise ErrorConector(explica(r, "No pude canjear el permiso"))
+        tok = con_caducidad(tok)
+        if validar is not None:
+            validar(tok)
+        ok = True
+        return tok
+    except ErrorConector as e:
+        loop.responder(False, str(e))
+        raise
+    except Exception as e:  # noqa: BLE001  (never a token in the page: only the type)
+        loop.responder(False, f"Falló la conexión ({type(e).__name__}).")
+        raise
+    finally:
+        if ok:
+            loop.responder(True)
+        loop.esperar_pagina(3.0)  # the browser shows the truth before Aura says it
+        hilo.join(2.0)
 
 
 def dispositivo(meta: dict, client_id: str, scopes: list[str] | str, *, avisar=None, timeout: float = 600.0,

@@ -29,6 +29,15 @@ _clientes_mcp: dict[str, mcp.Cliente] = {}
 _en_curso: dict[str, dict] = {}  # service id -> {"texto": progress for the UI, "cancelar": Event}
 BASE_PRUEBAS: dict[str, str] = {}  # tests: real API origin -> fake server origin
 ABRIR = webbrowser.open  # the system browser (tests: a recorder; nothing opens on screen)
+AL_CAMBIAR: list = []  # called after a service is connected or disconnected (the engine tool's description)
+
+
+def _avisar_cambio() -> None:
+    for f in list(AL_CAMBIAR):
+        try:
+            f()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _fold(t: str) -> str:
@@ -294,21 +303,26 @@ def _conectar_oauth(svc, abrir, avisar, cancelar, timeout) -> str:
     cid, sec = cliente_oauth(svc["proveedor"])
     meta = _meta_oauth(svc)
     scopes = _scopes_cuenta(svc)
+
+    def guardar_y_comprobar(tok: dict) -> None:
+        """Before the browser's page is answered (autorizar holds it): keep the grant (the account's other services
+        use it too) and refuse one without this service's permissions, so the page says so instead of «Conectado»."""
+        tok["scopes_pedidos"] = scopes
+        boveda.guardar_json(cuenta(svc), tok)
+        if _scopes_negados(svc, tok):  # Google shows one checkbox per service: an unticked one still "succeeds"
+            raise ErrorConector(f"{p.get('nombre') or svc['nombre']} no dio permiso para {svc['nombre']}. Vuelve a "
+                                "conectar y marca la casilla de " + svc["nombre"] + " antes de «Continuar».")
+
     if p.get("flujo") == "dispositivo":
         def aviso(code, uri):
             _progreso(svc["id"], f"Escribe el código {code} en {uri}", avisar)
         tok = oauth.dispositivo(meta, cid, scopes, avisar=aviso, abrir=abrir, cancelar=cancelar, timeout=timeout)
+        guardar_y_comprobar(tok)  # the device page is GitHub's own: nothing of ours to correct there
     else:
         _progreso(svc["id"], "Esperando tu permiso en el navegador…", avisar)
         tok = oauth.autorizar(meta, cid, scopes, servicio=svc["nombre"], client_secret=sec,
                               extra=p.get("extra_auth") or {}, abrir=abrir, timeout=timeout,
-                              host=p.get("loopback") or "127.0.0.1", cancelar=cancelar)
-    tok["scopes_pedidos"] = scopes
-    boveda.guardar_json(cuenta(svc), tok)
-    faltan = _scopes_negados(svc, tok)
-    if faltan:  # Google shows one checkbox per service: an unticked one still "succeeds" without that permission
-        raise ErrorConector(f"{p.get('nombre') or svc['nombre']} no dio permiso para {svc['nombre']}. Vuelve a "
-                            "conectar y marca la casilla de " + svc["nombre"] + " antes de «Continuar».")
+                              host=p.get("loopback") or "127.0.0.1", cancelar=cancelar, validar=guardar_y_comprobar)
     return _usuario_oauth(svc, tok["access_token"])
 
 
@@ -435,6 +449,7 @@ def conectar(sid: str, *, abrir=None, avisar=None, clave: str = "", carpeta: str
         if via == "local":
             info["carpeta"] = usuario
         _set_st(sid, info)
+        _avisar_cambio()
         return f"{svc['nombre']} conectado" + (f" ({usuario})" if usuario and via != "local" else "") + "."
     finally:
         _en_curso.pop(sid, None)
@@ -457,6 +472,7 @@ def desconectar(sid: str) -> str:
     otros = [s for s in servicios() if s["id"] != sid and cuenta(s) == c and conectado(s["id"])]
     _set_st(sid, None)
     _clientes_mcp.pop(sid, None)
+    _avisar_cambio()
     if otros:
         return (f"{svc['nombre']} desconectado. El permiso de la cuenta sigue para "
                 f"{', '.join(s['nombre'] for s in otros)}: desconéctalos también para retirarlo del todo.")

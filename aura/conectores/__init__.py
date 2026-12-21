@@ -20,6 +20,10 @@ from .red import ErrorConector  # noqa: F401
 __all__ = ["categoria", "conectados", "conectar", "conectado", "desconectar", "describir", "herramienta", "servicio",
            "servicios", "texto_estado", "ErrorConector", "TOOLS", "TOOL_CLASS", "register"]
 
+import re as _re
+
+from . import nativos as _nativos, nucleo as _nucleo
+
 DESCRIPCION = "Servicios por API (Gmail, Outlook, GitHub, Notion…): sin servicio los lista; accion=herramientas|conectar|<acción>."
 PARAMS = {"type": "object", "properties": {
     "servicio": {"type": "string"}, "accion": {"type": "string"}, "args": {"type": "string", "description": "JSON"}}}
@@ -28,9 +32,40 @@ TOOLS = {"conector": (herramienta, DESCRIPCION, PARAMS)}
 TOOL_CLASS = {"conector": "read"}  # no keyboard/mouse: runs in parallel with the hands
 
 
+def _params_cortos(p: str) -> str:
+    return ",".join(x.strip() for x in _re.sub(r"\s*\([^)]*\)", "", p).split(",") if x.strip())
+
+
+def descripcion() -> str:
+    """The spec's text: the base, plus each connected service with its actions (reads with their arguments), so
+    «¿cuántos correos sin leer tengo?» is one call (gmail contar), not list → actions → call. It changes only when a
+    service is connected or disconnected (the provider's prompt cache is rebuilt once then); with nothing connected
+    it is the bare base."""
+    partes = []
+    try:
+        for svc in conectados():
+            tabla = _nativos.ACCIONES.get(svc.get("adaptador") or "") or {}
+            if tabla:
+                acc = " ".join(f"{k}({_params_cortos(f[2])})" if f[0] == "lectura" else k for k, f in tabla.items())
+                partes.append(f"{svc['id']}: {acc}")
+            else:
+                partes.append(f"{svc['id']}: accion=herramientas")
+    except Exception:  # noqa: BLE001  (a broken state file never takes the tool away)
+        partes = []
+    if not partes:
+        return DESCRIPCION
+    return DESCRIPCION + " args JSON. Conectados (úsalos, no el navegador) → " + "; ".join(partes) + "."
+
+
 def register(desktop) -> None:
-    """Add the tool to the desktop registry at startup (read class, thread-safe: it never touches the UI)."""
-    desktop.TOOLS.update(TOOLS)
+    """Add the tool to the desktop registry at startup (read class, thread-safe: it never touches the UI); its
+    description follows what is connected (see descripcion)."""
+    def actualizar() -> None:
+        desktop.TOOLS["conector"] = (herramienta, descripcion(), PARAMS)
+
+    actualizar()
+    _nucleo.AL_CAMBIAR[:] = [f for f in _nucleo.AL_CAMBIAR if getattr(f, "__name__", "") != "actualizar"]
+    _nucleo.AL_CAMBIAR.append(actualizar)
     getattr(desktop, "TOOL_CLASS", {}).update(TOOL_CLASS)
     ts = getattr(desktop, "THREAD_SAFE", None)
     if isinstance(ts, set):

@@ -154,8 +154,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if S["auth_mode"] == "badstate":
                 state = "otro-" + state
             code = "code-" + secrets.token_hex(4)
+            dado = "openid email" if S["auth_mode"] == "parcial" else q.get("scope", "")  # a box left unticked
             S["codes"][code] = {"challenge": q["code_challenge"], "redirect": red, "client_id": cid,
-                                "scope": q.get("scope", ""), "resource": q.get("resource", "")}
+                                "scope": dado, "resource": q.get("resource", "")}
             loc = f"{red}?code={code}&state={urllib.parse.quote(state)}"
         self.send_response(302)
         self.send_header("Location", loc)
@@ -266,6 +267,8 @@ class H(http.server.BaseHTTPRequestHandler):
         S["api"].append((method, p, self._bearer()))
         if p == "/gmail/gmail/v1/users/me/messages" and method == "GET":
             return self._send(200, {"messages": [{"id": "m1"}, {"id": "m2"}]})
+        if p == "/gmail/gmail/v1/users/me/labels/INBOX" and method == "GET":
+            return self._send(200, {"id": "INBOX", "messagesTotal": 120, "messagesUnread": 37, "threadsUnread": 30})
         if p.startswith("/gmail/gmail/v1/users/me/messages/m") and method == "GET":
             i = p.rsplit("/", 1)[1]
             body = base64.urlsafe_b64encode("Hola Ana,\nla factura va adjunta.".encode()).decode()
@@ -358,6 +361,10 @@ def test_pkce_y_loopback():
 
 def test_google_oauth_pkce_refresh_revoke():
     S["auth_mode"] = "ok"
+    reg = types.SimpleNamespace(TOOLS={}, TOOL_CLASS={}, THREAD_SAFE=set())
+    conectores.register(reg)
+    check("description: nothing connected = the bare compact base",
+          reg.TOOLS["conector"][1] == conectores.DESCRIPCION)
     msg = nucleo.conectar("gmail", abrir=navegador, timeout=20)
     check("google: Gmail connects through PKCE + loopback", nucleo.conectado("gmail") and "ana@example.com" in msg, msg)
     check("google: the loopback page says «Conectado, ya puedes cerrar esta pestaña»",
@@ -374,7 +381,15 @@ def test_google_oauth_pkce_refresh_revoke():
     nucleo.conectar("gcalendar", abrir=navegador, timeout=20)
     sc = S["scope_pedido"][-1]
     check("google: second service asks the union of scopes", "gmail.modify" in sc and "calendar.events" in sc, sc)
+    d = reg.TOOLS["conector"][1]
+    check("description follows the connection: gmail and gcalendar with their read arguments, one call away",
+          "gmail: buscar(q,max) contar(q?)" in d and "gcalendar: proximos(dias=7,max,q?)" in d and "enviar" in d, d)
     # actions
+    r = conectores.herramienta({"servicio": "gmail", "accion": "contar", "args": '{"q": "is:unread"}'})
+    check("gmail contar: unread in the inbox, exact, from the label (no message read)",
+          r["ok"] and "37 correos" in r["text"] and S["api"][-1][1].endswith("/labels/INBOX"), r["text"])
+    r = conectores.herramienta({"servicio": "gmail", "accion": "contar", "args": '{"q": "from:luis"}'})
+    check("gmail contar: a search counts its ids", r["ok"] and r["text"].startswith("2 correos"), r["text"])
     r = conectores.herramienta({"servicio": "gmail", "accion": "buscar", "args": '{"q": "is:unread"}'})
     check("gmail buscar: lists ids, sender, subject, unread", r["ok"] and "m1" in r["text"] and "Factura m1" in r["text"]
           and "NO LEÍDO" in r["text"], r["text"][:200])
@@ -415,6 +430,7 @@ def test_google_oauth_pkce_refresh_revoke():
           rt in S["revoked"] and boveda.leer_json("google") is None and "retiró" in m2, m2)
     r = conectores.herramienta({"servicio": "gmail", "accion": "buscar"})
     check("after disconnect: a call says it is not connected", not r["ok"] and "no está conectado" in r["text"])
+    check("description: back to the base after disconnecting", reg.TOOLS["conector"][1] == conectores.DESCRIPCION)
 
 
 def test_oauth_rechazos():
@@ -432,6 +448,18 @@ def test_oauth_rechazos():
     except ErrorConector as e:
         check("state mismatch: refused, nothing exchanged", "no corresponde" in str(e) and not nucleo.conectado("gtasks"),
               str(e))
+    S["auth_mode"] = "parcial"
+    navegador.ultima = ""
+    try:
+        nucleo.conectar("gtasks", abrir=navegador, timeout=20)
+        check("fewer permissions than asked: refused", False)
+    except ErrorConector as e:
+        check("fewer permissions than asked: refused, not connected", "no dio permiso" in str(e) and
+              not nucleo.conectado("gtasks"), str(e))
+    check("fewer permissions: the browser page tells the truth (no «Conectado»)",
+          "No se conectó" in navegador.ultima and "no dio permiso" in navegador.ultima
+          and "Conectado, ya puedes" not in navegador.ultima, navegador.ultima[-200:])
+    boveda.borrar("google")
     S["auth_mode"] = "ok"
     try:
         nucleo.conectar("gtasks", abrir=lambda u: None, timeout=1.2)

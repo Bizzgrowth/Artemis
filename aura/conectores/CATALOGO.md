@@ -19,14 +19,14 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 
 | Servicio | Vía | Clics | Qué hace BizzGrowth una vez | Qué puede Aura | Estado |
 |---|---|---|---|---|---|
-| Gmail | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | buscar, leer, borrador, enviar, responder, papelera, marcar leído | implementado; pendiente de cuenta real |
+| Gmail | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | buscar, contar (sin leer exacto), leer, borrador, enviar, responder, papelera, marcar leído | implementado; pendiente de cuenta real |
 | Google Calendar | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | próximos eventos, crear (con invitados los avisa), borrar | implementado; pendiente de cuenta real |
 | Google Drive | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | buscar, leer texto (Docs/Sheets/txt), descargar | implementado; pendiente de cuenta real |
 | Google Docs | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | leer un documento, crear documentos | implementado; pendiente de cuenta real |
 | Google Sheets | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | leer celdas, añadir filas | implementado; pendiente de cuenta real |
 | Google Contactos | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | buscar contactos (correo, teléfono) | implementado; pendiente de cuenta real |
 | Google Tasks | API + OAuth | 2 | La app de Google de BizzGrowth (una sola para todos los servicios de Google). | listas, tareas, crear, completar | implementado; pendiente de cuenta real |
-| Google Keep | — | — | Nada que hacer: no hay vía para cuentas personales. | Google no ofrece la API de Keep a cuentas personales (solo a empresas de Workspace con delegación de dominio). | pendiente |
+| Google Keep | — | — | Nada que hacer: no hay vía oficial para cuentas personales. | Su API es solo para administradores de Google Workspace (delegación de dominio) y los MCP oficiales de Workspace no incluyen Keep ([fuente](https://developers.google.com/workspace/keep/api/guides), [MCP de Workspace](https://developers.google.com/workspace/tools-safety)). | pendiente |
 | Outlook (correo) | API + OAuth | 2 | La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365). | buscar, leer, borrador, enviar, responder, papelera | implementado; pendiente de cuenta real |
 | Outlook Calendario | API + OAuth | 2 | La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365). | próximos eventos, crear | implementado; pendiente de cuenta real |
 | OneDrive | API + OAuth | 2 | La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365). | buscar, leer texto, descargar | implementado; pendiente de cuenta real |
@@ -41,7 +41,7 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 | Linear | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | issues, proyectos, comentarios | implementado; pendiente de cuenta real |
 | Jira y Confluence | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | Jira (issues) y Confluence (páginas) | implementado; pendiente de cuenta real |
 | Trello | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | tableros, listas, tarjetas | implementado; pendiente de cuenta real |
-| Asana | — | — | Registrar una «MCP app» en el developer console de Asana con redirect http://127.0.0.1/callback (y su client_id en el catálogo). | Su MCP (https://mcp.asana.com/v2/mcp) exige una app registrada; sin registro dinámico. | pendiente |
+| Asana | API + clave personal | 4 | Nada. (Su MCP no tiene registro dinámico y su OAuth solo acepta clientes con secreto: comprobado en sus metadatos.) | tus tareas, buscar, leer con comentarios, proyectos, crear, completar, comentar | implementado; pendiente de cuenta real |
 | Todoist | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | tareas y proyectos | implementado; pendiente de cuenta real |
 | ClickUp | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | tareas, listas, documentos | implementado; pendiente de cuenta real |
 | Airtable | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | bases, tablas, registros | implementado; pendiente de cuenta real |
@@ -49,24 +49,24 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 | Miro | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | leer y crear en pizarras | implementado; pendiente de cuenta real |
 | Lucid | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | buscar y crear diagramas | implementado; pendiente de cuenta real |
 | Canva | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | buscar y crear diseños | implementado; pendiente de cuenta real |
-| Figma | — | — | Solicitar entrar en el catálogo MCP de Figma con «Aura». | Su MCP (https://mcp.figma.com/mcp) solo acepta clientes aprobados por Figma. | pendiente |
+| Figma | API + clave personal | 6 | Nada para la clave. Para su MCP (2 clics): apuntar a «Aura» en la [lista de espera](https://form.asana.com/?k=kBG-ejRQTdY8x_H6a4vM3Q&d=10497086658021) de su catálogo MCP. | leer archivos (páginas, marcos), comentarios, comentar, exportar imágenes, proyectos y archivos | implementado; pendiente de cuenta real |
 | Typeform | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | formularios y respuestas | implementado; pendiente de cuenta real |
-| HubSpot | — | — | Ninguna vía de 1–3 clics hoy; revisar cuando HubSpot abra el registro. | Su MCP (https://mcp.hubspot.com) exige que cada cuenta cree una «MCP Auth App»; sin registro dinámico. | pendiente |
+| HubSpot | API + clave de servicio | ~10 | Nada: su MCP pide un «MCP connector» con secreto en cada cuenta y sus apps públicas canjean con secreto. La clave solo la crea un superadministrador o quien tenga herramientas de desarrollo. | buscar contactos, empresas y negocios, leer, crear contactos, notas | implementado; pendiente de cuenta real |
 | Intercom | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | conversaciones y contactos | implementado; pendiente de cuenta real |
 | Stripe | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | clientes, pagos, facturas, reembolsos (lo que cobra pasa siempre por tu aprobación) | implementado; pendiente de cuenta real |
 | PayPal | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | facturas, pedidos, transacciones | implementado; pendiente de cuenta real |
-| Shopify | — | — | Nada por ahora. | Cada tienda tiene su propio MCP y no hay uno de administración para clientes externos. | pendiente |
+| Shopify | MCP remoto (CIMD, sin registro) | 2 | Publicar el documento de cliente de Aura (CIMD, ver abajo). Su MCP está en acceso anticipado: si rechaza a Aura, pedir acceso de socio. | datos de tu tienda (pedidos, productos, clientes) por GraphQL de administración, temas | implementado (MCP + CIMD); pendiente del CIMD y de cuenta real |
 | Hostinger | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | dominios, DNS, VPS, hosting | implementado; pendiente de cuenta real |
 | Supabase | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | proyectos, tablas, SQL, funciones | implementado; pendiente de cuenta real |
 | Cloudflare | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | toda la API de Cloudflare (DNS, Workers…) | implementado; pendiente de cuenta real |
 | Netlify | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | sitios y despliegues | implementado; pendiente de cuenta real |
 | Sentry | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | errores, issues, proyectos | implementado; pendiente de cuenta real |
-| Slack | — | — | Crear la app de Slack «Aura» con PKCE y publicarla en el Slack Marketplace (revisión de Slack). | Su MCP (https://mcp.slack.com/mcp) solo admite apps publicadas en su Marketplace o internas del espacio. | pendiente |
+| Slack | — | — | App de Slack «Aura» con PKCE publicada en el Slack Marketplace (revisión de Slack); además, que nucleo admita un client_id fijo en un MCP. | Su MCP (https://mcp.slack.com/mcp) no tiene registro dinámico y solo admite apps del Marketplace o internas del espacio. | pendiente |
 | WhatsApp Business | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | configurar y enviar mensajes (ventana de 24 h o plantillas) | implementado; pendiente de cuenta real |
-| Zoom | — | — | Crear una app «General» con «Public Client OAuth» (PKCE, sin secreto) y pasar el App Review de Zoom. | Su MCP pide una app del Zoom Marketplace y pasar la revisión de Zoom. | pendiente |
+| Zoom | — | — | App «General» con cliente público (PKCE, sin secreto) y App Review de Zoom; además, que nucleo admita un client_id fijo en un MCP. | Su MCP solo admite clientes registrados a mano (sin registro dinámico ni CIMD). | pendiente |
 | Dropbox | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | buscar y leer archivos | implementado; pendiente de cuenta real |
-| Box | — | — | Nada que BizzGrowth pueda hacer por el usuario. | Su MCP necesita que un administrador de Box cree credenciales. | pendiente |
-| Spotify | — | — | Nada por ahora (Aura ya controla la música del equipo sin conector). | Sin MCP oficial; su API limita las apps no empresariales a 5 usuarios. | pendiente |
+| Box | — | — | Nada viable sin repartir un secreto. | Su MCP necesita una integración creada por un administrador de Box con secreto, su OAuth solo acepta clientes con secreto y los tokens de desarrollador duran 60 min. | pendiente |
+| Spotify | API + OAuth (PKCE) | 2 | La app de Spotify de BizzGrowth (sin secreto) y el nivel Business (empresa registrada + KYB). Hasta entonces: el dueño con Premium y 5 usuarios. | qué suena, buscar, reproducir, pausar, siguiente/anterior, tus listas (controlar necesita Premium) | implementado; pendiente de la app de BizzGrowth y de cuenta real |
 | Obsidian | local | 1 | Nada: es una carpeta de Markdown en tu equipo. | buscar, leer, crear notas, añadir al final | implementado y probado (carpeta local) |
 
 ## Lo que debe hacer Jonathan con las cuentas de BizzGrowth
@@ -119,13 +119,47 @@ con un token personal (3 clics).
 
 **Documento de cliente de Aura (CIMD), opcional y sin servidor.** Publica `conectores/cliente_aura.json` como archivo
 estático en `https://bizzgrowth.com/aura/cliente.json` (o GitHub Pages; su `client_id` debe ser su propia URL) y pon
-esa URL en `catalogo.json` → `cimd_url`. Los MCP que lo admiten (Vercel, ClickUp, Notion, Linear, Lucid…) aceptan
+esa URL en `catalogo.json` → `cimd_url`. Los MCP que lo admiten (Vercel, Shopify, ClickUp, Notion, Linear, Lucid…) aceptan
 entonces a Aura sin registro (Vercel podría pasar de clave a su MCP con 2 clics: su entrada a `"via": "mcp",
 "auth": "cimd", "url": "https://mcp.vercel.com"`). Pendiente de probar con cuenta real que acepten el
 puerto variable de 127.0.0.1.
 
-**Más adelante, si se quieren**: Slack (app con PKCE publicada en el Slack Marketplace, revisión de Slack), Asana
-(«MCP app» en su consola), Zoom (app pública con PKCE + App Review), Figma (pedir entrar en su catálogo MCP).
+**Spotify: una app, gratis, sin secreto.** https://developer.spotify.com/dashboard → *Create app*: «Aura», API *Web API*,
+redirect `http://127.0.0.1:8000/callback` (Spotify exige un puerto al registrarla; con PKCE acepta cualquier puerto de
+127.0.0.1 con la misma ruta, que es lo que usa Aura). Copia el **client_id** en `proveedores.spotify.client_id`. Nace en
+el nivel *Personal* (el dueño, con Premium, y 5 usuarios añadidos en *User Management*); para todos, pide el nivel
+*Business*: empresa registrada, verificación KYB y aprobación de la integración (desde el 12/2026 ya no exige 250 000
+usuarios) ([fuente](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers),
+[cambios](https://developer.spotify.com/documentation/web-api/references/changes/december-2026),
+[redirect](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)).
+
+**Shopify: solo el CIMD.** Su MCP de administración `https://setup.shopify.com/mcp` anuncia
+`client_id_metadata_document_supported` y clientes públicos (sin registro dinámico): con `cimd_url` publicado, 2 clics.
+Está en acceso anticipado ([fuente](https://shopify.dev/docs/api/shopify-mcp)); si su página de permiso rechaza a Aura,
+pedir acceso de socio en su [formulario](https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform).
+`https://mcp.shopify.com` (sin permiso) solo crea tiendas nuevas.
+
+**Más adelante, si se quieren** (necesitan además que `nucleo` admita un `client_id` fijo en un MCP; hoy solo registro
+dinámico o CIMD):
+- **Slack**: https://api.slack.com/apps → *Create New App* «Aura» → *OAuth & Permissions*: activar **PKCE** (cliente
+  público, irreversible; refresh tokens de 30 días), redirect `http://127.0.0.1/callback`, solo *user scopes*
+  (`search:read.public`, `channels:history`, `channels:read`, `chat:write`, `users:read`…) → *Manage Distribution* →
+  distribución pública → enviar al **Slack Marketplace** (revisión, gratis): su MCP solo admite apps del Marketplace o
+  internas ([fuente](https://docs.slack.dev/ai/slack-mcp-server/), [PKCE](https://docs.slack.dev/authentication/using-pkce)).
+  Sin Marketplace, la API web va con distribución pública pero leer historial queda en 1 petición/min y 15 mensajes
+  ([fuente](https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps)).
+- **Zoom**: https://marketplace.zoom.us → *Develop → Build App → General App* (user-managed) → activar el **cliente
+  público** (client_id sin secreto, PKCE), redirect `http://127.0.0.1/callback`, los scopes del MCP
+  (`meeting:read:search`, `meeting:write:meeting`, `cloud_recording:read:list_user_recordings`, `my_notes:read:content`…)
+  y publicarla con el **App Review** de Zoom (gratis) para otras cuentas
+  ([fuente](https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/),
+  [cliente público](https://developers.zoom.us/blog/public-pkce/)). Comprobar con la app real que su MCP acepta el
+  cliente público (sus metadatos aún anuncian solo clientes con secreto).
+- **Figma**: apuntar a «Aura» en la [lista de espera](https://form.asana.com/?k=kBG-ejRQTdY8x_H6a4vM3Q&d=10497086658021)
+  de su catálogo MCP: su servidor tiene registro dinámico pero solo para clientes aprobados
+  ([fuente](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation)).
+- **Asana, HubSpot, Box**: sin vía sin secreto hoy (sus servidores de autorización solo aceptan clientes
+  confidenciales); Asana y HubSpot ya van con clave personal.
 
 ## Texto de privacidad (para la web y para Google/Microsoft)
 > **Aura y tus cuentas conectadas.** Aura funciona en tu equipo. Cuando conectas un servicio (Gmail, Outlook,
@@ -151,7 +185,11 @@ para sus datos: [fuente](https://support.google.com/cloud/answer/13463817).)
 - `boveda.py`: tokens en el Administrador de credenciales de Windows (por partes si no caben) o el Secret Service de
   Linux; sin llavero, archivo cifrado solo para el usuario (0600) con la clave al lado (lo dice Ajustes).
 - `nativos.py`: acciones de Google, Microsoft Graph, Azure, GitHub, Render, Vercel y Obsidian.
+- `nativos_extra.py`: Asana, HubSpot y Figma (clave personal; Figma con la cabecera `X-Figma-Token`) y Spotify
+  (OAuth); su tabla se une a `nativos.ACCIONES`. Campo `clave_pasos` del catálogo: los pasos que Ajustes muestra al
+  pedir la clave.
 - `nucleo.py`: catálogo, estado (sin secretos, `conectores.json`), conectar/desconectar, la herramienta del motor y
   la categoría de riesgo de cada acción (`tasks.classify` → «enviar», «papelera», «borrado_permanente», «dinero»,
   «credenciales», «cuenta_cambio»).
-- Pruebas: `tests/test_conectores.py` y `tests/test_conectores_ajustes.py` (servidores falsos en 127.0.0.1).
+- Pruebas: `tests/test_conectores.py`, `tests/test_conectores_ajustes.py` y `tests/test_conectores_vias.py` (MCP con
+  CIMD, claves de Asana/HubSpot/Figma, OAuth de Spotify; servidores falsos en 127.0.0.1).

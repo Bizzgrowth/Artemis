@@ -66,6 +66,19 @@
    "perfil_campo": "login",
    "client_id": "Ov23liR6eyFYGZw4bzN8",
    "registro": "GitHub → Settings de la organización BizzGrowth → Developer settings → OAuth Apps → New OAuth App («Aura», homepage bizzgrowth.com, callback http://127.0.0.1/callback) → marcar «Enable Device Flow». Solo el client_id (público); el flujo de dispositivo no usa secreto."
+  },
+  "spotify": {
+   "nombre": "Spotify",
+   "autorizacion": "https://accounts.spotify.com/authorize",
+   "token": "https://accounts.spotify.com/api/token",
+   "revocar": "",
+   "revocar_manual": "https://www.spotify.com/account/apps/",
+   "perfil": "https://api.spotify.com/v1/me",
+   "perfil_campo": "display_name",
+   "scopes_base": [],
+   "loopback": "127.0.0.1",
+   "client_id": "",
+   "registro": "https://developer.spotify.com/dashboard → Create app: «Aura», API «Web API», redirect http://127.0.0.1:8000/callback (Spotify exige un puerto al registrarla; con PKCE acepta otro puerto en 127.0.0.1 con la misma ruta). Sin secreto (Authorization Code + PKCE). Luego pedir el nivel Business (empresa registrada, verificación KYB, aprobación de la integración); mientras tanto, nivel Personal: el dueño (con Premium) y 5 usuarios añadidos en User Management. El client_id va aquí (es público)."
   }
  },
  "servicios": [
@@ -85,7 +98,7 @@
     "google mail",
     "correo gmail"
    ],
-   "puede": "buscar, leer, borrador, enviar, responder, papelera, marcar leído",
+   "puede": "buscar, contar (sin leer exacto), leer, borrador, enviar, responder, papelera, marcar leído",
    "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
    "estado": "implementado; pendiente de cuenta real",
    "notas": "Scope restringido: hasta pasar la verificación restringida + evaluación CASA, solo para usuarios de prueba (máx. 100) y el permiso caduca cada 7 días."
@@ -219,12 +232,16 @@
    "nombre": "Google Keep",
    "grupo": "Google",
    "via": "no",
-   "motivo": "Google no ofrece la API de Keep a cuentas personales (solo a empresas de Workspace con delegación de dominio).",
+   "motivo": "Google no ofrece la API de Keep a cuentas personales: es solo para administradores de Google Workspace (cuenta de servicio con delegación de dominio), y sus servidores MCP oficiales de Workspace (Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, Tasks) no incluyen Keep.",
    "clics": 0,
    "puede": "",
-   "bizzgrowth": "Nada que hacer: no hay vía para cuentas personales.",
+   "bizzgrowth": "Nada que hacer: no hay vía oficial para cuentas personales (revisado el 20/12/2026; la última novedad de su API es de 2021).",
    "estado": "pendiente",
-   "fuente": "https://developers.google.com/workspace/keep/api/guides"
+   "fuente": "https://developers.google.com/workspace/keep/api/guides",
+   "fuentes": [
+    "https://developers.google.com/workspace/keep/release-notes",
+    "https://developers.google.com/workspace/tools-safety"
+   ]
   },
   {
    "id": "outlook",
@@ -481,13 +498,22 @@
    "id": "asana",
    "nombre": "Asana",
    "grupo": "Trabajo",
-   "via": "no",
-   "motivo": "Su MCP (https://mcp.asana.com/v2/mcp) exige una app registrada; sin registro dinámico.",
-   "clics": 0,
-   "puede": "",
-   "bizzgrowth": "Registrar una «MCP app» en el developer console de Asana con redirect http://127.0.0.1/callback (y su client_id en el catálogo).",
-   "estado": "pendiente",
-   "fuente": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server"
+   "via": "clave",
+   "adaptador": "asana",
+   "clics": 4,
+   "clave_url": "https://app.asana.com/0/my-apps",
+   "clave_pasos": "Create new token → nombre y aceptar los términos → Create token → copiar",
+   "prueba": "espacios",
+   "alias": [],
+   "puede": "tus tareas, buscar, leer con comentarios, proyectos, crear, completar, comentar",
+   "bizzgrowth": "Nada para la clave. Su MCP (https://mcp.asana.com/v2/mcp) no admite registro dinámico y su servidor de autorización solo acepta clientes con secreto: una «MCP app» registrada por BizzGrowth obligaría a repartir su secreto, así que hoy no es una vía válida para una app de escritorio.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Clave personal (Personal Access Token) de la API REST oficial; no caduca hasta que la borras. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.asana.com/docs/personal-access-token",
+   "fuentes": [
+    "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+    "https://app.asana.com/.well-known/oauth-authorization-server"
+   ]
   },
   {
    "id": "todoist",
@@ -600,13 +626,23 @@
    "id": "figma",
    "nombre": "Figma",
    "grupo": "Diseño",
-   "via": "no",
-   "motivo": "Su MCP (https://mcp.figma.com/mcp) solo acepta clientes aprobados por Figma.",
-   "clics": 0,
-   "puede": "",
-   "bizzgrowth": "Solicitar entrar en el catálogo MCP de Figma con «Aura».",
-   "estado": "pendiente",
-   "fuente": "https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/"
+   "via": "clave",
+   "adaptador": "figma",
+   "clics": 6,
+   "clave_url": "https://www.figma.com/settings",
+   "clave_pasos": "pestaña Security → Generate new token → nombre, caducidad y permisos current_user:read, file_content:read, file_comments:read, file_comments:write, folders:read → Generate token → copiar",
+   "prueba": "yo",
+   "alias": [],
+   "puede": "leer archivos (páginas y marcos), comentarios, comentar, exportar imágenes, proyectos y archivos",
+   "bizzgrowth": "Nada para la clave. Para su MCP (2 clics, sin clave): apuntarse a la lista de espera de clientes MCP de Figma (https://form.asana.com/?k=kBG-ejRQTdY8x_H6a4vM3Q&d=10497086658021) y esperar a que «Aura» entre en su catálogo.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Su MCP remoto (https://mcp.figma.com/mcp) anuncia registro dinámico, pero solo admite clientes de su catálogo MCP. Su OAuth de API REST exige secreto en el canje y revisión de Figma para apps públicas. La clave personal caduca según la fecha que elijas al crearla. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.figma.com/docs/rest-api/personal-access-tokens/",
+   "fuentes": [
+    "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation",
+    "https://developers.figma.com/docs/rest-api/scopes/",
+    "https://developers.figma.com/docs/rest-api/oauth-apps/"
+   ]
   },
   {
    "id": "typeform",
@@ -627,13 +663,22 @@
    "id": "hubspot",
    "nombre": "HubSpot",
    "grupo": "Negocio",
-   "via": "no",
-   "motivo": "Su MCP (https://mcp.hubspot.com) exige que cada cuenta cree una «MCP Auth App»; sin registro dinámico.",
-   "clics": 0,
-   "puede": "",
-   "bizzgrowth": "Ninguna vía de 1–3 clics hoy; revisar cuando HubSpot abra el registro.",
-   "estado": "pendiente",
-   "fuente": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server"
+   "via": "clave",
+   "adaptador": "hubspot",
+   "clics": 10,
+   "clave_url": "https://app.hubspot.com/",
+   "clave_pasos": "Development → Keys → Service keys → Create service key → nombre y permisos crm.objects.contacts.read, crm.objects.contacts.write, crm.objects.companies.read, crm.objects.deals.read → Create → copiar la clave",
+   "prueba": "buscar",
+   "alias": [],
+   "puede": "buscar contactos, empresas y negocios, leer una ficha, crear contactos, añadir notas",
+   "bizzgrowth": "Nada para la clave. Su MCP (https://mcp.hubspot.com) no admite registro dinámico y exige que cada cuenta cree su «MCP connector» con secreto; sus apps públicas también canjean con secreto. Sin vía de 1–3 clics hoy.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Clave de servicio (service key) de la API REST oficial: solo la crean superadministradores o usuarios con acceso a herramientas de desarrollo; unos 10 clics. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys",
+   "fuentes": [
+    "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector",
+    "https://mcp.hubspot.com/.well-known/oauth-authorization-server"
+   ]
   },
   {
    "id": "intercom",
@@ -684,13 +729,22 @@
    "id": "shopify",
    "nombre": "Shopify",
    "grupo": "Negocio",
-   "via": "no",
-   "motivo": "Cada tienda tiene su propio MCP y no hay uno de administración para clientes externos.",
-   "clics": 0,
-   "puede": "",
-   "bizzgrowth": "Nada por ahora.",
-   "estado": "pendiente",
-   "fuente": "https://shopify.dev/docs/apps/build/storefront-mcp/servers/customer-account"
+   "via": "mcp",
+   "url": "https://setup.shopify.com/mcp",
+   "auth": "cimd",
+   "clics": 2,
+   "alias": [
+    "tienda shopify"
+   ],
+   "puede": "datos de tu tienda (pedidos, productos, clientes) por su API GraphQL de administración, temas",
+   "bizzgrowth": "Publicar el documento de cliente de Aura (CIMD, sin registro: su servidor anuncia client_id_metadata_document_supported y clientes públicos). Shopify MCP está en acceso anticipado: si su página de permiso rechaza a Aura, pedir acceso de socio en https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform.",
+   "estado": "implementado (MCP + CIMD); pendiente del CIMD y de cuenta real",
+   "notas": "MCP oficial de Shopify en acceso anticipado: sus herramientas pueden cambiar. https://mcp.shopify.com solo crea tiendas nuevas. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://shopify.dev/docs/api/shopify-mcp",
+   "fuentes": [
+    "https://setup.shopify.com/.well-known/oauth-protected-resource",
+    "https://setup.shopify.com/.well-known/oauth-authorization-server/auth"
+   ]
   },
   {
    "id": "hostinger",
@@ -772,12 +826,18 @@
    "nombre": "Slack",
    "grupo": "Mensajería",
    "via": "no",
-   "motivo": "Su MCP (https://mcp.slack.com/mcp) solo admite apps publicadas en su Marketplace o internas del espacio.",
+   "motivo": "Su MCP (https://mcp.slack.com/mcp) no admite registro dinámico y solo acepta apps publicadas en el Slack Marketplace o internas del espacio; falta la app de BizzGrowth.",
    "clics": 0,
    "puede": "",
-   "bizzgrowth": "Crear la app de Slack «Aura» con PKCE y publicarla en el Slack Marketplace (revisión de Slack).",
+   "bizzgrowth": "Crear la app «Aura» en https://api.slack.com/apps (From scratch), OAuth & Permissions: activar PKCE (cliente público, sin secreto, irreversible), redirect http://127.0.0.1/callback, solo user scopes (search:read.public, channels:history, channels:read, chat:write, users:read…), Manage Distribution → distribución pública, y enviarla al Slack Marketplace (revisión de Slack, gratis). Después: 2 clics (Conectar → Permitir; algunos espacios piden aprobación del administrador).",
    "estado": "pendiente",
-   "fuente": "https://docs.slack.dev/ai/slack-mcp-server/"
+   "notas": "Con PKCE los refresh tokens caducan a los 30 días. Sin Marketplace la API web funciona con una app de distribución pública, pero leer historial queda limitado a 1 petición/min y 15 mensajes. Falta además que nucleo admita un client_id fijo en un MCP (hoy solo registro dinámico o CIMD). Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://docs.slack.dev/ai/slack-mcp-server/",
+   "fuentes": [
+    "https://docs.slack.dev/authentication/using-pkce",
+    "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+    "https://mcp.slack.com/.well-known/oauth-authorization-server"
+   ]
   },
   {
    "id": "whatsapp",
@@ -799,12 +859,17 @@
    "nombre": "Zoom",
    "grupo": "Mensajería",
    "via": "no",
-   "motivo": "Su MCP pide una app del Zoom Marketplace y pasar la revisión de Zoom.",
+   "motivo": "Su MCP (https://mcp.zoom.us/mcp/zoom/streamable) solo admite clientes registrados a mano como app del Zoom Marketplace (sin registro dinámico ni CIMD); falta la app de BizzGrowth.",
    "clics": 0,
    "puede": "",
-   "bizzgrowth": "Crear una app «General» con «Public Client OAuth» (PKCE, sin secreto) y pasar el App Review de Zoom.",
+   "bizzgrowth": "En https://marketplace.zoom.us → Develop → Build App → «General App» (user-managed): activar el cliente público (Public Client OAuth: client_id sin secreto, PKCE), redirect http://127.0.0.1/callback, los scopes del MCP (meeting:read:search, meeting:write:meeting, cloud_recording:read:list_user_recordings, my_notes:read:content, agentic_search:read:search…), y publicarla (App Review de Zoom, gratis) para que la usen otras cuentas. Después: 2 clics.",
    "estado": "pendiente",
-   "fuente": "https://developers.zoom.us/docs/mcp/servers/"
+   "notas": "Falta además que nucleo admita un client_id fijo en un MCP (hoy solo registro dinámico o CIMD). Sus metadatos aún anuncian solo clientes con secreto en el canje: comprobar el cliente público con la app real. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/",
+   "fuentes": [
+    "https://developers.zoom.us/blog/public-pkce/",
+    "https://zoom.us/.well-known/oauth-protected-resource/mcp/zoom/streamable"
+   ]
   },
   {
    "id": "dropbox",
@@ -826,24 +891,42 @@
    "nombre": "Box",
    "grupo": "Archivos",
    "via": "no",
-   "motivo": "Su MCP necesita que un administrador de Box cree credenciales.",
+   "motivo": "Su MCP (https://mcp.box.com) necesita una integración que crea un administrador de Box con su client_id y secreto, y su OAuth solo acepta clientes con secreto; los tokens de desarrollador duran 60 minutos.",
    "clics": 0,
    "puede": "",
-   "bizzgrowth": "Nada que BizzGrowth pueda hacer por el usuario.",
+   "bizzgrowth": "Nada viable hoy sin repartir un secreto: revisar cuando Box admita clientes públicos (PKCE sin secreto) o registro dinámico.",
    "estado": "pendiente",
-   "fuente": "https://developer.box.com/guides/box-mcp/remote/"
+   "notas": "Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developer.box.com/guides/box-mcp/remote/",
+   "fuentes": [
+    "https://mcp.box.com/.well-known/oauth-protected-resource",
+    "https://api.box.com/.well-known/oauth-authorization-server"
+   ]
   },
   {
    "id": "spotify",
    "nombre": "Spotify",
    "grupo": "Ocio",
-   "via": "no",
-   "motivo": "Sin MCP oficial; su API limita las apps no empresariales a 5 usuarios.",
-   "clics": 0,
-   "puede": "",
-   "bizzgrowth": "Nada por ahora (Aura ya controla la música del equipo sin conector).",
-   "estado": "pendiente",
-   "fuente": "https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers"
+   "via": "oauth",
+   "proveedor": "spotify",
+   "scopes": [
+    "user-read-playback-state",
+    "user-modify-playback-state",
+    "user-read-currently-playing",
+    "playlist-read-private"
+   ],
+   "adaptador": "spotify",
+   "clics": 2,
+   "alias": [],
+   "puede": "qué suena, buscar, reproducir, pausar, siguiente/anterior, tus listas (controlar necesita Premium)",
+   "bizzgrowth": "La app de Spotify de BizzGrowth (PKCE, sin secreto) con el nivel Business (empresa registrada + verificación KYB + aprobación de la integración). Hasta entonces, nivel Personal: el dueño de la app (con Premium) y 5 usuarios.",
+   "estado": "implementado; pendiente de la app de BizzGrowth y de cuenta real",
+   "notas": "Sin MCP oficial. Aura ya controla la música del equipo sin conector; esto añade buscar y reproducir en cualquier dispositivo de la cuenta.",
+   "fuente": "https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers",
+   "fuentes": [
+    "https://developer.spotify.com/documentation/web-api/references/changes/december-2026",
+    "https://developer.spotify.com/documentation/web-api/concepts/redirect_uri"
+   ]
   },
   {
    "id": "obsidian",
