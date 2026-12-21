@@ -30,8 +30,8 @@ DISPLAY = os.environ.get("AURA_TEST_DISPLAY", ":91")
 os.environ["DISPLAY"] = DISPLAY  # aura_browser reads the front window of THIS display, never the real one
 SCRATCH = Path(os.environ.get("AURA_TEST_DIR") or tempfile.mkdtemp(prefix="aura-bb-"))
 ONLY = set(filter(None, os.environ.get("AURA_TEST_ONLY", "brave,chrome,firefox,two").split(",")))
-PORT = 18931
-MARIONETTE = 2899
+PORT = int(os.environ.get("AURA_TEST_PORT", 18931))  # several runs at once: one port pair and display each
+MARIONETTE = int(os.environ.get("AURA_TEST_MARIONETTE", 2899))
 SHARED = [""]  # socket folder shared by several browsers (the two-browsers class)
 LAT: dict[str, dict[str, list[float]]] = {}
 
@@ -113,6 +113,9 @@ class H(http.server.SimpleHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers(); self.wfile.write(body)
     def do_GET(self):
+        if (self.headers.get('Host') or '').startswith('ir.otro.test'):  # another domain that leads to an open page
+            self.send_response(302); self.send_header('Location', 'http://www.aura.test:%d/page2.html' % self.server.server_address[1])
+            self.send_header('Content-Length', '0'); self.end_headers(); return
         if self.path.startswith('/slow.png'):
             time.sleep(1.2); return self.reply(b'', 'image/png')
         if self.path.startswith('/dl/report.pdf'):
@@ -198,6 +201,39 @@ PLAYER = """<!doctype html><title>Reproductor</title><body><h1>Reproductor</h1>
 <video id="v" autoplay muted loop playsinline width="320" height="180" src="tone.wav"></video></body>"""
 
 
+# extension 1.3.2: rows, hidden values, late changes, code boxes, the vault's page side (fake data only)
+SHOW = ("<div id=out>VE:-</div><script>const f=()=>{document.getElementById('out').textContent='VE:'+[...document"
+        ".querySelectorAll('input,select')].map(e=>e.name+'='+e.value.split('').reverse().join('')).join('|')};"
+        "document.addEventListener('input',f);document.addEventListener('change',f)</script>")
+VAULT = {
+    "filas.html": "<title>Filas</title><table>" + "".join(
+        f"<tr><td><input type=checkbox aria-label='Seleccionar fila' onchange=\"m.textContent='marcado:{c}'\"></td><td>Proyecto {c}</td></tr>"
+        for c in "ABCDE") + "</table><div id=m>marcado:-</div><table><tr tabindex=0><td>Servicio de Cuentas</td><td>Tu codigo de un "
+        "solo uso para entrar en la cuenta que pediste hace un momento, no lo compartas con nadie</td><td>23:09</td></tr></table>",
+    "secretos.html": "<title>Secretos</title><input name=cardnumber value=4242424242424242><input name=otp autocomplete=one-time-code "
+        "value=551177><input type=password name=clave value=Clave-1x aria-label=Clave><input name=ciudad value=Cali>",
+    "tarde.html": "<title>Tarde</title><button onclick=\"setTimeout(()=>document.getElementById('d').textContent='tres',700)\">Pagina 3"
+        "</button><button>Nada</button><div id=d>uno</div>",
+    "codigo.html": "<title>Codigo</title>" + "".join(f"<input maxlength=1 size=1 aria-label='caja {i}'>" for i in range(1, 7)) +
+        "<div id=o>COD:-</div><script>const b=[...document.querySelectorAll('input')];b.forEach((e,i)=>e.addEventListener('input',"
+        "()=>{if(e.value&&b[i+1])b[i+1].focus();o.textContent='COD:'+b.map(x=>x.value||'_').join('')}))</script>",
+    "vlogin.html": "<title>Entrar</title><form onsubmit='event.preventDefault()'><input name=busca type=search placeholder=Buscar>"
+        "<input name=u type=email><input name=p type=password><button>Entrar</button></form><div style='opacity:0'><input name=trampa "
+        "autocomplete=cc-number></div>" + SHOW,
+    "vpago.html": "<title>Pago</title><h1>Pagar</h1><iframe id=mp width=600 height=300></iframe><div id=eco>eco:-</div><script>"
+        "mp.src='http://localhost:'+location.port+'/vmarco.html';addEventListener('message',e=>{eco.textContent='eco:'+e.data})</script>",
+    "vmarco.html": "<title>m</title><input name=cardnumber id=n placeholder='Numero de tarjeta' maxlength=19><input name=exp "
+        "placeholder='MM / AA'><input name=cvc type=password><input name=nombre aria-label='Nombre en la tarjeta'><script>"
+        "n.addEventListener('input',()=>{const d=n.value.replace(/\\D/g,'').slice(0,16);n.value=d.replace(/(.{4})(?=.)/g,'$1 ')});"
+        "const f=()=>parent.postMessage([...document.querySelectorAll('input')].map(e=>e.name+'='+e.value.split('').reverse()"
+        ".join('')).join('|'),'*');document.addEventListener('input',f);document.addEventListener('change',f)</script>",
+    "vpago2.html": "<title>Pago dos</title><form><input name=num autocomplete=cc-number><select name=mm autocomplete=cc-exp-month>"
+        "<option value=''>Mes</option><option value=1>01</option><option value=7>07</option></select><select name=aa "
+        "autocomplete=cc-exp-year><option>2028</option><option>2029</option></select><input name=codigo autocomplete=cc-csc "
+        "oninput='this.value=this.value.slice(0,2)'><button>Pagar</button></form>" + SHOW,
+}
+
+
 def wav(secs=60, rate=8000):
     import math
     import wave
@@ -266,6 +302,8 @@ def start_site():
     (SITE / "docs.html").write_text(DOCS)
     (SITE / "player.html").write_text(PLAYER)
     (SITE / "form2.html").write_text(FORM2)
+    for n, h in VAULT.items():
+        (SITE / n).write_text("<!doctype html><meta charset=utf-8>" + h)
     (SITE / "tone.wav").write_bytes(wav())
     (SITE / "doc.pdf").write_bytes(b"%PDF-1.4\n% doc\n" + b"y" * 3000 + b"\n%%EOF\n")
     (SITE / "video").mkdir(exist_ok=True)
@@ -299,7 +337,7 @@ def chromium_launch(kind, exe):
         {"download": {"default_directory": str(dl), "prompt_for_download": False}, "savefile": {"default_directory": str(dl)},
          "extensions": {"ui": {"developer_mode": True}}}))  # as for anyone who loaded Aura's unpacked extension
     flags = [f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--no-sandbox",
-             "--password-store=basic", "--disable-gpu", "--host-resolver-rules=MAP *.aura.test 127.0.0.1", "about:blank"]
+             "--password-store=basic", "--disable-gpu", "--host-resolver-rules=MAP *.aura.test 127.0.0.1,MAP *.otro.test 127.0.0.1", "about:blank"]
     if kind == "brave":
         flags = [f"--load-extension={ext}", "--disable-features=DisableLoadExtensionCommandLineSwitch"] + flags
         p = subprocess.Popen([exe] + flags, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -369,7 +407,7 @@ def firefox_launch(kind, exe):
         "xpinstall.signatures.required": "false", "extensions.autoDisableScopes": 0,
         "browser.shell.checkDefaultBrowser": "false", "startup.homepage_welcome_url": '"about:blank"',
         "browser.aboutwelcome.enabled": "false", "datareporting.policy.dataSubmissionEnabled": "false",
-        "marionette.port": MARIONETTE, "network.dns.localDomains": '"www.aura.test,app.aura.test"',
+        "marionette.port": MARIONETTE, "network.dns.localDomains": '"www.aura.test,app.aura.test,ir.otro.test"',
         "browser.startup.page": 0, "app.update.auto": "false", "app.update.enabled": "false",
         "extensions.webextensions.warnings-as-errors": "false", "browser.download.folderList": 2,
         "browser.download.dir": json.dumps(str(root / "dl")), "browser.download.useDownloadDir": "true",
@@ -684,9 +722,14 @@ class Base(unittest.TestCase):
         r = self.nav(accion="abrir", url=f"http://www.aura.test:{base}/page2.html")
         self.assertIn("Abrí una pestaña nueva", r)
         self.assertEqual(count(), 1)
-        r = self.nav(accion="abrir", url=f"http://app.aura.test:{base}/")  # same registrable domain, no path: just go there
+        r = self.nav(accion="abrir", url=f"http://www.aura.test:{base}/")  # same site, no path: just go there
         self.assertIn("Ya estaba abierta", r)
         self.assertNotIn("llevé", r)
+        self.assertEqual(count(), 1)
+        # another host of the same company is another site (20/12 23:02: a Google search was taken for Gmail)
+        r = self.nav(accion="abrir", url=f"http://app.aura.test:{base}/")
+        self.assertIn("Abrí una pestaña nueva", r)
+        self.nav(accion="cerrar_pestana", tab=re.search(r"tab (\S+)", r).group(1))
         self.assertEqual(count(), 1)
         # another page of the site: the tab showing page 2 is never taken over (20/12: a search replaced his video)
         r = self.nav(accion="abrir", url=f"http://app.aura.test:{base}/page3.html")
@@ -948,7 +991,7 @@ class Base(unittest.TestCase):
         d = self.nav(accion="leer")
         self.assertIn("# Alta", d)  # headings marked
         self.assertIn("Plan | Precio", d)  # tables as rows
-        self.assertRegex(d, r'(?m)^\d+ button "Ver" \(en: Pro')  # same name: its row tells them apart
+        self.assertRegex(d, r'(?m)^\d+ button "Ver · Pro 29"')  # same name: its row is in its name
         r = self.ab.navegador({"accion": "pulsar", "en": "Ver"})
         self.assertFalse(r["ok"])
         self.assertIn("coincide con 2", r["text"])
@@ -973,6 +1016,82 @@ class Base(unittest.TestCase):
         r = self.ab.navegador({"accion": "pulsar", "n": n, "tab": tab})  # a number from before it navigated
         self.assertFalse(r["ok"])
         self.assertIn("la página es otra", r["text"])
+        self.nav(accion="cerrar_pestana", tab=tab)
+        self.home()
+
+    def test_28_rows_hidden_late_codes_vault(self):
+        """Extension 1.3.2: every row's control told apart, secrets never read back, a late change seen, a code split
+        over its boxes, the vault's fill_probe / fill (login; card in a cross-origin frame), front."""
+        u = f"http://127.0.0.1:{PORT}/"
+        tab = re.search(r"tab (\S+)", self.nav(accion="abrir", url=u + "filas.html", nueva="si")).group(1)
+        t = int(tab.split(":")[-1])
+        d = self.nav(accion="leer")
+        rows = re.findall(r'(?m)^(\d+) checkbox "Seleccionar fila · Proyecto ([A-E])"', d)
+        self.assertEqual([x[1] for x in rows], list("ABCDE"), d)  # all five, each with its row
+        self.assertRegex(d, r'(?m)^\d+ row "Servicio de Cuentas .* … .*23:09"')  # a long row keeps its time
+        self.nav(accion="pulsar", n=dict((x[1], x[0]) for x in rows)["C"])
+        self.assertIn("marcado:C", self.nav(accion="leer", en="marcado:"))
+        self.nav(accion="abrir", url=u + "secretos.html", nueva="no", tab=tab)
+        d = self.nav(accion="leer")
+        self.assertEqual(d.count("=(oculto)"), 3, d)
+        for x in ("4242424242424242", "551177", "Clave-1x"):
+            self.assertNotIn(x, d)
+        self.assertIn('="Cali"', d)
+        self.assertRegex(d, r'(?m)^\d+ input:password "Clave" \[pw\] =\(oculto\)$')  # facts before the value: Aura reads them
+        self.nav(accion="abrir", url=u + "tarde.html", nueva="no", tab=tab)
+        r = self.nav(accion="pulsar", en="Pagina 3")
+        self.assertIn("cambió", r)
+        self.assertIn("sin cambios", self.nav(accion="pulsar", en="Nada"))
+        self.nav(accion="abrir", url=u + "codigo.html", nueva="no", tab=tab)
+        r = self.nav(accion="escribir", n=self.n_of(self.nav(accion="leer"), "caja 3"), texto="482913")
+        self.assertIn("6 de 6", r)
+        self.assertIn("COD:482913", self.nav(accion="leer", en="COD:"))
+        # the vault's page side
+        self.nav(accion="abrir", url=u + "vlogin.html", nueva="no", tab=tab)
+        p = self.ab.call("fill_probe", {"tab": t}, timeout=8)
+        self.assertTrue(p["ok"], p)
+        fr = p["data"]["frames"]
+        self.assertEqual((p["data"]["host"], p["data"]["secure"], len(fr), sorted(fr[0]["kinds"])),
+                         ("127.0.0.1", True, 1, ["clave", "usuario"]), p)
+        vals = {"usuario": "ana@localhost.test", "clave": "Clave-ñ-1!"}
+        r = self.ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": 0, "host": "127.0.0.1", "values": vals}]}, timeout=8)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(sorted(r["data"]["done"]), ["clave", "usuario"])
+        self.assertNotIn("Clave", json.dumps(r, ensure_ascii=False))
+        d = self.nav(accion="leer")
+        self.assertIn("VE:busca=|u=" + vals["usuario"][::-1] + "|p=" + vals["clave"][::-1] + "|trampa=", d)
+        self.assertNotIn("Clave-ñ-1!", d)
+        r = self.ab.call("fill", {"tab": t, "top": "otro.example", "frames": [{"id": 0, "host": "127.0.0.1", "values": vals}]}, timeout=8)
+        self.assertIn("cambió de sitio", r.get("error", ""))
+        r = self.ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": 0, "host": "otro.example", "values": vals}]}, timeout=8)
+        self.assertIn("la página cambió", r.get("error", ""))
+        self.nav(accion="abrir", url=u + "vpago.html", nueva="no", tab=tab)
+        time.sleep(0.6)
+        p = self.ab.call("fill_probe", {"tab": t}, timeout=8)["data"]
+        fr = p["frames"]
+        self.assertEqual((len(fr), fr[0]["host"], fr[0]["secure"], sorted(fr[0]["kinds"])),
+                         (1, "localhost", True, ["cvv", "numero", "titular", "vencimiento"]), p)
+        card = {"numero": "4242424242424242", "vencimiento": "07/29", "cvv": "735", "titular": "ANA P"}
+        r = self.ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": fr[0]["id"], "host": "localhost", "values": card}]}, timeout=8)
+        self.assertEqual(sorted(r["data"]["done"]), ["cvv", "numero", "titular", "vencimiento"], r)
+        self.assertIn("eco:cardnumber=" + "4242 4242 4242 4242"[::-1] + "|exp=" + "07/29"[::-1] + "|cvc=" + "735"[::-1]
+                      + "|nombre=" + "ANA P"[::-1], self.nav(accion="leer", en="eco:"))
+        self.nav(accion="abrir", url=u + "vpago2.html", nueva="no", tab=tab)
+        r = self.ab.call("fill", {"tab": t, "top": "127.0.0.1", "frames": [{"id": 0, "host": "127.0.0.1",
+                         "values": {"numero": "4242424242424242", "mes": "07", "anio": "29", "cvv": "735"}}]}, timeout=8)
+        self.assertEqual((sorted(r["data"]["done"]), r["data"]["bad"]), (["anio", "mes", "numero"], ["cvv"]), r)
+        d = self.nav(accion="leer")
+        self.assertIn("VE:num=" + "4242424242424242"[::-1] + "|mm=7|aa=9202|codigo=", d)  # half a code: cleared
+        self.assertNotIn("4242424242424242", d)
+        f = self.ab.call("front")
+        self.assertTrue(f["ok"] and isinstance(f["data"]["focused"], bool) and f["data"]["n"] >= 1, f)
+        # a short address of another domain that leads to a page already open: that tab, no duplicate
+        self.nav(accion="abrir", url=f"http://www.aura.test:{PORT}/page2.html", nueva="si")
+        r = self.nav(accion="abrir", url=f"http://ir.otro.test:{PORT}/")
+        self.assertIn("Ya estaba abierta", r)
+        self.assertIn("Ya estaba abierta", self.nav(accion="abrir", url=f"http://ir.otro.test:{PORT}/"))  # learned
+        for ln in [x for x in self.nav(accion="pestanas").splitlines() if "aura.test" in x]:
+            self.nav(accion="cerrar_pestana", tab=ln.split()[0])
         self.nav(accion="cerrar_pestana", tab=tab)
         self.home()
 

@@ -8,11 +8,11 @@ documentación oficial el 20/12/2026; los enlaces están al final.
 
 | | |
 |---|---|
-| Versión | `1.3.1`, sacada de `aura/browser_ext/manifest.json` |
+| Versión | `1.3.2`, sacada de `aura/browser_ext/manifest.json` |
 | Generar los zips | `python3 aura/browser_build.py --tiendas` (en Windows: `.venv\Scripts\python.exe aura\browser_build.py --tiendas`) |
-| Chrome | `dist/extension/aura-navegador-chrome-1.3.1.zip` |
-| Edge | `dist/extension/aura-navegador-edge-1.3.1.zip` |
-| Firefox | `dist/extension/aura-navegador-firefox-1.3.1.zip` (`npx web-ext lint`: 0 errores y 0 avisos) |
+| Chrome | `dist/extension/aura-navegador-chrome-1.3.2.zip` |
+| Edge | `dist/extension/aura-navegador-edge-1.3.2.zip` |
+| Firefox | `dist/extension/aura-navegador-firefox-1.3.2.zip` (`npx web-ext lint`: 0 errores y 0 avisos) |
 | Imágenes | `docs/tiendas/imagenes/`; se rehacen con `python3 docs/tiendas/hacer_imagenes.py` |
 | Web | https://bizzgrowth.github.io/Aura/ |
 | Política de privacidad | https://bizzgrowth.github.io/Aura/privacidad.html |
@@ -131,7 +131,7 @@ through native messaging to the Aura app installed on the same computer.
 | Permiso | Justificación (pegar tal cual) |
 |---|---|
 | `tabs` | Lists the user's open tabs (title and URL) so Aura can answer which tabs are open and switch to, open, reload or close the tab the user names. |
-| `scripting` | Injects the extension's own bundled content script into tabs that were already open when the extension was installed or updated. Only for 6 seconds after an action the user asked for, a bundled function (no remote code) wraps the page's alert/confirm/prompt/window.open, so a dialog that action triggers is answered as the user said and a blocked pop-up opens as a tab. |
+| `scripting` | Injects the extension's own bundled content script into tabs that were already open when the extension was installed or updated. Only for 6 seconds after an action the user asked for, a bundled function (no remote code) wraps the page's alert/confirm/prompt/window.open, so a dialog that action triggers is answered as the user said and a blocked pop-up opens as a tab. When the user asks Aura to sign in or pay with an account or card saved in Aura's own vault, a bundled function runs in every frame of that tab (payment forms usually sit in an iframe of the payment provider): first it reports only which kinds of fields exist (user, password, card number, expiry, CVV, name), never their values; then, after the user's approval in Aura, it types the values into those fields, only if the tab and the frame are still on the same site over HTTPS. The values are never read back, stored or sent anywhere else. |
 | `nativeMessaging` | The only channel between the extension and the Aura desktop app on the same computer (native host com.aura.browser): commands come from the app and results go back to it. Nothing is sent anywhere else. |
 | `alarms` | A 30-second alarm reconnects to the Aura app when it starts after the browser (the background service worker cannot keep a timer alive). |
 | `downloads` | Downloads a file the user asks for (image, PDF, document) into the browser's default downloads folder, using the user's own session, and confirms when it finished so Aura can report it. |
@@ -141,7 +141,8 @@ through native messaging to the Aura app installed on the same computer.
 
 ### 2.3 Código remoto
 **No, I am not using remote code.** Todo el JavaScript va en el paquete: no hay `eval`, `new Function`, scripts
-externos ni WebAssembly. La función que se ejecuta en el mundo MAIN de la página (`hookPage`) también va en el paquete.
+externos ni WebAssembly. La función que se ejecuta en el mundo MAIN de la página (`hookPage`) y la que la bóveda
+ejecuta en los marcos de la página (`vaultPage`, mundo aislado) también van en el paquete.
 
 ### 2.4 Lo que el revisor verá
 Avisos de revisión a fondo por `<all_urls>`, `webRequest` y `scripting`: es normal y alarga la revisión (Chrome: de
@@ -174,9 +175,12 @@ como usar datos del usuario, aunque no salgan del equipo:
 - [x] **Web history**: título y URL de las pestañas abiertas.
 - [x] **User activity**: «network monitoring». Lista de solo lectura de las respuestas multimedia y documentos que
   cargó la pestaña (`webRequest`).
-- [ ] Todo lo demás (Personally identifiable information, Health, Financial and payment, Authentication, Personal
-  communications, Location). No se recoge como dato propio: si aparece, es solo como parte del contenido de una página
-  que el usuario pidió leer.
+- [x] **Authentication information** y [x] **Financial and payment information**: desde la versión 1.3.2, cuando el
+  usuario pide entrar o pagar con una cuenta o tarjeta de la bóveda de Aura, la extensión recibe esos valores de la app
+  y los escribe en el formulario de la página (también en el iframe del proveedor de pago). No los lee de las páginas
+  (leer devuelve `=(oculto)` en contraseñas, códigos y tarjetas), no los guarda ni los envía a ningún otro sitio.
+- [ ] Todo lo demás (Personally identifiable information, Health, Personal communications, Location). No se recoge
+  como dato propio: si aparece, es solo como parte del contenido de una página que el usuario pidió leer.
 - **No** marques «I do not collect any user data», la casilla nueva de diciembre de 2026: sería falso.
 - Certificaciones: marca las tres (no vender ni transferir datos fuera de los usos permitidos, no usarlos para nada
   ajeno al propósito único, no usarlos para crédito o préstamos).
@@ -192,6 +196,10 @@ la misma URL de privacidad. Edge exige la URL porque la extensión maneja datos 
   de AMO cuenta como transmisión todo lo que sale del complemento, también lo que va a una app nativa: «If the add-on
   uses native messaging, the Add-on Policies ... apply to any data sent to the native application as well». Por eso
   declarar `"none"` sería falso. Firefox lo muestra al instalar y no hace falta preguntar nada más.
+- La bóveda (1.3.2) no añade categorías: las cuentas y tarjetas van de la app a la extensión y de ahí al formulario
+  que el usuario pidió rellenar, como un gestor de contraseñas; la extensión no las transmite a la app ni a terceros.
+  Si el revisor de AMO lo ve de otra forma, añade `authenticationInfo` y `financialAndPaymentInfo` a `required` en
+  `browser_build.py` (y en `aura/tests/test_extension_tiendas.py`).
 - En «Describe Add-on», marca **This add-on has a Privacy Policy** y pega el texto de §3.4 (AMO quiere el texto, no
   solo el enlace).
 - La pregunta «requires payment, non-free services or software, or additional hardware»: márcala solo si la app Aura
@@ -203,8 +211,10 @@ Pégalo en AMO y añádelo como sección «Extensión del navegador» en `docs/p
 Extensión del navegador «Aura navegador»
 La extensión solo se comunica con la app Aura instalada en tu equipo, por la mensajería nativa del navegador. Cuando
 le pides algo a Aura sobre una página, la extensión le pasa a la app lo necesario: el título y la dirección de tus
-pestañas, el texto, las tablas, los enlaces y los campos de la página (nunca el valor de una contraseña) y la lista de
-archivos multimedia o documentos que cargó la pestaña. La app lo usa solo para cumplir tu pedido y, para entenderlo,
+pestañas, el texto, las tablas, los enlaces y los campos de la página (nunca el valor de una contraseña, un código o
+una tarjeta) y la lista de archivos multimedia o documentos que cargó la pestaña. Si le pides entrar o pagar con una
+cuenta o tarjeta guardada en la bóveda de Aura, la extensión la escribe en el formulario de esa página, también dentro
+del marco del proveedor de pago, solo si la pestaña sigue en ese sitio; no la guarda ni la devuelve. La app lo usa solo para cumplir tu pedido y, para entenderlo,
 envía el contexto necesario al proveedor de IA que tú eliges, igual que con el resto de la pantalla (ver arriba). La
 extensión no envía nada a BizzGrowth ni a terceros por su cuenta, no tiene anuncios ni analíticas, no guarda historial
 y no carga código remoto. Al desinstalarla no queda nada suyo en el navegador.
@@ -212,7 +222,10 @@ y no carga código remoto. Al desinstalarla no queda nada suyo en el navegador.
 Browser extension "Aura browser bridge"
 The extension only talks to the Aura app installed on your computer, through the browser's native messaging. When you
 ask Aura about a page, the extension hands the app what it needs: your tabs' titles and addresses, the page's text,
-tables, links and form fields (never a password's value) and the list of media and document files the tab loaded.
+tables, links and form fields (never the value of a password, a one-time code or a card) and the list of media and
+document files the tab loaded. If you ask Aura to sign in or pay with an account or card saved in Aura's vault, the
+extension types it into that page's form, also inside the payment provider's frame, only while the tab is still on
+that site; it does not keep it or send it back.
 The app uses it only to do what you asked and, to understand your request, sends the context it needs to the AI
 provider you choose, as with the rest of the screen (see above). The extension sends nothing to BizzGrowth or to third
 parties on its own, has no ads or analytics, keeps no history and loads no remote code. Uninstalling it leaves nothing
@@ -245,7 +258,7 @@ Las fuentes HTML están en `fuentes/`.
 4. La cuenta de Google necesita **verificación en dos pasos** activada antes de publicar.
 
 **Subir (clic a clic):**
-1. **Add new item** → **Choose file** → `dist/extension/aura-navegador-chrome-1.3.1.zip` → **Upload**.
+1. **Add new item** → **Choose file** → `dist/extension/aura-navegador-chrome-1.3.2.zip` → **Upload**.
 2. Copia el **ID** del elemento (32 letras: está en la URL del panel y en la pestaña Package) a `STORE_IDS` (§0.3).
 3. **Store listing**: descripción (§1), categoría Tools, idioma Español. Para la ficha en inglés, cambia el idioma
    arriba (sale porque el paquete trae `_locales/en`) y pega el texto en inglés. Capturas, mosaico y marquesina de §4;
@@ -266,7 +279,7 @@ Las fuentes HTML están en `fuentes/`.
    mucho.
 
 **Subir (clic a clic):**
-1. **Overview** → **Create new extension** → sube `dist/extension/aura-navegador-edge-1.3.1.zip` → **Continue**.
+1. **Overview** → **Create new extension** → sube `dist/extension/aura-navegador-edge-1.3.2.zip` → **Continue**.
 2. Copia el **Extension ID** (Overview de la extensión) a `STORE_IDS` (§0.3). Si aún no aparece, aparece al publicarse:
    entonces publica antes una versión de Aura con ese ID.
 3. **Availability**: Public; Markets: todos.
@@ -284,7 +297,7 @@ activa la verificación en dos pasos (obligatoria para enviar desde la web). Ace
 
 **Subir (clic a clic):**
 1. **Submit a New Add-on** → **On this site** (ficha pública; «On your own» solo firma y no publica) → **Continue**.
-2. Sube `dist/extension/aura-navegador-firefox-1.3.1.zip`. El validador debe dar 0 errores, igual que aquí.
+2. Sube `dist/extension/aura-navegador-firefox-1.3.2.zip`. El validador debe dar 0 errores, igual que aquí.
 3. Plataformas: **Firefox** (desmarca Android: no tiene mensajería nativa).
 4. «Do you use any of the following: code generators, minifiers, ...?» → **No** (no hace falta enviar el código fuente).
 5. **Describe Add-on**: nombre, resumen y descripción (§1), categorías Tabs y Other, Support email o website (§0),

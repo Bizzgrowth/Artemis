@@ -1080,7 +1080,31 @@ class Engine:
         if not isinstance(res, dict):
             res = {"text": str(res), "ok": True}
         res.setdefault("text", "")
+        vault = sys.modules.get("boveda")
+        if vault is not None:  # what the vault wrote on a page never comes back to the model or the log
+            res["text"] = vault.mascara(str(res["text"]))
         return res
+
+    @staticmethod
+    def _vault_pre(task: Task, name: str, args: dict) -> str:
+        """Vault checks before any approval: why this call cannot run, or '' (boveda.previo looks at the page and
+        leaves its plan in args["_plan"], which the approval then names and categoria() reads)."""
+        if name not in ("boveda", "ver_pantalla") or (name == "boveda" and task.source == "claude"):
+            return ""
+        vault = sys.modules.get("boveda")
+        if vault is None:
+            if name != "boveda":
+                return ""
+            try:
+                import boveda as vault
+            except Exception:  # noqa: BLE001
+                return ""
+        if name == "boveda":
+            return vault.previo(args)
+        if vault.tarjeta_en_pantalla():
+            return ("No miro la pantalla: hace poco escribí una tarjeta y la captura iría a la nube. Usa navegador leer "
+                    "o elementos.")
+        return ""
 
     def _tool_class(self, name: str, args: dict | None = None) -> str:
         refine = getattr(desktop, "tool_class", None)  # MANOS: refined per action (pestanas listar = read)
@@ -1168,6 +1192,9 @@ class Engine:
         if name == "conector":  # «Gmail · enviar: para ana@x.com»
             import conectores
             return conectores.describir(args)
+        if name == "boveda":  # «Escribir la tarjeta «Visa» •••• 4242 en tienda.com»: names the real site
+            import boveda
+            return boveda.describir(args)
         if name == "terminal_escribir":
             return f"Escribir en la terminal: {str(args.get('texto', ''))[:70]}"
         if label and name in ("pulsar", "clic"):
@@ -1804,10 +1831,12 @@ class Engine:
         except (TypeError, ValueError):
             timeout = COMANDO_TIMEOUT
         try:
+            import desktop_comun
+            run, env = desktop_comun.sudo_askpass(cmd)  # the user's own command: sudo asks with the system dialog
             mgr = rutinas.get()
-            rid = mgr.start(cmd=cmd if win else None, argv=None if win else ["bash", "-lc", cmd], name=cmd[:50],
+            rid = mgr.start(cmd=cmd if win else None, argv=None if win else ["bash", "-lc", run], name=cmd[:50],
                             cwd=cwd, timeout=timeout, notify="none", idle=None, task=task.id, kind=rutinas.FONDO,
-                            prefix="c", extra={"texto": cmd[:200]})
+                            prefix="c", env=env or None, extra={"texto": cmd[:200]})
         except Exception as exc:  # noqa: BLE001
             self.log(f"  [{task.id}] comando como rutina: {type(exc).__name__}: {exc}")
             return None
@@ -2054,6 +2083,7 @@ class Engine:
                 args = {}
         except ValueError:
             args = {}
+        args = {k: v for k, v in args.items() if not str(k).startswith("_")}  # «_…» are ours, never the model's
         # a look (leer, pestañas…) repeated after an action is a new look at a changed page, not a loop (20/12
         # 11:55: «leer» after each click on Netflix tripped this and she stopped before pressing play)
         acc = str(args.get("accion") or "").replace("ñ", "n")
@@ -2075,6 +2105,15 @@ class Engine:
         cls = self._tool_class(name, args)
         label = self._label(name, args)
         mode = self.mode()
+        bad = self._vault_pre(task, name, args)
+        if bad:  # nothing to approve: it cannot be done (no form, wrong site, no https; a screenshot with a card)
+            res = {"text": bad, "ok": False}
+            _store("tool", task.id, name, args, res, 0.0)
+            task.actions.append(f"{name} falló")
+            self._log_call(task, name, args, False, cls, res)
+            self._emit(task, "tool_done", (call.get("id"), name, args, res))
+            task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": bad})
+            return False
         why = needs_confirm(name, args, mode, cls, label, self._safe_cmd)
         rule = rule_key(name, args, why, label) if why else ""
         if task.source == "claude" and (why or not claude_allowed(name, args, label, self._safe_cmd, cls)):
@@ -2110,6 +2149,8 @@ class Engine:
                 self._emit(task, "tool_done", (call.get("id"), name, args, res))
                 task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": res["text"]})
                 return False
+            if name == "boveda":
+                args["_aprobado"] = True  # his yes, given to what previo looked at (the plan in args)
         if name == "paralelo":
             return self._paralelo(task, call, args, cls)
         pending = getattr(task, "settle_thread", None)

@@ -388,6 +388,84 @@ def run_streamed(argv: list[str], cwd: str | None, timeout: int, cancel=None, pr
     return shell_result(bytes(buf), p.returncode, why)
 
 
+# A command Aura runs never sees her own keys (the model reads its output: `env` / `Get-ChildItem env:` would have
+# sent them) and never waits on a keyboard nobody is at: no pager, git / pip / apt never ask (git's own window,
+# Git Credential Manager, included), sudo asks through the system's own password dialog (Linux, see sudo_askpass).
+# comando (both systems) and the routines (rutinas._env) start from this.
+SECRET_ENV = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", re.I)
+NO_PROMPT_ENV = {"PAGER": "cat", "GIT_PAGER": "cat", "LESS": "-FRX", "GIT_TERMINAL_PROMPT": "0",
+                 "GCM_INTERACTIVE": "never", "GIT_EDITOR": ":", "PIP_NO_INPUT": "1", "PYTHONUNBUFFERED": "1",
+                 "TERM": "dumb", "NO_COLOR": "1"}
+NO_PROMPT_ENV_LINUX = {"MANPAGER": "cat", "SYSTEMD_PAGER": "", "DEBIAN_FRONTEND": "noninteractive"}
+
+
+def comando_env(base: dict | None = None) -> dict:
+    """The environment of a command: `base` (os.environ) without any variable named like a key, token, secret,
+    password or credential, plus the never-prompt variables. GIT_EDITOR=: keeps git's default message (merge)
+    or gives up (commit without -m) instead of opening an editor nobody sees."""
+    import shutil
+    env = {k: v for k, v in (os.environ if base is None else base).items() if not SECRET_ENV.search(k)}
+    env.update(NO_PROMPT_ENV)
+    if sys.platform == "win32":
+        if not shutil.which("cat"):  # Git for Windows brings cat; without it, more.com (it never pages into a pipe)
+            env["PAGER"] = "more"
+    else:
+        env.update(NO_PROMPT_ENV_LINUX)
+    if "GIT_SSH_COMMAND" not in env and "GIT_SSH" not in env:  # an ssh key's passphrase is never asked for either
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+    return env
+
+
+ASKPASS: Path | None = None  # Linux: the askpass script (default: <data>/askpass.sh); tests point it elsewhere
+_SUDO = re.compile(r"(^|[;&|({!]\s*|\b(?:then|do|else|time|nice|xargs|env|exec|command)\s+)sudo\s+"
+                   r"(?!-[a-zA-Z]*[AnS]|--askpass|--non-interactive|--stdin)")
+
+
+def askpass() -> str:
+    """Linux: the script `sudo -A` runs to ask the password with the SYSTEM's own dialog (zenity; else kdialog or
+    ssh-askpass): the password goes from the dialog to sudo, never through Aura (she neither sees nor stores it).
+    '' when there is no such program (or on Windows)."""
+    import shutil
+    if sys.platform == "win32":
+        return ""
+    title = "Aura: contraseña de administrador"
+    if shutil.which("zenity"):
+        body = f'#!/bin/sh\nexec zenity --password --title="{title}" --timeout=120 2>/dev/null\n'
+    elif shutil.which("kdialog"):
+        body = f'#!/bin/sh\nexec kdialog --title "{title}" --password "${{1:-Contraseña}}" 2>/dev/null\n'
+    else:
+        prog = next((p for p in (shutil.which("ssh-askpass"), "/usr/lib/ssh/x11-ssh-askpass",
+                                 "/usr/lib/openssh/gnome-ssh-askpass", "/usr/bin/ksshaskpass")
+                     if p and os.access(p, os.X_OK)), "")
+        if not prog:
+            return ""
+        body = f'#!/bin/sh\nexec "{prog}" "$@"\n'
+    path = ASKPASS
+    if path is None:
+        import rutas
+        path = rutas.data("askpass.sh")
+    try:
+        if not path.exists() or path.read_text() != body:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        path.chmod(0o700)
+        return str(path)
+    except OSError:
+        return ""
+
+
+def sudo_askpass(cmd: str) -> tuple[str, dict]:
+    """Linux: (command, extra environment) so that a `sudo` in the command the user's tool call runs asks with the
+    system's dialog (`sudo -A`, SUDO_ASKPASS). Without a dialog program it becomes `sudo -n`: it fails at once
+    instead of waiting on a terminal. Only for comando: the routines the model schedules refuse sudo."""
+    if sys.platform == "win32" or not _SUDO.search(cmd or ""):
+        return cmd, {}
+    ap = askpass()
+    if ap:
+        return _SUDO.sub(r"\1sudo -A ", cmd), {"SUDO_ASKPASS": ap}
+    return _SUDO.sub(r"\1sudo -n ", cmd), {}
+
+
 def shell_result(raw: bytes, code: int | None, why: str = "") -> dict:
     """The comando tool's result from a command's whole output, its exit code, and why it was stopped (if it was)."""
     out = decode_output(raw).replace("\r\n", "\n")

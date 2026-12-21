@@ -8,6 +8,10 @@ Get-Content read UTF-8 files without BOM as ANSI).
 - streamed progress; _cancel and timeout stop the command and what it started, but not what an EARLIER command
   opened (an app the user is using); the shell is warmed again for the next command
 - a second command while one runs gets a short-lived PowerShell; approval rules unchanged
+- no keys: a variable named like a key/token set in Aura's environment is not seen (warm shell, short-lived one,
+  the elevated script); nothing waits for a keyboard: Read-Host, a «[S/n]» read from stdin, [Console]::ReadKey,
+  git asking for a password (a local server answering 401; GIT_TERMINAL_PROMPT=0, GCM_INTERACTIVE=never), git's
+  pager off. The elevated script is checked without elevating (never a real UAC prompt)
 
 Only its own temp folder and its own hidden ping.exe processes. Run alone: .venv\\Scripts\\python.exe
 aura\\tests\\test_comando_windows.py (skips elsewhere).
@@ -27,6 +31,8 @@ if sys.platform != "win32":
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 os.environ["AURA_DB"] = str(Path(tempfile.gettempdir()) / f"aura-test-comando-{os.getpid()}.db")
+os.environ["AURA_PRUEBA_API_KEY"] = "secreto-de-prueba"  # before the warm shell starts: it must not see it
+os.environ["AURA_PRUEBA_TOKEN"] = "secreto-de-prueba"
 
 import desktop  # noqa: E402
 import system_tools as st  # noqa: E402
@@ -126,6 +132,72 @@ try:
     b.join()
     check("dos a la vez: la segunda no espera a la primera", "B" in res["b"][0]["text"] and "A" in res["a"][0]["text"]
           and res["b"][1] < res["a"][1], {k: (v[0]["text"][-3:], round(v[1], 2)) for k, v in res.items()})
+
+    # no keys in a command's environment, and nothing waits for a keyboard
+    r, _ = run("\"k=$env:AURA_PRUEBA_API_KEY\"; (Get-ChildItem env: | Where-Object { $_.Value -eq 'secreto-de-prueba' "
+               "}).Count; Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value } | Select-String "
+               "-SimpleMatch GIT_TERMINAL_PROMPT, GCM_INTERACTIVE | ForEach-Object Line")
+    check("la consola no ve las claves de Aura", r["ok"]
+          and r["text"].replace("\r", "").startswith("(código 0)\nk=\n0\n")
+          and "GIT_TERMINAL_PROMPT=0" in r["text"] and "GCM_INTERACTIVE=never" in r["text"], r["text"])
+    r, _ = run("git var GIT_PAGER")
+    check("git sin paginador", r["text"].rstrip().endswith("cat"), r["text"])
+    r, dt = run("Read-Host '¿Seguro? [S/n]'; 'después'")
+    check("Read-Host no espera (falla al momento)", dt < 5 and "después" in r["text"] and "Read-Host" in r["text"],
+          f"{dt:.1f} s {r['text'][:160]}")
+    r, dt = run("cmd /c \"set /p r=Continuar [S/n]? & echo r=%r%\"")
+    check("un «[S/n]» leído de stdin termina al momento", dt < 5 and "r=" in r["text"], f"{dt:.1f} s {r['text']}")
+    r, dt = run("[Console]::ReadKey()")
+    check("[Console]::ReadKey falla al momento", dt < 5 and not r["ok"] and "ReadKey" in r["text"], f"{dt:.1f} s")
+    r, dt = run(f"& '{sys.executable}' -c \"input('[S/n] ')\"")
+    check("input() de Python termina al momento", dt < 8 and not r["ok"], f"{dt:.1f} s {r['text'][-120:]}")
+
+    import http.server
+
+    class Pide(http.server.BaseHTTPRequestHandler):  # a git server that wants a password
+        def do_GET(self):
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="prueba"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pide)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r, dt = run(f"git ls-remote http://127.0.0.1:{srv.server_address[1]}/repo.git", timeout=60)
+    finally:
+        srv.shutdown()
+    check("git pidiendo contraseña falla al momento (sin ventana ni teclado)", not r["ok"] and dt < 30
+          and "Tardó" not in r["text"] and ("prompts disabled" in r["text"] or "nteractiv" in r["text"]),
+          f"{dt:.1f} s {r['text'][-300:]}")
+
+    res2 = {}
+    a2 = threading.Thread(target=lambda: res2.update(a=run("Start-Sleep -Milliseconds 2500; 'A'")))
+    a2.start()
+    time.sleep(0.8)
+    r, _ = run("\"k=$env:AURA_PRUEBA_TOKEN;p=$env:GIT_TERMINAL_PROMPT\"")
+    a2.join()
+    check("la consola de paso tampoco ve claves", "k=;p=0" in r["text"], r["text"])
+
+    out_f, rc_f, scr = work / "adm_salida.txt", work / "adm_codigo.txt", work / "adm_orden.ps1"
+    scr.write_text(desktop._admin_script("Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value }; "
+                                         "Read-Host 'Seguro [S/n]'; 'fin'", str(work), out_f, rc_f),
+                   encoding="utf-8-sig")
+    t = time.monotonic()
+    p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                        str(scr)], stdin=subprocess.DEVNULL, capture_output=True, timeout=90,
+                       creationflags=desktop.NO_WINDOW, env={**os.environ, "OTRA_CLAVE_SECRET": "secreto-de-prueba"})
+    dt = time.monotonic() - t
+    txt = out_f.read_text(encoding="utf-8", errors="replace") if out_f.exists() else ""
+    check("el guion de administrador quita las claves y fija las variables (sin elevar)",
+          "secreto-de-prueba" not in txt and "GIT_TERMINAL_PROMPT=0" in txt and "GCM_INTERACTIVE=never" in txt
+          and "fin" in txt and rc_f.exists(), f"{dt:.1f} s {txt[-200:]}")
+    import inspect
+    check("el PowerShell elevado es -NonInteractive (Read-Host no lo deja esperando)",
+          "'-NonInteractive'" in inspect.getsource(desktop._comando_admin))
 
     asked = []
     r = desktop.comando({"comando": "Remove-Item zzz_no_existe"}, confirm=lambda s: asked.append(s) or False)

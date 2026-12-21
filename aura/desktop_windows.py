@@ -2504,7 +2504,9 @@ def _kill(p) -> None:
 # as it is printed, then a line with the session's own mark and the exit code. Each command runs in its own
 # scope from its folder; the environment variables it changes are put back. Stopping a command (_cancel or
 # timeout) kills the shell and what the command started (not what earlier commands opened); a new shell is
-# warmed for the next one. A command that arrives while another runs gets a short-lived PowerShell.
+# warmed for the next one. A command that arrives while another runs gets a short-lived PowerShell. Both start
+# with comando's environment (desktop_comun.comando_env): none of Aura's keys, and git, its credential manager, pip
+# and pagers never wait for a keyboard (-NonInteractive makes Read-Host fail at once).
 PS_HOST = r"""$ErrorActionPreference='Continue'
 __PRELUDE__
 $__aura_in = New-Object IO.Pipes.AnonymousPipeClientStream('In', '__HANDLE__')
@@ -2578,7 +2580,7 @@ class _Shell:
         try:
             p = subprocess.Popen(PS_ARGS + ["-Command", script], cwd=os.path.expanduser("~"),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 creationflags=NO_WINDOW, startupinfo=si, close_fds=True)
+                                 creationflags=NO_WINDOW, startupinfo=si, close_fds=True, env=comun.comando_env())
         except OSError:
             os.close(w)
             raise
@@ -2757,7 +2759,31 @@ def comando(a: dict, confirm=None) -> dict:
         return r
     argv = PS_ARGS + ["-Command", PS_PRELUDE + cmd]  # the warm shell is busy: a short-lived one
     return comun.run_streamed(argv, cwd, timeout, a.get("_cancel"), a.get("_progress"), _kill,
-                              creationflags=NO_WINDOW)
+                              creationflags=NO_WINDOW, env=comun.comando_env())
+
+
+def _ps_env_lines() -> str:
+    """PowerShell lines that give its process comando's environment (desktop_comun.comando_env): an elevated
+    PowerShell does not inherit ours (it gets the user's and the system's variables afresh), so it drops what looks
+    like a key, token, secret, password or credential and sets the never-prompt variables itself."""
+    q = "'"
+    lines = [f"Get-ChildItem env: | Where-Object {{ $_.Name -match '{comun.SECRET_ENV.pattern}' }} | "
+             "ForEach-Object { Remove-Item -LiteralPath ('env:' + $_.Name) }"]
+    for k, v in comun.comando_env({}).items():
+        line = f"${{env:{k}}} = '{v.replace(q, q * 2)}'"
+        lines.append(f"if (-not (Test-Path env:GIT_SSH_COMMAND) -and -not (Test-Path env:GIT_SSH)) {{ {line} }}"
+                     if k == "GIT_SSH_COMMAND" else line)
+    return "\n".join(lines) + "\n"
+
+
+def _admin_script(cmd: str, folder: str, out, rc_f) -> str:
+    """The script the elevated PowerShell runs: comando's environment, cmd from `folder`, all its output to `out`,
+    its exit code to `rc_f`."""
+    return (PS_PRELUDE + "\n" + _ps_env_lines()
+            + f"Set-Location -LiteralPath '{folder.replace(chr(39), chr(39) * 2)}'\n"
+            f"$code = 0\ntry {{\n& {{\n{cmd}\n}} *> '{out}'\nif ($LASTEXITCODE) {{ $code = $LASTEXITCODE }}\n}} "
+            f"catch {{ $_ | Out-File -Append -Encoding utf8 '{out}'; $code = 1 }}\n"
+            f"Set-Content -Encoding ascii '{rc_f}' $code\n")
 
 
 def _comando_admin(cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict:
@@ -2768,16 +2794,12 @@ def _comando_admin(cmd: str, cwd: str, timeout: int, cancel=None, progress=None)
     d = Path(tempfile.mkdtemp(prefix="aura-admin-"))
     out, rc_f, script = d / "salida.txt", d / "codigo.txt", d / "orden.ps1"
     folder = cwd if os.path.isdir(cwd) else str(Path.home())
-    script.write_text(
-        PS_PRELUDE + f"Set-Location -LiteralPath '{folder.replace(chr(39), chr(39) * 2)}'\n"
-        f"$code = 0\ntry {{\n& {{\n{cmd}\n}} *> '{out}'\nif ($LASTEXITCODE) {{ $code = $LASTEXITCODE }}\n}} "
-        f"catch {{ $_ | Out-File -Append -Encoding utf8 '{out}'; $code = 1 }}\n"
-        f"Set-Content -Encoding ascii '{rc_f}' $code\n", encoding="utf-8-sig")
+    script.write_text(_admin_script(cmd, folder, out, rc_f), encoding="utf-8-sig")
     launch = (f"try {{ Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
-              f"'-NoProfile','-ExecutionPolicy','Bypass','-File','\"{script}\"' -ErrorAction Stop }} "
+              f"'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','\"{script}\"' -ErrorAction Stop }} "
               f"catch {{ Write-Output 'AURA_UAC_CANCELADO'; exit 2 }}")
     res = comun.run_streamed(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", launch], None, timeout,
-                             cancel, progress, _kill, creationflags=0x08000000)
+                             cancel, progress, _kill, creationflags=0x08000000, env=comun.comando_env())
     text = ""
     try:
         text = comun.decode_output(out.read_bytes()).strip() if out.exists() else ""

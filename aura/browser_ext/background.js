@@ -35,7 +35,7 @@ const ICONS = off => Object.fromEntries([16, 32, 48, 128].map(n => [n, "icons/" 
 function paint() {
   try {
     B.action.setIcon({ path: ICONS(!st.aura) });
-    B.action.setTitle({ title: st.aura ? "Aura navegador: conectada a Aura" : "Aura navegador: Aura no esta abierta" });
+    B.action.setTitle({ title: st.aura ? "Aura navegador: conectada a Aura" : "Aura navegador: Aura no está abierta" });
   } catch (e) { /* no action API */ }
 }
 B.runtime.onMessage.addListener((m, sender, send) => {
@@ -106,6 +106,119 @@ async function toPage(tab, msg) {
   }
 }
 
+// ---- vault (boveda.py). Runs inside every frame of the page (a card form often sits in a payment company's iframe),
+// isolated world, bundled code only. op "probe": which fields are there (kinds only, never values). op "fill": write
+// d.values, only if this frame is still d.host over https. Values are never returned, logged or kept.
+function vaultPage(op, d) {
+  const secure = location.protocol === "https:" || /^(localhost|127(\.\d+){3})$/.test(location.hostname);
+  const vis = el => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8 || el.disabled || el.readOnly) return false;
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0) return false;  // parked off the page: a trap, not a field
+    if (el.checkVisibility) return el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true });
+    const s = getComputedStyle(el); return s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
+  };
+  const all = [];
+  (function walk(root) {
+    for (const el of root.querySelectorAll("*")) {
+      if ((el.tagName === "INPUT" || el.tagName === "SELECT") && vis(el)) all.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  })(document);
+  const TXT = /^(text|email|tel|password|number|month|)$/;
+  const key = el => [el.name, el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"),
+    ...[...(el.labels || [])].map(l => l.textContent)].join(" ").toLowerCase();
+  const AC = { "cc-number": "numero", "cc-exp": "vencimiento", "cc-exp-month": "mes", "cc-exp-year": "anio", "cc-csc": "cvv",
+    "cc-name": "titular", "username": "usuario", "current-password": "clave" };
+  const out = [];
+  for (const el of all) {
+    const ty = (el.type || "").toLowerCase(), ac = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/), k = key(el);
+    if (el.tagName === "INPUT" && !TXT.test(ty)) continue;
+    let kind = ac.map(x => AC[x]).find(Boolean) || "";
+    if (!kind && ac.includes("one-time-code")) continue;
+    if (!kind && /cvv|cvc|csc\b|security.?code|verification.?value|c[oó]digo.{0,4}seguridad/.test(k)) kind = "cvv";
+    if (!kind && /card.?num|cc.?num|n[uú]mero.{0,8}tarjeta/.test(k)) kind = "numero";
+    if (!kind && ty === "password") kind = "clave";  // a new-password one too: two of them = a sign-up page
+    out.push({ el, kind, k, ty });
+  }
+  if (out.some(f => f.kind === "numero")) for (const f of out) if (!f.kind) {  // only beside a card number
+    if (/(mm|month|mes) ?[\/\-] ?(aa|yy|a[nñ]o|year)/.test(f.k)) f.kind = "vencimiento";  // «MM / AA» in one box
+    else if (/(exp|venc|card|cc).{0,12}(month|mes\b|mm\b)/.test(f.k)) f.kind = "mes";
+    else if (/(exp|venc|card|cc).{0,12}(year|a[nñ]o|yy|aa)/.test(f.k) && !/mm/.test(f.k)) f.kind = "anio";
+    else if (/exp|venc|mm ?\/ ?(aa|yy)/.test(f.k)) f.kind = "vencimiento";
+    else if (/(card|tarjeta|cc).{0,12}(name|nombre|holder)|titular|(name|nombre).{0,12}(card|tarjeta)/.test(f.k)) f.kind = "titular";
+  }
+  if (!out.some(f => f.kind === "usuario")) {
+    const pi = out.findIndex(f => f.kind === "clave");
+    const cand = f => !f.kind && f.el.tagName === "INPUT" && /^(text|email|tel|)$/.test(f.ty);
+    let u = null;
+    if (pi >= 0) u = out.slice(0, pi).reverse().find(f => cand(f) && f.el.form === out[pi].el.form);
+    else {  // the first step of a two-step login: only the mail/user box
+      const c = out.filter(f => cand(f) && (f.ty === "email" || /user|usuario|e-?mail|correo|login|identifier/.test(f.k)));
+      if (c.length === 1) u = c[0];
+    }
+    if (u) u.kind = "usuario";
+  }
+  const fields = out.filter(f => f.kind);
+  if (op === "probe") return { host: location.hostname, secure, kinds: fields.map(f => f.kind) };
+
+  if (location.hostname !== d.host || !secure) return { error: "la página cambió" };
+  const dig = s => String(s).replace(/\D/g, "");
+  const nativeSet = (el, v) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, data: v, inputType: "insertText" }));
+  };
+  const done = [], bad = [];
+  for (const f of fields) {
+    let v = d.values[f.kind];
+    if (!v || done.includes(f.kind)) continue;
+    const el = f.el, card = /^(numero|vencimiento|mes|anio|cvv)$/.test(f.kind);
+    if (el.tagName === "SELECT") {  // month / year lists: the option whose digits say it
+      const n = Number(v), yr = f.kind === "anio";
+      const o = [...el.options].find(o => [o.value, o.text].some(t => { const x = dig(t); return x && (yr ? Number(x) % 100 === n && (x.length === 2 || x.length === 4) : Number(x) === n); }));
+      if (o) { el.value = o.value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      (o ? done : bad).push(f.kind); continue;
+    }
+    const four = /yyyy|aaaa/.test(f.k) || el.maxLength === 7;
+    if (f.kind === "vencimiento") v = el.type === "month" ? "20" + v.slice(3) + "-" + v.slice(0, 2) : four ? v.slice(0, 3) + "20" + v.slice(3) : v;
+    if (f.kind === "anio" && (four || el.maxLength === 4)) v = "20" + v;
+    const good = () => el.type === "month" ? el.value === v : card ? dig(el.value) === dig(v) : el.value === v;
+    try { el.scrollIntoView({ block: "center", behavior: "instant" }); el.focus(); el.select && el.select(); } catch (e) { /* month... */ }
+    try { if (el.type !== "month" && document.activeElement) document.execCommand("insertText", false, v); } catch (e) { /* below */ }
+    if (!good()) nativeSet(el, v);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (good()) done.push(f.kind);
+    else { nativeSet(el, ""); bad.push(f.kind); }  // half a value is worse than none
+  }
+  return { done, bad };
+}
+const hostOf = u => { try { return new URL(u).hostname; } catch (e) { return ""; } };
+// fill_probe {tab?} -> {tab, host, secure, frames: [{id, host, secure, kinds}]} (frames without fields dropped)
+async function fillProbe(a) {
+  const t = await targetTab(a);
+  if (t.status === "loading") await ready(t.id, Date.now(), true, 5000);
+  let rs;
+  try { rs = await B.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: vaultPage, args: ["probe", null] }); }
+  catch (e) { throw new Error("esta página no permite escribir en ella (interna o de la tienda)"); }
+  const fr = rs.filter(r => r.result).map(r => ({ id: r.frameId, ...r.result }));
+  const top = fr.find(f => f.id === 0) || {};
+  return { tab: t.id, host: top.host || "", secure: !!top.secure, frames: fr.filter(f => f.kinds.length) };
+}
+// fill {tab, top, frames: [{id, host, values: {kind: value}}]} -> {done: [kinds], bad: [kinds]}; never echoes a value
+async function vaultFill(a) {
+  const t = await B.tabs.get(Number(a.tab));
+  if (hostOf(t.url) !== a.top) throw new Error("la pestaña cambió de sitio: no escribí nada");
+  const done = [], bad = [];
+  for (const f of a.frames || []) {
+    let r;
+    try { [r] = await B.scripting.executeScript({ target: { tabId: t.id, frameIds: [Number(f.id)] }, func: vaultPage, args: ["fill", { host: f.host, values: f.values || {} }] }); }
+    catch (e) { throw new Error("el formulario ya no está en la página"); }
+    if (!r || !r.result || r.result.error) throw new Error((r && r.result && r.result.error) || "la página no respondió");
+    done.push(...r.result.done); bad.push(...r.result.bad);
+  }
+  return { done, bad };
+}
+
 // ---- site reuse: one registrable domain = one tab
 const SLD = new Set(["co", "com", "org", "net", "gov", "edu", "ac"]);
 function site(u) {
@@ -118,6 +231,9 @@ function site(u) {
 }
 const specific = u => { try { const x = new URL(u); return x.pathname !== "/" || !!x.search || !!x.hash; } catch (e) { return false; } };
 const sameUrl = (a, b) => { try { const x = new URL(a), y = new URL(b); return x.href.replace(/#$/, "") === y.href.replace(/#$/, ""); } catch (e) { return a === b; } };
+// host:port without www (localhost:3000 and localhost:8080 are two sites, as site() says)
+const host = u => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return ""; } };
+const alias = new Map();  // host asked -> host it led to (gmail.com -> mail.google.com), learned when it happens
 
 // ---- never answer before the page is ready: status complete + DOM quiet (content.js settle), at most 7 s
 const navAt = {};  // tabId -> last time the tab started loading / changed url
@@ -384,8 +500,15 @@ async function lastDownload(since, ms) {
 const uploads = {};
 
 async function run(cmd, a) {
+  // fill with frames = the vault's fill (boveda.py); fill with campos = rellenar (content.js), below
+  if (cmd === "fill" && Array.isArray(a.frames)) return await vaultFill(a);
   switch (cmd) {
     case "ping": return { v: B.runtime.getManifest().version };
+    case "fill_probe": return await fillProbe(a);
+    case "front": {  // does any window we can see have the focus? (a private one is invisible to us)
+      const ws = await B.windows.getAll();
+      return { focused: ws.some(w => w.focused), n: ws.length };
+    }
     case "reload": {  // re-read the extension from disk (a new version): the host reconnects by itself
       setTimeout(() => B.runtime.reload(), 300);
       return { text: "Recargando la extensión (versión cargada " + B.runtime.getManifest().version + ")." };
@@ -415,7 +538,14 @@ async function run(cmd, a) {
       }
       if (!(nueva === "si" || nueva === "true" || a.nueva === true) && (a.tab === undefined || a.tab === "")) {
         const key = site(url);
-        const same = key ? (await B.tabs.query({})).filter(t => t.url && site(t.url) === key) : [];
+        // the same HOST, not just the same company: mail.google.com is not «open» because a Google search is (20/12
+        // 23:02). A bare domain (netflix.com) still matches the host it leads to.
+        const want = host(url), goes = alias.get(want);
+        const same = key ? (await B.tabs.query({})).filter(t => {
+          const h = t.url ? host(t.url) : "";
+          return h && (h === want || h === goes || (want === key && !goes && site(t.url) === key && !specific(url)));
+        }) : [];
+        if (same.length > 1 && want === key) same.sort((x, y) => (host(y.url) === want) - (host(x.url) === want));
         if (same.length) {
           // never take over a tab that shows something else (20/12 11:31: a search replaced the video he was
           // watching): its exact page, or a quiet tab on the site's home, or a quiet one Aura opened on that kind of
@@ -437,7 +567,18 @@ async function run(cmd, a) {
       }
       const t = await B.tabs.create({ url, active: true });
       mine.add(t.id);
-      return done({ id: t.id, reused: false }, await ready(t.id, t0, true), "Abrí una pestaña nueva");
+      const rdn = await ready(t.id, t0, true), end = await B.tabs.get(t.id).catch(() => null);
+      if (end && end.url && /^http/.test(end.url) && host(end.url) !== host(url)) {
+        alias.set(host(url), host(end.url));
+        // it led to a site that was already open at that very address: that tab, not a second one
+        const twin = (await B.tabs.query({})).find(x => x.id !== t.id && x.url && sameUrl(x.url, end.url));
+        if (twin && !specific(url) && !(nueva === "si" || nueva === "true" || a.nueva === true)) {
+          await B.tabs.update(twin.id, { active: true }); await B.tabs.remove(t.id); mine.delete(t.id);
+          if (yes(a.al_frente)) await B.windows.update(twin.windowId, { focused: true });
+          return done({ id: twin.id, reused: true }, rdn, "Ya estaba abierta: fui a la pestaña «" + short(twin.title, 40) + "»");
+        }
+      }
+      return done({ id: t.id, reused: false }, rdn, "Abrí una pestaña nueva");
     }
     case "images": {
       const t = await targetTab(a);

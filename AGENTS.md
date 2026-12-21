@@ -49,6 +49,8 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 | ui_qt/ | the Qt interface for every system (Drop, waves, drawings, menu, Ajustes, approval card, tray, hotkey) |
 | ui_gtk.py | the GTK-only pieces still used by the Linux GTK interface (until Linux switches to Qt: `AURA_UI=qt`) |
 | browser_tabs.py | every tab of every browser, read from the browsers' session files |
+| boveda.py | his saved accounts and cards (tool `boveda`): stored by conectores/boveda.py (OS keychain, space «Aura-Boveda:»), typed into pages through the extension (fill_probe/fill) or, in private windows and apps, through formularios.py; values never reach the model, logs or voice |
+| formularios.py | façade over `formularios_linux.py` (AT-SPI + keyboard) / `formularios_windows.py` (UI Automation Value pattern): login fields where the extension does not enter |
 | self_tools.py | tools for terminal agents and for Aura herself (diagnose, improve) |
 | rutinas.py / rutinas_worker.py | background routines, monitors, downloads, installs with a visible lifecycle |
 | store.py | event store: one SQLite DB (WAL + FTS5), every event, never compacted; CLI for queries |

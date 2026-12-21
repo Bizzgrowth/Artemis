@@ -290,6 +290,136 @@ def _front_host(hs: list[dict]) -> dict | None:
     return None
 
 
+# ------------------------------------------------------------------ private windows (incognito / InPrivate)
+SAFE_ENV = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", re.I)  # never handed to a program she starts
+
+
+def _private_flag(browser: str) -> str:
+    return {"firefox": "--private-window", "librewolf": "--private-window", "edge": "--inprivate",
+            "opera": "--private"}.get(browser, "--incognito")
+
+
+def _profile_args(cmdline: str) -> list[str] | None:
+    """The options that say which profile a running browser uses; None = it uses one of its own and it cannot be read.
+    Without them the window would open in ANOTHER browser session. cmdline: its arguments joined by NUL (Linux
+    /proc/N/cmdline; Windows CommandLineToArgvW); Chromium on Linux rewrites it as one string joined by spaces."""
+    parts = [x for x in cmdline.split("\0") if x]
+    keep: list[str] = []
+    for key in ("--user-data-dir", "--profile-directory"):
+        for x in parts:
+            if len(parts) > 1:
+                if x.startswith(key + "="):
+                    keep.append(x)
+                continue
+            m = re.search(re.escape(key) + r"=(.*?)(?= --[a-z]|\s*$)", x)
+            if not m:
+                continue
+            v = m.group(1).strip()
+            while key == "--user-data-dir" and v and not os.path.isdir(v):  # an address may follow it
+                v = v.rpartition(" ")[0]
+            if not v:
+                return None
+            keep.append(f"{key}={v}")
+    for i, x in enumerate(parts[:-1]):
+        if x in ("-profile", "--profile", "-P"):
+            keep += [x, parts[i + 1]]
+    return keep
+
+
+def _browser_cmd(pid: int) -> tuple[str, str] | None:
+    """(its program, its arguments joined by NUL) of a running browser, read only; None if it cannot be read."""
+    if WINDOWS:
+        import proc_win
+        argv, exe = proc_win.cmdline(pid), proc_win.exe_path(pid)
+        return (exe, "\0".join(argv)) if argv is not None and exe else None
+    try:
+        return (os.path.realpath(f"/proc/{pid}/exe"),
+                open(f"/proc/{pid}/cmdline", encoding="utf-8", errors="replace").read())
+    except OSError:
+        return None
+
+
+def _abrir_privada(h: dict, url: str) -> dict:
+    """A private window of that browser (the way its own menu does it: its program with the private option, on the
+    same profile). The extension does not enter it: from there on, elementos / pulsar / escribir / leer / boveda."""
+    import desktop
+    import system_tools as st
+    got = _browser_cmd(int(h.get("pid") or 0))
+    if got is None:
+        return _fail("No encontré el programa de ese navegador.")
+    exe, cmdline = got
+    keep = _profile_args(cmdline)
+    if keep is None:
+        return _fail("Ese navegador usa un perfil propio que no pude leer: no abrí nada.")
+    if url and not re.match(r"[a-z][a-z0-9+.-]*:(?!\d)", url, re.I):  # «tienda.com», «localhost:8080/x»
+        url = ("http://" if re.match(r"(localhost|127(\.\d+){3})(:|/|$)", url, re.I) else "https://") + url
+    if url and not re.match(r"https?://", url, re.I):
+        return _fail("Solo abro direcciones http o https.")
+
+    def wins():
+        return {w.get_xid(): w.get_name() for w in st.windows() if st.is_browser_proc(w.get_pid())}
+
+    before = st.on_main(wins) or {}
+    env = {k: v for k, v in os.environ.items() if not SAFE_ENV.search(k)}
+    try:
+        if WINDOWS:
+            subprocess.Popen([exe, *keep, _private_flag(h["browser"]), *([url] if url else [])], env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=0x00000008 | 0x00000200)  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        else:
+            subprocess.Popen([exe, *keep, _private_flag(h["browser"]), *([url] if url else [])], env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    except OSError as exc:
+        return _fail(f"No pude abrirla: {type(exc).__name__}")
+    t0 = time.monotonic()
+    while time.monotonic() < t0 + 8:
+        time.sleep(0.15)
+        now = st.on_main(wins) or {}
+        new = {x: n for x, n in now.items() if x not in before}
+        # a private window of this browser already open: the browser puts the page in it as a new tab
+        old = [x for x in now if x in _privadas and x in before and (now[x] != before[x] or not url)]
+        if new or (old and time.monotonic() - t0 > 1.0):
+            xid = next(iter(new)) if new else old[0]
+            desktop.set_target(xid)
+            st.activate_verified(xid)
+            _privadas.add(xid)
+            what = "Abrí una ventana privada" if new else "Abrí una pestaña en la ventana privada que ya estaba"
+            return {"text": f"{what} de {h['browser']} (xid {xid:#x})" + (f" en {url}" if url else "")
+                    + ". Ahí no entra navegador: usa elementos, pulsar, escribir, leer y boveda con ventana="
+                    + hex(xid) + ".", "ok": True}
+    return _fail("Lancé la ventana privada pero no la veo todavía: mira ventanas.")
+
+
+_privadas: set[int] = set()  # private windows she opened: their window ids
+
+
+def privada(xid: int = 0) -> bool:
+    """Is this browser window (default: the one in front) one the extension cannot see: a private one?
+    The front window belongs to the browser, and the browser says none of the windows it lets us see has the focus."""
+    try:
+        import system_tools as st
+        act = st.on_main(st.active_xid)
+        xid = xid or act
+        if xid in _privadas:
+            return True
+        if not xid or xid != act:
+            return False
+        pid = st.on_main(lambda: (lambda w: w.get_pid() if w is not None else 0)(st.by_xid(xid)))
+    except Exception:  # noqa: BLE001
+        return False
+    h = next((x for x in hosts() if pid and (pid == x["pid"] or pid in x["pids"])), None)
+    if h is None:
+        return False
+    r = call("front", {}, timeout=1.0, sock=h["sock"])
+    d = r.get("data")
+    if r.get("ok") and isinstance(d, dict) and d.get("focused") is False:
+        time.sleep(0.15)  # the browser learns of a focus change a moment later than the system
+        r = call("front", {}, timeout=1.0, sock=h["sock"])
+        return bool(r.get("ok") and (r.get("data") or {}).get("focused") is False)
+    return False
+
+
 def pick(browser: str = "", tab=None) -> tuple[dict | None, str, list[dict]]:
     """-> (host, error, all hosts). Order: the browser named (navegador=... or 'brave:12' in tab), the one whose
     window is in front, the last one used, the newest connection."""
@@ -351,6 +481,8 @@ def categoria(args: dict) -> str:
     except (TypeError, ValueError):
         pass
     if acc in ("pulsar", "escribir", "tecla"):
+        if acc == "pulsar" and fl == {"login"} and _entrando():
+            return "boveda_cuenta"  # «Entrar» right after she filled his saved account on this same site
         if acc != "tecla":
             if fl & {"pago"}:
                 return "dinero"
@@ -373,8 +505,17 @@ def categoria(args: dict) -> str:
     return "interfaz"  # ir_pestana, abrir, desplazar
 
 
+def _entrando() -> bool:
+    try:
+        import boveda
+        return boveda.entrando(_page[0])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # ------------------------------------------------------------------ the tool
 
+_page = [""]  # host of the page the numbers of the last leer belong to
 _ROLES = {"input", "select", "checkbox", "radio", "file", "textbox", "searchbox", "combobox", "spinbutton", "slider",
           "switch", "button", "link"}
 
@@ -385,6 +526,9 @@ def _learn(text: str) -> None:
     if len(_labels) > 5000:
         _labels.clear()
         _facts.clear()
+    m = re.match(r".* \| ([^\s/|:]+)(?::\d+)?(?:/[^|]*)? \| scroll \d+%", text.split("\n", 1)[0])
+    if m:
+        _page[0] = m.group(1).lower()
     for m in re.finditer(r'(?m)(?:^|; |botones: |[✓✗] )(\d+)(?: \[\w+\])? (?:[\w:]+ )?"([^"]*)"', text):
         _labels[int(m.group(1))] = m.group(2)
     for ln in text.splitlines():  # element lines: "<n> <role>[:type] "name" ... [pw]" (never a line of page text)
@@ -518,6 +662,18 @@ def navegador(a: dict) -> dict:
     h, err, hs = pick(a.get("navegador"), tab)
     if not h:
         return _fail(err)
+    if acc == "abrir" and _is_true(a.get("privada")):
+        return _abrir_privada(h, str(a.get("url") or "").strip())
+    if tab in (None, "") and not a.get("navegador") and acc in ("leer", "avisos", "pulsar", "escribir", "rellenar",
+                                                                "subir", "tecla", "desplazar", "imagenes") and privada():
+        # 20/12 23:29 (Linux): he had the private window in front and she read the normal one: «you are already
+        # logged in»
+        return _fail("La ventana de delante es privada (incógnito): navegador no entra en ella. Usa elementos, pulsar, "
+                     "escribir, leer y boveda, sin tab. Si hablas de otra pestaña, da su tab.")
+    if acc == "tecla" and re.fullmatch(r"(ctrl|control)\+(shift\+)?[ntwp]",
+                                       str(a.get("tecla") or "").lower().replace(" ", "")):
+        return _fail("Eso es un atajo del navegador, no de la página: aquí no hace nada. Pestaña nueva: abrir nueva=si; "
+                     "incógnito: abrir privada=si; cerrar: cerrar_pestaña.")
     tab = _tab_id(tab)
     base = {"tab": tab} if tab not in (None, "") else {}
     sock = h["sock"]
@@ -650,7 +806,7 @@ def register(desktop) -> None:
                tab="?navegador:id", n="?número de leer", en="?texto visible o etiqueta (en vez de n)",
                texto="?", campos="?{etiqueta: valor}", enter="?si: enviar (escribir/rellenar)",
                archivo="?ruta (subir)", dialogo="?aceptar|cancelar|texto (si la página pregunta)", url="?",
-               nueva="?si: pestaña nueva", al_frente="?si", doble="?si",
+               nueva="?si: pestaña nueva", privada="?si: ventana de incógnito (abrir)", al_frente="?si", doble="?si",
                tecla="?Enter|Escape|ctrl+a…", dir="?abajo|arriba|inicio|fin",
                op="?estado|play|pause|seek|volumen|silencio|pantalla_completa", valor="?s|+-s|0-100|si|no",
                nombre="?", carpeta="?solo si la pide", via="?menu (Drive)",
