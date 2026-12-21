@@ -97,7 +97,10 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
        terminar, llamadas al modelo, tokens, capturas y aciertos. Es la vara de todo y para compararse con Skydive.
        Línea base 20/12 (real, Windows, DeepSeek, 8 tareas): 7/8 bien, mediana 4,5 s, 5,6 llamadas al modelo por
        tarea, 0 en una sola llamada, 0 capturas, 93 % de tokens en caché, 0,014 USD. Skydive (prensa): ~2 min por
-       tarea larga de OSWorld; sin datos publicados de tokens ni llamadas. Frenos que encontró (en corrección, 20/12):
+       tarea larga de OSWorld; sin datos publicados de tokens ni llamadas. Corrida real 20/12 19:40 (Linux, 10 tareas incl. navegador): 9/10, mediana 3,6 s, 0 capturas, 0,008 USD; navegador
+       8/8 con 3,25 llamadas por tarea (antes 4,5). Falla aún: la calculadora (escribió y quedó «32» en vez de 42, 11
+       llamadas) — revisar.
+       Frenos que encontró (en corrección, 20/12):
        - [~] Una sola acción por llamada al modelo: el motor ya ejecuta varias por respuesta y la calculadora escribe
              «12+30» de una vez (ya no falla), pero DeepSeek sigue mandando una herramienta por respuesta (pendiente).
        - [x] Una llamada extra para releer lo que la herramienta ya confirmó: una orden de una sola acción que la
