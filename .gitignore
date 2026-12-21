@@ -30,3 +30,6 @@ aura/icons/
 # Banco de pruebas: los resultados de cada corrida son locales (solo su README va al repo)
 aura/banco/resultados/*
 !aura/banco/resultados/README.md
+
+# worktrees de los agentes
+.claude/
