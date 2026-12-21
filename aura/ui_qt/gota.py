@@ -115,6 +115,10 @@ class Companion(QWidget):
         self.hit_rects: dict[str, tuple[float, float, float, float]] = {}
         self.taking_input = False
         self._state_stamp = 0
+        # the window to talk without her name: ("open", until, total) counting down after her voice ends,
+        # ("busy", 0, 0) while she listens anyway (working, speaking, a question pending), None when closed
+        self.window: tuple | None = None
+        self.t_woke = -99.0  # she heard her name: a green flash
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
@@ -162,6 +166,22 @@ class Companion(QWidget):
 
     def set_level(self, level: float) -> None:
         self.raw_level = max(0.0, min(1.0, level))
+
+    def woke(self) -> None:
+        """She heard her name: a short green burst on the Drop."""
+        self.t_woke = time.monotonic()
+        self._wake()
+
+    def set_window(self, window: tuple | None) -> None:
+        """The ring around the pointer: open while he may talk without «Aura» (aura_app.listen_window)."""
+        if window != self.window:
+            self.window = window
+            if window is not None:
+                self._wake()
+
+    def _window_open(self, now: float) -> bool:
+        w = self.window
+        return w is not None and (w[0] == "busy" or w[1] > now)
 
     def say(self, text: str) -> None:
         """Types on at a steady pace. A longer version of the same text (a reply that streams in) keeps typing
@@ -288,7 +308,8 @@ class Companion(QWidget):
         if self.tip is None:
             self.tip = target
         quiet = (self.state == "idle" and self.flight is None and not self.ripples and self.bubble is None
-                 and self.ububble is None and self.confirm is None)
+                 and self.ububble is None and self.confirm is None and not self._window_open(now)
+                 and now - self.t_woke > 1.2)
         if quiet and not self._follow:
             # Only while it works: no second pointer at rest. Come back at the pointer.
             self.tip, self.vel = target, [0.0, 0.0]
@@ -335,7 +356,8 @@ class Companion(QWidget):
             self._answer(False)  # time-out means no
             self.last_timeout = False
         animating = (moved or self.state != "idle" or self.ripples or self.bubble is not None
-                     or self.ububble is not None or self.confirm is not None)
+                     or self.ububble is not None or self.confirm is not None or self._window_open(now)
+                     or now - self.t_woke < 1.2)
         want = FAST_MS if animating else CALM_MS
         if self.timer.interval() != want:
             self.timer.setInterval(want)
@@ -465,6 +487,7 @@ class Companion(QWidget):
         p.scale(s, s)
         p.translate(-16, -16)
         tema.draw_drop(p, self.state, now, self.level, now - self.t_done)
+        self._draw_window(p, now)
         p.restore()
 
         top = None  # two bubbles, never mixed: hers beside the Drop, his stacked above (sky tint, «Tú»)
@@ -476,6 +499,33 @@ class Companion(QWidget):
             self._draw_confirm(p, now, bodyc)
         elif self.state != "idle" and self.text:
             self._draw_label(p, now, bodyc)
+
+    def _draw_window(self, p: QPainter, now: float) -> None:
+        """In the Drop's 28 box: the green burst when she hears her name, and the ring of the window to keep
+        talking without it: full and pulsing while she listens anyway, emptying as the seconds after her voice
+        run out. No ring: only her name wakes her."""
+        k = (now - self.t_woke) / 1.2
+        if 0 <= k < 1:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(tema.qc("wake", 0.75 * (1 - k)), 2.4))
+            r = 11 * (0.9 + 1.4 * k)
+            p.drawEllipse(QPointF(16, 16), r, r)
+        w = self.window
+        if not self._window_open(now):
+            return
+        r = 13.5
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(tema.qc("wake", 0.18), 2.6))
+        p.drawEllipse(QPointF(16, 16), r, r)
+        if w[0] == "busy":
+            frac, alpha = 1.0, 0.65 + 0.3 * math.cos(2 * math.pi * now / 1.6)
+        else:
+            frac, alpha = max(0.0, min(1.0, (w[1] - now) / max(0.1, w[2]))), 0.95
+        pen = QPen(tema.qc("wake", alpha), 2.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        # Qt angles: 1/16 degree, counter-clockwise from 3 o'clock; from 12 o'clock, clockwise
+        p.drawArc(QRectF(16 - r, 16 - r, 2 * r, 2 * r), 90 * 16, -int(round(360 * 16 * frac)))
 
     def _draw_label(self, p: QPainter, now, bodyc) -> None:
         text = self.text

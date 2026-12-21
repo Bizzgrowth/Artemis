@@ -758,9 +758,11 @@ def search(text: str, limit: int = 20, kind=None) -> list[dict]:
     return _rows(_S.reader().execute(sql, args))
 
 
-def query(sql: str, params=()) -> list[dict]:
-    """Read-only SQL (the connection cannot write)."""
-    _S.flush(0.5)
+def query(sql: str, params=(), fresh: bool = True) -> list[dict]:
+    """Read-only SQL (the connection cannot write). fresh: wait (<= 0.5 s) for events queued so far to be committed;
+    False for a read on a latency path that may miss the last few milliseconds (it never waits for the writer)."""
+    if fresh:
+        _S.flush(0.5)
     return _rows(_S.reader().execute(sql, params))
 
 

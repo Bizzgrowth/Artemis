@@ -186,15 +186,28 @@ class Ajustes(QWidget):
         s = app.settings
         app.timeout_spin = self.number("Tiempo para aprobar, en segundos (sin respuesta = no)", 10, 300, 5,
                                        s.get("approval_timeout", 60), lambda v: self._set("approval_timeout", v))
-        try:
-            fu = app._followup()
-        except Exception:  # noqa: BLE001
-            fu = s.get("followup_s", 5)
         app.followup_spin = self.number("Seguir hablando sin decir «Aura» (tras su respuesta), en segundos", 0, 60,
-                                        1, fu, lambda v: self._set("followup_s", v))
+                                        1, s.get("followup_s", 5), lambda v: self._set("followup_s", v),
+                                        "Cuenta desde que empiezas a hablar; cada respuesta suya lo vuelve a abrir. "
+                                        "El anillo verde del puntero muestra cuánto queda.")
+        self.number("Si ella te preguntó algo, esperar tu respuesta, en segundos", 0, 60, 1,
+                    s.get("followup_pregunta_s", 15), lambda v: self._set("followup_pregunta_s", v))
+        self.switch("Solo despierta con su nombre", "solo_nombre", None,
+                    "Sin «Aura» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
+                    "Apagado: también toma órdenes sueltas sin su nombre.")
+
+        def corto(v):
+            self._set("stt_idle_corto", v)
+            try:
+                app.ear._send({"idle_short": int(v)})
+            except Exception:  # noqa: BLE001
+                pass
+        self.number("Revisar en la nube las frases cortas (palabras)", 0, 12, 1, s.get("stt_idle_corto", 4), corto,
+                    "El transcriptor local a veces oye «Aura» como «o» u «hola». Sin conversación abierta, las "
+                    "frases de hasta estas palabras se confirman con el de la nube para no perderte. 0 = nunca.")
         self.number("Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Aura» no se descarta a "
-                    "ciegas", 0, 600, 10, s.get("sesion_s", 120), lambda v: self._set("sesion_s", v),
-                    "El modelo decide si era para ella (la charla de la casa sigue en silencio). 0 = apagado.")
+                    "ciegas", 0, 600, 10, s.get("sesion_s", 0), lambda v: self._set("sesion_s", v),
+                    "Solo con «Solo despierta con su nombre» apagado. El modelo decide si era para ella. 0 = apagado.")
         self.number("Mejoras de su código por su cuenta: solo tras estos minutos sin hablarle", 0, 120, 5,
                     s.get("mejora_silencio_min", 15), lambda v: self._set("mejora_silencio_min", v),
                     "Así nunca empieza una mientras hablas con ella o grabas. 0 = cuando quiera.")
@@ -293,6 +306,11 @@ class Ajustes(QWidget):
         self.section("MICRÓFONO (lo que oye Aura)")
         for k in ("mic.eco", "mic.ruido", "mic.ruido_fuerte", "mic.mejora"):
             app.settings.setdefault(k, True)
+        try:  # the gate's own default on this system (off on Windows: mic_chain.WINDOWS_DEFAULTS)
+            import mic_chain
+            app.settings.setdefault("mic.puerta", bool(mic_chain.defaults().get("mic.puerta", True)))
+        except Exception:  # noqa: BLE001
+            app.settings.setdefault("mic.puerta", True)
         app.settings.setdefault("mic.eco_todo", False)  # off by default (see aura_app._mic_settings)
 
         def apply_now(_v):
@@ -318,8 +336,12 @@ class Ajustes(QWidget):
                            else "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la "
                                 "letra de una canción o un vídeo con tu voz. Se oye igual, por tus mismos altavoces.")
         self.switch("Supresor de ruido", "mic.ruido", apply_now,
-                    "El supresor de ruido del procesador de voz de Windows." if win else
-                    "Supresor neuronal (RNNoise) más el de WebRTC: ventilador, calle, teclado, voces lejanas.")
+                    "El del procesador de voz de Windows. El neuronal (DeepFilterNet) se enciende con «Intensidad "
+                    "del supresor»: de serie a 0, porque aquí hacía que te entendiera peor." if win else
+                    "Supresor neuronal (DeepFilterNet) más el de WebRTC: ventilador, calle, teclado, eco del cuarto.")
+        self.switch("Puerta de ruido", "mic.puerta", lambda v: app.mic_param("mic.puerta", int(bool(v))),
+                    "Corta todo lo que llega más bajo que el umbral: la tele, gente lejos. Solo pasa la voz cerca del "
+                    "micrófono. Súbele el umbral si aún entra la tele; bájalo si te corta a ti.")
         fuerte = self.switch("Supresor de ruido fuerte", "mic.ruido_fuerte", apply_now,
                              "No existe en Windows: su procesador de voz tiene un solo nivel." if win else
                              "Más agresivo con ruidos de fondo continuos.")
@@ -331,11 +353,11 @@ class Ajustes(QWidget):
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(self.lay, app, key, name, lo, hi, step, unit)
         if win:
-            for w in (todo, fuerte, *self.mic_scales.values()):
-                w.setEnabled(False)
-            self.lay.addWidget(label("Intensidad del supresor, mantener la voz y volumen del micrófono son del "
-                                     "supresor de Linux: en Windows no aplican (el volumen del micrófono se cambia "
-                                     "en la configuración de sonido de Windows).", "ff-caption", wrap=True))
+            for w in (todo, fuerte, self.mic_scales.get("mic.ganancia")):
+                if w is not None:
+                    w.setEnabled(False)
+            self.lay.addWidget(label("El volumen del micrófono se cambia en la configuración de sonido de Windows. "
+                                     "El supresor y la puerta se ajustan aquí, al momento.", "ff-caption", wrap=True))
         sw = Interruptor(bool(getattr(app, "_monitor_want", False)))
         sw.setAccessibleName("Escucharme en tiempo real")
         sw.toggled.connect(lambda on: bool(on) != bool(getattr(app, "_monitor_want", False))

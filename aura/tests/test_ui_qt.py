@@ -142,7 +142,8 @@ class FakeApp:
         return True
 
     def mic_param_value(self, key):
-        return {"mic.rn_umbral": 85, "mic.rn_gracia": 300, "mic.ganancia": 100}[key]
+        import mic_chain
+        return int(mic_chain.DEFAULTS[key])
 
     def save(self):
         self.calls.append(("save", (), {}))
@@ -411,14 +412,17 @@ def test_ajustes(app: FakeApp) -> None:
                  "Mejoras de su código por su cuenta: solo tras estos minutos sin hablarle",
                  "Si un comando tarda, avisarlo en voz a los (segundos)", "Cancelación de eco",
                  "Quitar también la música y los vídeos del PC", "Supresor de ruido", "Supresor de ruido fuerte",
-                 "Mejora de voz", "Intensidad del supresor", "Mantener la voz tras hablar", "Volumen del micrófono",
+                 "Mejora de voz", "Intensidad del supresor", "Puerta: umbral (más alto = solo voz cercana)",
+                 "Puerta: mantener abierta tras hablar", "Volumen del micrófono", "Puerta de ruido",
+                 "Solo despierta con su nombre", "Si ella te preguntó algo, esperar tu respuesta, en segundos",
                  "Escucharme en tiempo real", "▶ Repetir mi última frase", "◀ Anterior", "Cambiar claves (.env)"):
         ok(want in labels, f"ajustes: control «{want}»")
     ok(any(lb.startswith("Sesión: si le hablaste") for lb in labels), "ajustes: control «Sesión…»")
     quitar = [lb for lb in labels if lb.startswith("Quitar:")]
     ok(len(quitar) == 3 and len(set(quitar)) == 3, f"ajustes: 3 «Quitar» distinguibles ({quitar})")
     ok(len(labels) == len(set(labels)) and "(sin nombre)" not in labels, "ajustes: ningún control repetido o sin nombre")
-    ok(len(win.mic_scales) == len(popover.MIC_KNOBS) == 3, "ajustes: las tres perillas del micrófono")
+    ok(len(win.mic_scales) == len(popover.MIC_KNOBS) == 7, "ajustes: las siete perillas del micrófono (supresor, "
+       "puerta x5, volumen)")
     by = {r["label"]: r for r in rows}
 
     def flip(label, key):
@@ -492,7 +496,9 @@ def test_interfaz(app: FakeApp) -> None:
     print("---- aura_interfaz ver (menú) ----")
     print(ver)
     ok("Menú: abierto" in ver and "interruptor «Micrófono abierto» = " in ver, "interfaz: lista el menú")
-    ok("botón conmutable «Supresor de ruido»" in ver and "deslizador «Volumen del micrófono»" in ver,
+    ok("botón conmutable «Supresor»" in ver and "botón conmutable «Puerta»" in ver
+       and "deslizador «Puerta: umbral (más alto = solo voz cercana)» = -24" in ver
+       and "deslizador «Volumen del micrófono»" in ver,
        "interfaz: filtros y perillas del menú")
     ok("Salir" not in ver, "interfaz: nunca ofrece «Salir»")
     ok(out.get("cat") == "interfaz" and out.get("cat_seg") == "automodificacion", "interfaz: categorías")

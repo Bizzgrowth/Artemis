@@ -117,13 +117,17 @@ niegues mientras una corre.
 para alguien de la casa en el mundo físico («trae el agua»), charla entre personas, la tele, vídeos, frases sin \
 sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas de la casa».
 - Si la frase contesta o sigue a lo último que dijo Aura («Aura dijo»), es para ella: no es not_for_aura.
-- Si una tarea está en curso y la frase habla de ELLA (él repite o aclara su orden, la corrige, se queja de cómo \
-la hace, pregunta por lo que está haciendo, o cambia o repite un paso del mismo objetivo: «olvídalo, revisa otra \
-vez el correo») -> modify con target esa tarea y "text" la instrucción completa corregida; nunca new_task (sería \
-la misma tarea dos veces). Un trozo suelto que no pide nada por sí solo -> modify si completa la orden.
-- Una queja o corrección sobre lo que Aura hizo o dejó a medias, sin tarea en curso («no lo aceptaste», «te salió \
-otro aviso»), es para ella: new_task que lo arregla, nunca not_for_aura. Si Aura dijo que faltaba algo y él \
-insiste o confirma («que sí», «te estoy diciendo que…»), new_task que lo termina, no clarify.
+- Si una tarea está en curso (running) y la frase habla de ELLA: él repite o aclara su orden («sí, te estoy \
+diciendo, crea…»), la corrige, se queja de cómo la hace o pregunta por lo que está haciendo («¿le escribiste en \
+vez de hacerlo tú?») -> modify con target esa tarea y "text" la instrucción completa corregida. Nunca new_task \
+en cola detrás de ella: sería la misma tarea dos veces y él oiría «después de esto lo hago».
+- Si la frase cambia o repite un paso del MISMO objetivo que la tarea running (misma página, app o trámite: \
+«olvídalo, revisa otra vez el correo», «el código ya lo pego yo») -> modify de esa tarea, no una nueva en cola. Un \
+trozo suelto que por sí solo no pide nada («la ventana») -> modify si completa la orden; si no, not_for_aura.
+- Una queja o corrección sobre lo que Aura hizo o dejó a medias, sin tarea en curso («no lo aceptaste», «te \
+salió otro aviso», «no seleccionas bien») es para ella: new_task que lo arregla, nunca not_for_aura. Si Aura dijo \
+que falta algo y él insiste, confirma o repite la orden («que sí», «te estoy diciendo que…»), new_task que lo \
+termina: nunca clarify ni quick_answer.
 - Si hay confirmación pendiente: sí -> confirm_yes, no -> confirm_no; si es ambiguo, confirm_no.
 - Si dudas entre cancelar y otra cosa, NO canceles: usa clarify con una pregunta corta en "reply".
 - "text": la instrucción limpia; para modify/add_step, reescrita como frase completa ("Hazlo en Brave, no en \

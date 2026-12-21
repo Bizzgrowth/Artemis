@@ -37,6 +37,16 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       si lo local no basta. Medido offline con sus turnos reales: `aura/tests/banco_oido.py`. Falta probarlo en vivo.
 - [~] Todo lo oído queda en Ajustes → «Lo que oí» (texto, por qué se descartó, ▶). Los interruptores del micrófono
       en Windows hacen lo que dicen o dicen que no aplican; la cancelación de eco avisa si no arrancó.
+- [~] Oído 1.6.0 (de la copia de Linux 1.0.10–1.0.12, en Linux y Windows): solo despierta con su nombre
+      (interruptor), ventana de seguimiento encadenada que cuenta desde que él EMPIEZA a hablar (15 s si ella
+      preguntó), «Aura» sola → «¿Sí?», su nombre mientras habla la calla, «Auda/Ahora, …» cuenta si es una orden
+      (por significado), nunca «Aura»→«Laura», frases cortas y tramos sin palabras confirmados con la nube sin
+      conversación abierta, lo dicho sin «Aura» en 2 min como contexto, anillo/destello verde en el puntero (Qt y
+      GTK). Probado con tests (Windows; en WSL lo que no necesita el clasificador). Falta probarlo en vivo.
+- [~] Supresor DeepFilterNet + puerta de ruido: Linux en PipeWire (LADSPA, encendido); Windows dentro del oído
+      (DeepFilterNet3 ONNX oficial, en tiempo real) pero APAGADO de serie: con sus turnos de Windows el transcriptor
+      empeoraba (44 % → 68 % de errores) y la puerta a −24 dB borraba sus frases bajas. Pendiente: una puerta
+      relativa a su nivel aprendido y repetir la medida con su voz en vivo.
 - [x] Voz de respuesta configurable (Gemini Zephyr por defecto, OpenAI, o la local).
 - [x] Cuidar el gasto: nunca streaming de pantalla ni de audio continuo a la nube (recargó 15.000 COP).
 

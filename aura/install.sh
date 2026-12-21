@@ -9,7 +9,7 @@
 # claves si falta.
 # Necesita: uv (https://docs.astral.sh/uv/), curl y los paquetes del sistema
 #   python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-wnck-3.0 gir1.2-atspi-2.0 gir1.2-keybinder-3.0
-#   gir1.2-ayatanaappindicator3-0.1 pulseaudio-utils xdotool wmctrl libxcb-cursor0
+#   gir1.2-ayatanaappindicator3-0.1 pulseaudio-utils xdotool wmctrl libxcb-cursor0 (y 7zip: la puerta de ruido)
 #
 # La interfaz: un entorno propio, ~/.local/share/aura/ui-venv, hecho con el Python del sistema y
 # --system-site-packages: ve PyGObject del sistema (GTK, Wnck, AT-SPI, Keybinder: los usan las manos de Aura y no se
@@ -87,6 +87,11 @@ for f in config.json vocab.txt encoder-model.int8.onnx decoder-model.int8.onnx; 
   [ -s "$CANARY/$f" ] || curl -fsSL -o "$CANARY/$f" "https://huggingface.co/istupakov/canary-180m-flash-onnx/resolve/main/$f"
 done
 # (the multilingual-e5-small embeddings download themselves at first start, ~135 MB)
+
+echo "==> supresor de ruido (DeepFilterNet) y puerta de ruido (LSP) del micrófono"
+# LADSPA plugins in $DATA/aura/ladspa, pinned releases (mic_chain.RELEASES); LSP comes as .7z (paquete 7zip)
+/usr/bin/python3 "$HERE/mic_chain.py" instalar \
+  || echo "No pude bajar los filtros del micrófono: Aura oye igual, sin supresor ni puerta. Reintenta: /usr/bin/python3 $HERE/mic_chain.py instalar"
 
 echo "==> menú de aplicaciones"
 ICONS="$DATA/icons/hicolor/scalable/apps"

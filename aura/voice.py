@@ -203,6 +203,56 @@ def mentions_vocab(text: str, vocab: str) -> bool:
     return False
 
 
+def _lev1(a: str, b: str) -> bool:
+    """Edit distance <= 1."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)):] == b[i + 1:]
+
+
+def opener_sounds_like_aura(text: str) -> int:
+    """If the utterance opens (after up to two short openers: «hola», «oye», «eh, oye») with a word that SOUNDS like
+    «Aura» (one sound off: «Auda», «Ahora», «Laura», «Aula»), the index where the rest starts; else -1. The
+    transcribers write her name so when it is said fast (20/12 20:30: «Auda, vamos a Netflix» / «Ahora vamos a
+    Netflix»). By sound, not a word list."""
+    words = list(re.finditer(r"[^\W\d_]+", text or ""))
+    for k, m in enumerate(words[:3]):
+        p = _phon(m.group(0))
+        if len(p) >= 3 and _lev1(p, "aura"):
+            return m.end()
+        if k >= 2 or len(p) > 4:  # only short openers («eh», «oye», «hola») may come before her name
+            break
+    return -1
+
+
+def calls_aura(text: str) -> bool:
+    """An order or question that opens with her name or a word that sounds like it («Ahora vamos a Netflix»): a
+    real «ahora …» that is not for her («ahora vamos a comer») stays out. Semantic (intent.py), never word lists."""
+    i = opener_sounds_like_aura(text)
+    if i < 0:
+        return False
+    rest = (text or "")[i:].strip(" ,.;:¿?¡!")
+    if not looks_real(rest):
+        return False
+    m = _intent()
+    if m is None:
+        return False
+    r = m.classify(rest, {}, wait=0.35)
+    # after a name-like opener the bar is lower than for a bare order: only clear chatter stays out (the router
+    # still decides what it is)
+    return r is not None and not (r.label == "not_for_aura" and r.p >= 0.8)
+
+
+def only_her_name(text: str) -> bool:
+    """«Aura», «Oye Aura», «Eh, hola, Aura»: her name (or what sounds like it) and nothing after it."""
+    i = opener_sounds_like_aura(text)
+    return i >= 0 and not _words((text or "")[i:])
+
 
 def is_command(text: str) -> bool:
     """An order or question for her (new task, status, stop...), by meaning: the intent head, not word lists."""
@@ -216,7 +266,7 @@ def for_aura(text: str, vocab: str = "") -> bool:
     t = (text or "").strip()
     if not looks_real(t):
         return False
-    return bool(_NAME.search(t)) or mentions_vocab(t, vocab) or is_command(t)
+    return bool(_NAME.search(t)) or opener_sounds_like_aura(t) >= 0 or mentions_vocab(t, vocab) or is_command(t)
 
 
 def local_ok(text: str) -> bool:
@@ -283,6 +333,8 @@ def is_stt_hallucination(text: str, local: str, vocab: str = "") -> bool:
     if _FILE_EXT.search(t):
         return True
     norm = re.sub(r"[^\wáéíóúñü]+", " ", t.lower()).strip()
+    if _phon(norm) == "aura":  # him calling her, alone, and Canary missed it: never «invented» (20/12 20:37)
+        return False
     names = {re.sub(r"[^\wáéíóúñü]+", " ", n.lower()).strip() for n in (vocab or "").split(",")}
     if norm and norm in names:
         return True

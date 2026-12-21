@@ -34,7 +34,7 @@ def test_the_rule_never_denies_a_running_job():
 
 def test_corrections_go_to_the_running_task():
     p = router.PROMPT
-    assert "repite o aclara su orden" in p and "nunca new_task (sería" in p
+    assert "repite o aclara su orden" in p and "nunca new_task" in p.lower()
     assert "Una queja o corrección" in p and "nunca not_for_aura" in p
 
 

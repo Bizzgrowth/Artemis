@@ -2,7 +2,10 @@
 
 Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path.wav]`.
 - Captures with parec from the given source (the GUI passes the PipeWire
-  echo-cancel source: WebRTC noise suppression + Aura's own voice removed).
+  echo-cancel source: WebRTC noise suppression + Aura's own voice removed; on Linux the DeepFilterNet suppressor
+  and the noise gate run in PipeWire, mic_chain.py). On Windows: audio_win.py (the system's voice processor
+  cancels her echo) and then, here, the same DeepFilterNet3 suppressor + noise gate (supresor.Cadena), so VAD,
+  transcription and «Escucharme» get exactly what the Linux chain would give.
 - Silero VAD (a small neural network) decides what is speech, 32 ms at a time,
   so coughs, knocks, keyboard and fans do not count as talking.
 - An utterance needs real speech (MIN_SPEECH_MS, or SHORT_SPEECH_MS while the GUI
@@ -20,8 +23,9 @@ Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path
     engaged (GUI says {"engaged": true}, or short_ok, or cloud=always): every utterance goes to Gemini,
       at most one speculative request (sent 0.4 s before a finished-looking turn closes) + one final;
     idle (open mic, nobody talking with Aura): Gemini only if the audio is >= 0.35 s with mean Silero
-      p >= 0.5 AND Canary's text looks addressed to her (voice.for_aura: name, an order, a vocab name);
-      noise or empty Canary text never goes to the cloud;
+      p >= 0.5 AND Canary's text looks addressed to her (voice.for_aura: name, an order, a vocab name) OR is short
+      (<= idle_short words, 0 included: Canary writes «Hola, Aura» as «Hola, o» and loses whole turns) and does
+      not carry her name already; never a turn of her own echo, never longer than CLOUD_MAX_S;
     off (cloud=off, AURA_STT=local or no GEMINI_API_KEY): Canary only.
   Only utterances are sent, never a continuous stream.
 - Transcription runs in threads: capture never stops, nothing you say is lost. Texts come out in order.
@@ -57,6 +61,8 @@ stdin, one JSON per line (keys can be combined):
   | {"engaged": bool}   Aura is in a conversation / waiting for an answer / working on a task
   | {"spectrum": bool}  add "bands" to level events, ~15/s (default off: costs nothing then)
   | {"end_ms": n, "think_ms": n, "max_pause_ms": n}   end-of-turn silences (settings ear.*), 300..5000
+  | {"idle_short": n}   idle: phrases of up to n words are confirmed with the cloud (default 4; 0 = never)
+  | {"supresor": {mic.* settings}}   Windows: the in-ear suppressor + gate, live (supresor.Cadena.set)
 """
 
 from __future__ import annotations
@@ -116,6 +122,7 @@ ECHO_FRAC = 0.5        # an utterance with at least this share of its voiced hop
 CLOUD_MAX_S = 12       # longer turns Canary heard nothing in are never sent to the cloud (cost)
 RESCUE_MIN_S = 0.5     # Canary sometimes returns "" on clear speech: one re-decode of turns this long or longer...
 RESCUE_MAX_S = 12      # ... up to this long, with a gently brightened copy (measured on his 20/12 turns)
+IDLE_SHORT = 4         # idle: phrases of up to this many words (or none) are confirmed with the cloud
 UTT_DIR = str(rutas.cache("utterances"))
 UTT_KEEP = 200         # every closed turn is kept (Ajustes → «Lo que oí»): the newest 200, at most UTT_MAX_BYTES
 UTT_MAX_BYTES = 50 * 1024 * 1024
@@ -280,6 +287,14 @@ class Monitor:
             self.q.put_nowait(None)
         except queue.Full:
             pass
+
+
+def idle_short_check(local: str, n: int) -> bool:
+    """Idle, a turn the cloud should confirm: at most n words (none included) and not already carrying her name
+    (then Canary's text is enough). n = 0: never."""
+    if n <= 0:
+        return False
+    return len(voice._words(local)) <= n and not voice.is_named(local) and voice.opener_sounds_like_aura(local) < 0
 
 
 def quietest_cut(rms: list[float], start: int) -> int:
@@ -453,6 +468,33 @@ def main() -> int:
         out({"error": f"micrófono: {exc}"})
         return 1
     hpf = HighPass() if os.environ.get("AURA_MIC_HPF") == "1" else None
+    chain = None  # Windows: DeepFilterNet3 + gate after the system's echo canceller (Linux: PipeWire does it)
+    want_chain = os.environ.get("AURA_EAR_CADENA") or ("0" if source.startswith("file:") else
+                                                         "1" if sys.platform == "win32" else "0")
+    chain_cfg: dict = {}
+    try:
+        chain_cfg = json.loads(os.environ.get("AURA_MIC_CADENA") or "{}")  # the app's mic.* settings at start
+    except ValueError:
+        pass
+
+    def dfn_wanted(cfg: dict) -> bool:
+        v = cfg.get("mic.supresor")
+        return bool(cfg.get("mic.ruido", True)) and float(85 if v is None else v) > 0
+
+    def make_chain(cfg: dict):
+        """DeepFilterNet3 + gate (supresor.Cadena). With the suppressor off, only the gate: no model, no delay."""
+        try:
+            import supresor
+            c = supresor.Cadena(cfg, log=log, modelo=dfn_wanted(cfg))
+            log(f"cadena del micrófono: {c.estado()}")
+            return c
+        except Exception as exc:  # noqa: BLE001
+            log(f"cadena del micrófono no arrancó: {type(exc).__name__}: {exc}")
+            out({"error": f"supresor: {type(exc).__name__}: {exc}"})
+            return None
+
+    if want_chain == "1":
+        chain = make_chain(chain_cfg)
     aec = "pedida al procesador de voz de Windows" if source.startswith("eco:") else "del sistema" if source else "NO"
     log(f"micrófono: {source or 'el de siempre'}; cancelación de eco {aec}; supresor de ruido "
         f"{os.environ.get('AURA_MIC_NS', '1') == '1'}; corte de graves {hpf is not None}")
@@ -476,7 +518,8 @@ def main() -> int:
            "vocab": os.environ.get("AURA_STT_VOCAB", ""), "cloud": os.environ.get("AURA_STT_CLOUD", "conversation"),
            "engaged": False, "spectrum": False, "live_drafts": os.environ.get("AURA_EAR_LIVE", "1") != "0",
            "end_ms": _env_ms("AURA_EAR_END_MS", voice.END_MS), "think_ms": _env_ms("AURA_EAR_THINK_MS", voice.THINK_MS),
-           "max_pause_ms": _env_ms("AURA_EAR_MAX_PAUSE_MS", voice.MAX_PAUSE_MS), "monitor": False}
+           "max_pause_ms": _env_ms("AURA_EAR_MAX_PAUSE_MS", voice.MAX_PAUSE_MS), "monitor": False,
+           "idle_short": IDLE_SHORT, "supresor": None}
 
     def commands():
         for line in sys.stdin:
@@ -506,6 +549,10 @@ def main() -> int:
                 ctl["spectrum"] = bool(m["spectrum"])
             if "live_drafts" in m:
                 ctl["live_drafts"] = bool(m["live_drafts"])
+            if isinstance(m.get("idle_short"), (int, float)) and not isinstance(m.get("idle_short"), bool):
+                ctl["idle_short"] = max(0, min(20, int(m["idle_short"])))
+            if isinstance(m.get("supresor"), dict):
+                ctl["supresor"] = dict(m["supresor"])  # applied by the capture loop (one thread touches the chain)
             if "monitor" in m:
                 ctl["monitor"] = bool(m["monitor"]) and sys.platform == "win32"
             for k in ("end_ms", "think_ms", "max_pause_ms"):
@@ -627,6 +674,11 @@ def main() -> int:
                     want = secs <= CLOUD_MAX_S and (bool((local or "").strip()) or bool(pol.get("idle_ok")))
                 else:  # idle
                     want = bool(pol.get("idle_ok")) and voice.for_aura(local or "", ctl["vocab"])
+                if mode == "idle" and not want and not echo and pol.get("idle_ok") and secs <= CLOUD_MAX_S \
+                        and idle_short_check(local or "", ctl["idle_short"]):
+                    # nobody talking with her and a SHORT phrase (or no words at all): the cloud confirms it, even
+                    # when Canary's text looks finished: «Hola, o.» / «Oh, ¿ah, o?» were «Hola, Aura» (20/12)
+                    want = True
                 if want and echo and secs > CLOUD_MAX_S:
                     want = False
                 if gfut is not None and not want and mode != "always":
@@ -774,6 +826,15 @@ def main() -> int:
             return 0
         if hpf is not None:
             raw = hpf(raw)
+        if chain is not None:
+            new, ctl["supresor"] = ctl["supresor"], None
+            if new is not None:
+                if dfn_wanted(new) != (chain.df is not None):  # the suppressor switched on/off: rebuilt (one jump)
+                    chain = make_chain(new) or chain
+                else:
+                    chain.set(new)
+                    log(f"cadena del micrófono: {chain.estado()}")
+            raw = chain.process(raw)
         if ctl["monitor"]:  # his live test: what the ear gets, to the speakers (the GUI pauses the ear too)
             if mon is None:
                 try:
