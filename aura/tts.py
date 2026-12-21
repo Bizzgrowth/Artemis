@@ -117,17 +117,29 @@ class QuotaError(RuntimeError):
         self.model, self.until, self.daily = model, until, daily
 
 
+_PACIFIC: list = []  # the zone, looked up once (on Windows the lookup searches tzdata: ~0.7 s)
+
+
+def _pacific_zone():
+    if not _PACIFIC:
+        from datetime import timedelta, timezone
+        try:
+            from zoneinfo import ZoneInfo
+            _PACIFIC.append(ZoneInfo("America/Los_Angeles"))
+        except Exception:  # noqa: BLE001
+            _PACIFIC.append(timezone(timedelta(hours=-8)))
+    return _PACIFIC[0]
+
+
+threading.Thread(target=_pacific_zone, daemon=True, name="aura-tz").start()  # warm it off the interface thread
+
+
 def _pacific_day_and_midnight() -> tuple[str, float]:
     """Today's date in the Pacific time zone (where the Gemini daily quota resets) and the epoch of
     the next Pacific midnight."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
-    try:
-        from zoneinfo import ZoneInfo
-
-        now = datetime.now(ZoneInfo("America/Los_Angeles"))
-    except Exception:  # noqa: BLE001
-        now = datetime.now(timezone(timedelta(hours=-8)))
+    now = datetime.now(_pacific_zone())
     nxt = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     return now.strftime("%Y-%m-%d"), nxt.timestamp()
 
