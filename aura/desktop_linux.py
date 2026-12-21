@@ -46,7 +46,8 @@ import system_tools as st  # noqa: E402
 from system_tools import atspi, on_main  # noqa: E402
 import desktop_comun as comun  # noqa: E402
 from shlex import quote as shlex_quote  # noqa: E402
-from desktop_comun import ENV, R, ask_vision, gemini_key, vision_budget  # noqa: E402,F401
+# P too: the late tools (navegador, medios, novedades, aura_interfaz) build their specs with desktop.P
+from desktop_comun import ENV, P, R, ask_vision, gemini_key, vision_budget  # noqa: E402,F401
 
 HERE = Path(__file__).resolve().parent
 

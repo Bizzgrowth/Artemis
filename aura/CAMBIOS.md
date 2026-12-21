@@ -16,6 +16,7 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [navegador] Ya no releo la página tras cada acción: solo si su resultado no muestra el cambio («ahora: …», ✓, navegó) o si me faltan los números de una página nueva.
 - [voz] Linux: rehacer la lista de nombres de este PC (la que corrige nombres mal transcritos) ya no frena la interfaz: en ella solo leo las ventanas (~3 ms con 80 ventanas); apps, barra y pestañas se leen aparte. Y la lista vuelve a traer las apps instaladas (en Linux se quedaba sin ellas).
 - [banco] El banco de pruebas carga mi extensión en su navegador desechable (Edge en Windows, Chrome en Linux) y mide `navegador`: 4 tareas nuevas (formulario con etiquetas, tabla, enlace a pestaña nueva, descarga) y las 4 de antes ya por la extensión; la de accesibilidad queda aparte y se omite si la sesión de Windows está bloqueada.
+- [navegador] El modelo ve por fin los parámetros de `navegador` (accion, n, en…), `medios`, `novedades` y `aura_interfaz`: antes le llegaban vacíos y en cada tarea del navegador gastaba una llamada probando `navegador` sin nada. En el banco real: 3,25 llamadas por tarea en vez de 4,5, sin herramientas fallidas.
 
 ## 1.4.0 · 2026-12-20
 - [memoria] Recuerda por el significado aunque lo digas con otras palabras («el excel de las ventas» encuentra «el informe de ventas»), sin traer recuerdos que no vienen al caso.

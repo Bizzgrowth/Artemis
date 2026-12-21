@@ -212,6 +212,8 @@ class Banco:
         if self.seco:
             from falso_llm import FalsoLLM
             self.llm = FalsoLLM()
+        elif self.a.depurar:
+            self._grabar_sse()
         # el vigía del hilo de la interfaz (como en la app): cada bloqueo > 100 ms con dónde estaba
         import bucle
         self.bloqueos: list[tuple[float, float, str]] = []  # (fin monotónico, ms, dónde)
@@ -221,6 +223,30 @@ class Banco:
             nuestras = [ln for ln in lineas if re.search(r"[\\/]aura[\\/]", ln) and "bucle.py" not in ln]
             self.bloqueos.append((time.monotonic(), ms, ((nuestras or lineas or [""])[-1])[-160:]))
         self.vigia = bucle.vigilar(bloqueo)
+
+    def _grabar_sse(self) -> None:
+        """Real con --depurar: cada respuesta del modelo tal como llegó (las líneas SSE crudas, sin la petición ni
+        la clave) y las herramientas que el modelo veía en ese momento, para ver si un fallo es del modelo o nuestro."""
+        engine, desktop = self.engine, self.desktop
+        self.sse: list[dict] = []
+        leer = engine.read_sse
+
+        def read_sse(lines, *a, **k):
+            crudo: list[str] = []
+
+            def copia():
+                for ln in lines:
+                    s = ln.decode("utf-8", "replace") if isinstance(ln, (bytes, bytearray)) else str(ln)
+                    if s.strip():
+                        crudo.append(s.rstrip("\r\n"))
+                    yield ln
+            try:
+                return leer(copia(), *a, **k)
+            finally:
+                specs = {s["function"]["name"]: s["function"].get("parameters") for s in desktop.specs()}
+                self.sse.append({"tarea": getattr(self, "tarea_actual", ""), "sse": crudo,
+                                 "herramientas": len(specs), "navegador_parametros": specs.get("navegador", "(no está)")})
+        engine.read_sse = read_sse
 
     def requisitos(self, t: dict) -> str:
         """Por qué no se puede correr esta tarea aquí ('' = se puede)."""
@@ -369,6 +395,7 @@ class Banco:
     # -------------------------------------------------------------- una tarea
     def correr(self, t: dict, prep: bool) -> dict:
         pedidos = t.get("pedidos") or [t["pedido"]]
+        self.tarea_actual = t["id"]
         r = {"id": t["id"], "categoria": t["categoria"], "pedidos": pedidos, "preparacion": prep,
              "real_representativa": bool(t.get("real"))}
         motivo = self.requisitos(t)
@@ -694,6 +721,9 @@ class Banco:
         if self.seco and self.a.depurar:
             j.with_suffix(".cuerpos.json").write_text(json.dumps(self.llm.cuerpos, ensure_ascii=False, indent=1),
                                                       encoding="utf-8", newline="\n")
+        if not self.seco and self.a.depurar:
+            j.with_suffix(".sse.json").write_text(json.dumps(getattr(self, "sse", []), ensure_ascii=False, indent=1),
+                                                  encoding="utf-8", newline="\n")
         s = run["resumen"]
         print(f"\nAciertos {s['aciertos']}/{s['tareas']} · mediana {s['tiempo_mediana_s']} s · tokens in "
               f"{s['tokens_entrada']} (caché {s['tokens_cache']}) out {s['tokens_salida']} · coste ≈ "
@@ -721,7 +751,7 @@ def main() -> int:
     ap.add_argument("--salida", default=str(HERE / "resultados"))
     ap.add_argument("--conservar", action="store_true", help="no borrar la carpeta temporal al final")
     ap.add_argument("--lista", action="store_true")
-    ap.add_argument("--depurar", action="store_true", help="seco: guarda lo que el motor mandó al modelo")
+    ap.add_argument("--depurar", action="store_true", help="seco: guarda lo que el motor mandó al modelo; real: las respuestas SSE crudas (.sse.json)")
     a = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]

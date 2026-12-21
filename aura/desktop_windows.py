@@ -30,7 +30,8 @@ import comtypes
 
 import system_tools as st
 import desktop_comun as comun
-from desktop_comun import ENV, R, ask_vision, gemini_key, vision_budget  # noqa: F401  (ENV: desktop.ENV)
+# P too: the late tools (navegador, medios, novedades, aura_interfaz) build their specs with desktop.P
+from desktop_comun import ENV, P, R, ask_vision, gemini_key, vision_budget  # noqa: F401  (ENV: desktop.ENV)
 
 uia = st.uia
 
