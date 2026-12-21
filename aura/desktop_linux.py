@@ -47,7 +47,7 @@ from system_tools import atspi, on_main  # noqa: E402
 import desktop_comun as comun  # noqa: E402
 from shlex import quote as shlex_quote  # noqa: E402
 # P too: the late tools (navegador, medios, novedades, aura_interfaz) build their specs with desktop.P
-from desktop_comun import ENV, P, R, ask_vision, gemini_key, vision_budget  # noqa: E402,F401
+from desktop_comun import ENV, P, R, ask_vision, buscar_archivos, gemini_key, vision_budget  # noqa: E402,F401
 
 HERE = Path(__file__).resolve().parent
 
@@ -68,6 +68,12 @@ TEXT_ROLES = {Role.TERMINAL, Role.DOCUMENT_TEXT, Role.TEXT, Role.PARAGRAPH, Role
               Role.STATIC, Role.LINK, Role.LIST_ITEM, Role.TABLE_CELL, Role.ENTRY, Role.SECTION}
 NAMED_TEXT = {Role.LABEL, Role.STATIC, Role.HEADING, Role.LINK, Role.LIST_ITEM, Role.TABLE_CELL, Role.PARAGRAPH}
 WALK_DEADLINE = 2.5  # seconds per AT-SPI walk
+_CHROME_NAMES = {"minimizar", "maximizar", "restaurar", "cerrar", "minimize", "maximize", "restore",
+                 "close", "close window", "minimize window", "maximize window"}
+REOPEN_A11Y = (" Esta app (Chromium/Electron) se abrió sin accesibilidad: así no publica botones ni texto y solo "
+               "quedan capturas. Reábrela tú: ventana accion=cerrar y luego abrir_app, que la abre con "
+               "accesibilidad; después elementos/leer funcionan. No copies con ctrl+a/ctrl+c ni adivines "
+               "coordenadas antes.")
 STALE_S = 30  # element ids older than this are re-validated before use
 
 ROLE_ES = {
@@ -89,6 +95,9 @@ _next_id = 1
 _target_xid = 0  # the window the conversation is about
 _window_fs: set[int] = set()  # windows WE put in window fullscreen (F11-like), not video fullscreen
 _boxes: dict[int, tuple] = {}  # ver_pantalla boxes: n -> (x, y, w, h, label)
+_shots: list[dict] = []  # the last captures: whose window each point belonged to (see _shot_of)
+SHOT_S = 180
+OCR_FRESH_S = 8  # a text read this recently is pressed where it was; older ones are looked for again
 
 
 def _yes(v) -> bool:
@@ -707,6 +716,8 @@ def _valid(rec: dict):
     """The element's accessible if it is still there and showing; else re-found by role+name in its
     window; else None (AT-SPI thread)."""
     acc = rec["acc"]
+    if acc is None:
+        return None  # a text read from the window's picture: _ocr_place knows where it is
     s = _states(acc)
     try:
         good = (s is not None and not s.contains(Atspi.StateType.DEFUNCT) and acc.get_role() == rec["role"]
@@ -781,6 +792,86 @@ def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs
     return out
 
 
+# ------------------------------------------------------------------ apps that publish nothing: read on this PC
+OCR_NOTE = ("La app no publica sus botones; esto es lo que se lee en ella (leído aquí, gratis). pulsar(id) hace clic "
+            "en ese texto")
+
+
+def _ocr_rows(info: dict) -> tuple[list, str]:
+    """(texts on the window with their screen place, why not): read from its own picture, on this PC."""
+    try:
+        import vista  # noqa: PLC0415  (loads the reader only when it is needed)
+        rows = vista.texto(info["xid"])
+    except Exception as exc:  # noqa: BLE001
+        return [], f"{type(exc).__name__}: {str(exc)[:120]}"
+    return (rows, "") if rows is not None else ([], "la ventana está minimizada")
+
+
+def _ocr_list(info: dict, q: str, limit: int) -> list[str]:
+    rows, _why = _ocr_rows(info)
+    out = []
+    now = _alive(info["xid"]) or info
+    for r in rows:
+        if q and not all(t in st.norm(r["text"]) for t in q.split()):
+            continue
+        n = _register(None, Role.LABEL, r["text"][:80], now)
+        with _lock:
+            _elements[n]["ocr"] = (r["x"] - now["geom"][0], r["y"] - now["geom"][1], r["w"], r["h"])
+        out.append(f"[{n}] «{r['text'][:80]}»")
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _ocr_place(rec: dict) -> tuple | None:
+    """Where that text is on screen now (x, y, w, h), or None if it is gone."""
+    info = _alive(rec["xid"])
+    if info is None:
+        return None
+    x, y, w, h = rec["ocr"]
+    gx, gy = info["geom"][:2]
+    if time.monotonic() - rec["t"] < OCR_FRESH_S and info["geom"][2:] == rec["geom"][2:]:
+        return gx + x, gy + y, w, h
+    from difflib import SequenceMatcher  # noqa: PLC0415
+    want, best = st.norm(rec["name"]), None
+    for r in _ocr_rows(info)[0]:
+        if SequenceMatcher(None, st.norm(r["text"]), want).ratio() >= 0.8:
+            d = abs(r["x"] - gx - x) + abs(r["y"] - gy - y)
+            if best is None or d < best[0]:
+                best = (d, (r["x"], r["y"], r["w"], r["h"]))
+    return best[1] if best else None
+
+
+def _el_rect(rec: dict) -> tuple | None:
+    """Screen rectangle of an element, published by the app or read from its picture."""
+    if rec.get("ocr"):
+        return _ocr_place(rec)
+    return atspi(lambda: (lambda acc: _ext(acc) if acc is not None else None)(_valid(rec)))
+
+
+def _ocr_click(n: int, rec: dict, double: bool = False) -> dict:
+    p = _ocr_place(rec)
+    if p is None:
+        return R(f"«{rec['name']}» ya no está en la ventana. Vuelve a llamar a elementos.", False)
+    pt = (p[0] + p[2] // 2, p[1] + p[3] // 2)
+    if not st.activate_verified(rec["xid"]):
+        return R(f"No pude poner delante su ventana; no pulsé «{rec['name']}».", False)
+    ok = _click(*pt, double=double)
+    return R(f"Clic en «{rec['name']}» (míralo de nuevo con elementos si importa el resultado)." if ok
+             else f"No pude hacer clic en «{rec['name']}».", ok, point=pt)
+
+
+def _only_caption(rows: list[str]) -> bool:
+    """Nothing but the window's own title-bar buttons."""
+    return all((m := re.search(r"«(.*)»", x)) is None or st.norm(m.group(1)) in _CHROME_NAMES for x in rows)
+
+
+def _elements_ax_any(info: dict) -> bool:
+    """With a filter that found nothing: does the window publish anything of its own at all?"""
+    r = atspi(_elements_ax, info, "", "", 30)
+    return not r.get("error") and not _only_caption(r["page"] + r["chrome"])
+
+
 def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
     app = _app_of(info["pid"])
     if app is None:
@@ -819,6 +910,26 @@ def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
             "late": time.monotonic() - t0 >= WALK_DEADLINE}
 
 
+def _embedded_retry(info: dict, q: str, zona: str, limit: int) -> dict:
+    """An app with an embedded browser (Electron, CEF) builds or rebuilds its tree a moment after it is touched, and
+    right after its page changes it is empty for a while: look again before saying it publishes nothing."""
+    r: dict = {}
+    for _ in range(3):
+        time.sleep(0.45)
+
+        def again():
+            app = _app_of(info["pid"])
+            frame = _frame_of(app, info) if app is not None else None
+            if frame is not None:
+                _poke(frame)
+            return _elements_ax(info, q, zona, limit)
+
+        r = atspi(again, timeout=8) or {}
+        if r.get("page") or r.get("docs"):
+            break
+    return r
+
+
 def elementos(a: dict) -> dict:
     """List the buttons, fields, links, tabs... of a window with ids for pulsar/escribir."""
     info, err = _resolve(a)
@@ -833,8 +944,22 @@ def elementos(a: dict) -> dict:
     except ValueError:
         limit = 80
     r = atspi(_elements_ax, info, q, zona, limit)
+    if not info["browser"] and not r.get("docs") and st.chromium_argv(info["pid"]) is not None:
+        r2 = _embedded_retry(info, q, zona, limit)
+        r = r2 if r2.get("page") or r2.get("docs") or r.get("error") else r
+    if r.get("error") or (not r["docs"] and _only_caption(r["page"] + r["chrome"])
+                             and not (q and _elements_ax_any(info))):
+        # it publishes nothing of its own (a game, a custom toolkit): read its picture here, free
+        got = _ocr_list(info, q, limit)
+        if not got and q:
+            got, q = _ocr_list(info, "", limit), ""  # the filter was a guess: what there really is
+        if got:
+            more = (" Si te falta algo, ciérrala y ábrela con abrir_app: así publica sus botones."
+                    if st.renderer_a11y_off(info["pid"]) else "")
+            return R(f"{info['desc']}. {OCR_NOTE}.{more}\n" + "\n".join(got))
     if r.get("error"):
-        return R(f"{info['desc']} no expone sus elementos por accesibilidad. Usa teclas o ver_pantalla.", False)
+        hint = REOPEN_A11Y if st.renderer_a11y_off(info["pid"]) else " Usa teclas; ver_pantalla si hay que reconocer dibujos."
+        return R(f"{info['desc']} no publica botones ni tiene texto legible.{hint}", False)
     rows = []
     if r["page"]:
         rows += ["Página:", *r["page"]]
@@ -853,6 +978,8 @@ def elementos(a: dict) -> dict:
         if info["browser"] and not r["docs"]:
             hint = (" El navegador no expone la página por accesibilidad; prueba leer_pagina más tarde o "
                     "ver_pantalla como último recurso.")
+        elif st.renderer_a11y_off(info["pid"]):
+            hint = REOPEN_A11Y
         return R(f"{info['desc']}: no encontré elementos{' con ese filtro' if q else ''}.{hint}", False)
     more = " (hay más: usa filtro o zona)" if (len(r["page"]) >= limit or len(r["chrome"]) >= limit or r["late"]) \
         else ""
@@ -1006,6 +1133,8 @@ def pulsar(a: dict) -> dict:
     if rec is None:
         return R(err, False)
     double = _yes(a.get("doble"))
+    if rec.get("ocr"):
+        return _ocr_click(n, rec, double)
 
     def ax():
         acc = _valid(rec)
@@ -1086,8 +1215,37 @@ def _window_at(x: int, y: int) -> dict | None:
     return None
 
 
+def _shot_of(x: int, y: int, xid: int = 0) -> dict | None:
+    """The newest capture this point comes from (coordinates only make sense for the window they were seen in)."""
+    now = time.monotonic()
+    for s in reversed(_shots):
+        if now - s["t"] > SHOT_S:
+            break
+        if _inside((x, y), s["rect"]) and (not xid or not s["xid"] or s["xid"] == xid):
+            if s["xid"]:
+                return {"xid": s["xid"], "geom": s["geom"]}
+            hit = next(((w, g) for w, g in s["wins"] if _inside((x, y), g)), None)
+            return {"xid": hit[0], "geom": hit[1]} if hit else None
+    return None
+
+
+def _shot_add(xid: int, geom, rect) -> None:
+    """Remember a capture: of one window (xid), or of the screen with the windows it showed, front first."""
+    def wins():
+        scr = st._screen()
+        ws = scr.get_active_workspace()
+        return [(w.get_xid(), tuple(w.get_geometry())) for w in reversed(scr.get_windows_stacked() or [])
+                if w.get_window_type() == Wnck.WindowType.NORMAL and not w.is_minimized()
+                and w.is_visible_on_workspace(ws or w.get_workspace())]
+
+    _shots.append({"t": time.monotonic(), "xid": xid, "geom": tuple(geom or ()), "rect": tuple(rect),
+                   "wins": [] if xid else on_main(wins)})
+    del _shots[:-4]
+
+
 def clic(a: dict) -> dict:
-    """Click at screen coordinates (from ver_pantalla), or with the right button."""
+    """Click at screen coordinates (from ver_pantalla), or with the right button. The point belongs to the window
+    it was SEEN in: that one is put in front (followed if it moved), never whatever is on top now."""
     try:
         x, y = int(float(a["x"])), int(float(a["y"]))
     except (KeyError, ValueError, TypeError):
@@ -1098,10 +1256,24 @@ def clic(a: dict) -> dict:
             return R(err, False)
         if not _inside((x, y), info["geom"]):
             return R(f"({x}, {y}) está fuera de {info['desc']}; no hice clic.", False)
+        seen = _shot_of(x, y, info["xid"])
     else:
-        info = on_main(_window_at, x, y)
-    if info is not None and not st.activate_verified(info["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
+        # 20/12 23:11: boxes of a login window were clicked on the browser, and on a terminal, that had come in
+        # front meanwhile
+        seen = _shot_of(x, y)
+        info = _alive(seen["xid"]) if seen else on_main(_window_at, x, y)
+        if seen and info is None:
+            return R("La ventana donde viste ese punto ya se cerró; no hice clic. Vuelve a mirar.", False)
+    if seen and seen["geom"] and info["geom"] != seen["geom"]:
+        if info["geom"][2:] != seen["geom"][2:]:
+            return R(f"{info['desc']} cambió de tamaño desde la captura; no hice clic. Vuelve a mirar.", False)
+        x, y = x + info["geom"][0] - seen["geom"][0], y + info["geom"][1] - seen["geom"][1]
+    if info is not None:
+        if not st.activate_verified(info["xid"]):
+            return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
+        over = on_main(_window_at, x, y)
+        if over is not None and over["xid"] != info["xid"] and over["pid"] != info["pid"]:
+            return R(f"Ese punto lo tapa {over['desc']}, no es {info['desc']}; no hice clic.", False)
     ok = _click(x, y, "3" if str(a.get("boton", "")).lower().startswith(("der", "right")) else "1",
                 _yes(a.get("doble")))
     where = f" en {info['desc']}" if info else ""
@@ -1274,6 +1446,15 @@ def escribir(a: dict) -> dict:
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
+    if rec.get("ocr"):  # no fields published: click where that text is, then type at the cursor
+        r = _ocr_click(n, rec)
+        if not r["ok"]:
+            return r
+        time.sleep(0.15)
+        ok = (not replace or st.xdo("key", "--clearmodifiers", "--", "ctrl+a")) and _type_text(text)
+        if ok and enter:
+            ok = st.xdo("key", "--clearmodifiers", "--", "Return")
+        return R(f"Escribí tras hacer clic en «{rec['name']}»; compruébalo con leer." if ok else "No pude escribir.", ok)
     if not rec["browser"] and not enter:
         def ax_set():
             acc = _valid(rec)
@@ -1636,12 +1817,39 @@ def _leer_ax(info: dict | None, rec: dict | None) -> dict:
     return {"text": "\n".join(chunks), "tail": tail}
 
 
+def _meaningful(text: str, title: str) -> str:
+    """Drop the window title and the window-manager buttons. What remains is the window's own text."""
+    title_n = st.norm(title)
+    lines = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        n = st.norm(s)
+        if n in _CHROME_NAMES or (title_n and n == title_n):
+            continue
+        lines.append(s)
+    return "\n".join(lines)
+
+
+def _editor_fallback(info: dict) -> str:
+    """Chromium/Electron publishes an empty frame unless it was started with the renderer flag.
+    The open file (or the project) is still on disk: read that, no cloud and no full-disk search."""
+    try:
+        return st.editor_window_text(info.get("title") or "", st.editor_workspaces(info.get("pid") or 0))
+    except OSError:
+        return ""
+
+
 def leer(a: dict) -> dict:
     """The text of an element (by id) or of the window: a document or page from the top, a terminal's end."""
+    info = None
     if a.get("id") not in (None, ""):
         n, rec, err = _element(a)
         if rec is None:
             return R(err, False)
+        if rec.get("ocr"):
+            return R(f"«{rec['name']}»")
         r = atspi(_leer_ax, None, rec)
         where = f"«{rec['name']}»"
     else:
@@ -1650,13 +1858,40 @@ def leer(a: dict) -> dict:
             return R(err, False)
         r = atspi(_leer_ax, info, None)
         where = info["desc"]
+        # With the flag, Chromium builds the tree on the first touch. Without it, touching does
+        # nothing: don't wait. One retry, then stop.
+        # (CEF apps such as game launchers lose the flag on the way and still publish: the retry is for both)
+        if not _meaningful(r.get("text") or "", info["title"]) and st.chromium_argv(info["pid"]) is not None:
+            def again():
+                app = _app_of(info["pid"])
+                frame = _frame_of(app, info) if app is not None else None
+                if frame is not None:
+                    _poke(frame)
+                    time.sleep(0.35)
+                return _leer_ax(info, None)
+
+            r2 = atspi(again, timeout=8)
+            if r2:
+                r = r2
     if r.get("error") == "stale":
         return R("Ese elemento ya no existe. Vuelve a llamar a elementos.", False)
-    if r.get("error"):
-        return R(f"{where} no expone su texto por accesibilidad.", False)
     text = r.get("text") or ""
+    if not r.get("tail"):  # a terminal's screen is kept as it is
+        text = _meaningful(text, (info or {}).get("title") or "")
+    if not text and info is not None and not r.get("tail"):
+        alt = _editor_fallback(info)
+        if alt:
+            return R(alt)
+        rows, _why = _ocr_rows(info)
+        if rows:
+            import vista  # noqa: PLC0415
+            return R(f"{where} (leído de su imagen, aquí; para pulsar: elementos)\n" + vista.lineas(rows)[:6000])
+    if r.get("error"):
+        hint = REOPEN_A11Y if info is not None and st.renderer_a11y_off(info["pid"]) else ""
+        return R(f"{where} no expone su texto por accesibilidad.{hint}", False)
     if not text:
-        return R(f"No encontré texto legible en {where}.", False)
+        hint = REOPEN_A11Y if info is not None and st.renderer_a11y_off(info["pid"]) else ""
+        return R(f"No encontré texto legible en {where}.{hint}", False)
     if r.get("tail"):
         return R(f"(final de {where})\n" + text[-6000:])
     return R(text[:6000] + ("\n(sigue…)" if len(text) > 6000 else ""))
@@ -1723,7 +1958,7 @@ def senalar(a: dict) -> dict:
         n, rec, err = _element(a)
         if rec is None:
             return R(err, False)
-        e = atspi(lambda: (lambda acc: _ext(acc) if acc is not None else None)(_valid(rec)))
+        e = _el_rect(rec)
         if not e or e[2] <= 0:
             return R(f"El elemento [{n}] ya no está en pantalla.", False)
         return _pointed(f"Señalé «{rec['name']}».", e, rec["name"], e[2] * e[3] < 200 * 200)
@@ -1786,9 +2021,15 @@ def esperar(a: dict) -> dict:
             return f"[{_register(node, role, name, info)}] {ROLE_ES.get(role, role.value_nick)} «{name}»"
         return None
 
+    mute = [False]  # the app publishes no text of its own: its picture is read instead (~0.1-1 s a look)
+
     def text_check():
-        r = _leer_ax(info, None)
-        return val in st.norm(r.get("text") or "")
+        t = _leer_ax(info, None).get("text") or ""
+        mute[0] = not _meaningful(t, info["title"])
+        return val in st.norm(t)
+
+    def seen_check():
+        return mute[0] and any(val in st.norm(r["text"]) for r in _ocr_rows(info)[0])
 
     while True:
         if que.startswith("vent"):
@@ -1798,11 +2039,13 @@ def esperar(a: dict) -> dict:
                 return R(f"Apareció {got['desc']} ({time.monotonic() - t0:.1f} s).")
         elif que.startswith("elem"):
             got = atspi(el_check)
+            if not got and (mute[0] or atspi(lambda: text_check() or mute[0])) and mute[0]:
+                got = next(iter(_ocr_list(info, val, 1)), None)
             if got:
                 return R(f"Apareció {got} ({time.monotonic() - t0:.1f} s).")
         else:
             title = (_alive(info["xid"]) or {}).get("title", "")
-            if val in st.norm(title) or atspi(text_check):
+            if val in st.norm(title) or atspi(text_check) or seen_check():
                 return R(f"Apareció «{a.get('valor')}» en {info['desc']} ({time.monotonic() - t0:.1f} s).")
         if time.monotonic() - t0 > timeout:
             return R(f"Esperé {timeout:.0f} s y «{a.get('valor')}» no apareció.", False)
@@ -2154,11 +2397,31 @@ def _grab(rect) -> tuple[bytes, tuple]:
     pb = Gdk.pixbuf_get_from_window(root, x, y, w, h)
     if pb is None:
         raise RuntimeError("no pude capturar la pantalla")
+    return _jpeg(pb), (x, y, w, h)
+
+
+def _jpeg(pb) -> bytes:
+    """Main thread: a pixbuf as JPEG, at most 1280 px wide."""
+    w, h = pb.get_width(), pb.get_height()
     s = min(1.0, 1280 / max(1, w))
     if s < 1.0:
         pb = pb.scale_simple(max(1, int(w * s)), max(1, int(h * s)), GdkPixbuf.InterpType.BILINEAR)
-    ok, buf = pb.save_to_bufferv("jpeg", ["quality"], ["70"])
-    return bytes(buf), (x, y, w, h)
+    _ok, buf = pb.save_to_bufferv("jpeg", ["quality"], ["70"])
+    return bytes(buf)
+
+
+def _own_picture(info: dict) -> tuple | None:
+    """(Pic, x, y) of the window's own pixels: what covers it (another app, my drop and bubbles) is not in it.
+    A minimised window is put in front first. None = not possible (the caller grabs the screen with it in front)."""
+    try:
+        import vista  # noqa: PLC0415
+        own = vista.ventana(info["xid"])
+        if own is None and st.activate_verified(info["xid"]):
+            time.sleep(0.4)
+            own = vista.ventana(info["xid"])
+        return own
+    except Exception:  # noqa: BLE001  (no X picture here: the screen grab below)
+        return None
 
 
 def ver_pantalla(a: dict, task=None) -> dict:
@@ -2178,9 +2441,24 @@ def ver_pantalla(a: dict, task=None) -> dict:
             (d.get_primary_monitor() or d.get_monitor(0)).get_geometry()))(Gdk.Display.get_default()))
     why = vision_budget(task)
     if why:
-        return R(why + " Usa elementos/leer o pregunta al usuario.", False)
+        return R(why + " Usa elementos/leer o díselo al usuario; no captures la pantalla por otra vía (comandos).", False)
     try:
-        jpeg, (rx, ry, rw, rh) = on_main(_grab, rect)
+        own = _own_picture(info) if info is not None else None
+        if info is not None:
+            info = _alive(info["xid"]) or info
+        if own is not None:
+            pic, ox, oy = own
+            rect = (ox, oy, round(pic.w * pic.scale), round(pic.h * pic.scale))
+            jpeg = on_main(_jpeg, pic.pixbuf)
+        else:
+            if info is not None:  # its picture is not available: in front first, so the grab is of IT
+                st.activate_verified(info["xid"])
+                time.sleep(0.25)
+                info = _alive(info["xid"]) or info
+                rect = info["geom"]
+            jpeg, rect = on_main(_grab, rect)
+        rx, ry, rw, rh = rect
+        _shot_add(info["xid"] if info else 0, info["geom"] if info else None, rect)
         out = ask_vision(jpeg, question, key)
     except Exception as exc:  # noqa: BLE001
         return R(f"No pude mirar la pantalla: {type(exc).__name__}: {str(exc)[:200]}", False)
@@ -2250,7 +2528,7 @@ def dibujar(a: dict) -> dict:
             if rec is None:
                 notes.append(err)
                 continue
-            e = atspi(lambda: (lambda acc: _ext(acc) if acc is not None else None)(_valid(rec)))
+            e = _el_rect(rec)
             if not e or e[2] <= 0:
                 notes.append(f"el elemento [{n}] ya no está en pantalla")
                 continue
@@ -2774,9 +3052,9 @@ def leer_tool(a: dict) -> dict:
 def archivos(a: dict) -> dict:
     if a.get("abrir"):
         return _wrap(st.abrir_archivo)({"ruta": a["abrir"]})
-    if a.get("buscar"):
-        return _wrap(st.buscar_archivos)({"nombre": a["buscar"]})
-    return R("Da buscar=nombre o abrir=ruta.", False)
+    if a.get("buscar") or a.get("contiene"):
+        return buscar_archivos(a, _wrap(st.buscar_archivos))  # her index: milliseconds, never a walk of the disk
+    return R("Da buscar=palabras, contiene=texto o abrir=ruta.", False)
 
 
 def _abrir_app(a: dict) -> dict:

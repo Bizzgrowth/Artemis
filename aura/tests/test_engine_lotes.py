@@ -334,13 +334,29 @@ def test_hints_in_tool_results():
 # ------------------------------------------------------------------ the step limit
 def test_steps_continue_while_progressing():
     eng, llm, _ = fresh()
-    llm.script = [{"calls": [("pulsar", {"id": str(i)})]} for i in range(30)]
-    task = L.run_task(eng, "pulsa muchas teclas")
+    llm.script = [{"calls": [("procesos", {"filtro": f"p{i}"})]} for i in range(40)]
+    saved = L.fake_run
+    L.fake_run = lambda name, args, confirm=None, task=None: {"text": f"{name} {args}", "ok": True}  # a new result each
+    try:
+        task = L.run_task(eng, "mira muchos procesos")
+    finally:
+        L.fake_run = saved
     n = len(llm.bodies)
-    check(f"progress: past MAX_STEPS ({engine.MAX_STEPS}) but never past {engine.MAX_STEPS_PROGRESS}",
+    check(f"looking only: past MAX_STEPS ({engine.MAX_STEPS}) but never past {engine.MAX_STEPS_PROGRESS}",
           engine.MAX_STEPS < n <= engine.MAX_STEPS_PROGRESS, str(n))
     check("progress: the last call cannot call tools and the task ends", llm.bodies[-1]["tool_choice"] == "none"
           and task.state == "done", str(task.state))
+    eng, llm, _ = fresh()
+    llm.script = [{"calls": [("pulsar", {"id": str(i)})]} for i in range(60)]
+    task = L.run_task(eng, "pulsa muchas teclas")
+    n = len(llm.bodies)
+    check(f"acting: chains up to pasos_max ({engine.MAX_STEPS_ACTING}), not 10", n == engine.MAX_STEPS_ACTING, str(n))
+    eng, llm, _ = fresh()
+    eng.settings["pasos_max"] = 12
+    llm.script = [{"calls": [("pulsar", {"id": str(i)})]} for i in range(60)]
+    L.run_task(eng, "pulsa muchas teclas")
+    check("acting: pasos_max from Ajustes is the ceiling", len(llm.bodies) == 12, str(len(llm.bodies)))
+    eng.settings.pop("pasos_max", None)
 
 
 def test_steps_stop_at_limit_without_progress():

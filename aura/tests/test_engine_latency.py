@@ -331,9 +331,11 @@ def test_token_sizes():
     print("  top tool specs: " + ", ".join(f"{n} {c / 3.5:.0f}" for c, n in sizes[:6]))
     print(f"  static prefix total ~ {toks(sp) + tools_chars / 3.5:.0f} tokens")
     # Before: system 6081 chars, tools 10896. +230 navegador rule, +210 verify-before-claiming rule, +100 identity from perfil.json (20/12). Tools +90: virtual desktops in ventana (20/12). +140 autoplay rule (20/12). +60 feminine rule. +50 medios rule. +60 own project path.
-    check("system prompt not larger than before + the one-call rule (<= 7200 chars)", len(sp) <= 7200, str(len(sp)))  # +140 «vamos a ver», +70 creators only when asked (20/12)
+    # +134 (21/12): elementos/leer read any window, games too (local OCR), and the app's interface, not its files/chat;
+    # Linux's SISTEMA line («Linux (Cinnamon, X11)») is 14 chars longer than «Windows»
+    check("system prompt not larger than before + the one-call rule (<= 7350 chars)", len(sp) <= 7350, str(len(sp)))  # +140 «vamos a ver», +70 creators only when asked (20/12)
     # +23 (20/12): comando admin=si, run as administrator through UAC / pkexec (the system asks the user)
-    lim = 11312  # 20/12: comando admin=si (+23) and the Windows wording of comando / install texts; +251 paralelo
+    lim = 11350  # 20/12: comando admin=si (+23) and the Windows wording of comando / install texts; +251 paralelo; +36 archivos contiene= (21/12)
     check(f"tool specs not larger than before (<= {lim} chars)", tools_chars <= lim, str(tools_chars))
     check("safety rules still in the prompt", all(k in sp for k in ("[ignorar]", "No pidas permiso", "privado",
                                                                   "Nunca ctrl+w", "nunca «el usuario dice»", "manual")))

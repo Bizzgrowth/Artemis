@@ -119,11 +119,11 @@ SPECS: dict[str, tuple[str, dict]] = {
     "esperar": ("Espera ventana, elemento o texto.", P(que="ventana|elemento|texto", valor="", timeout="?s", ventana=W)),
     "senalar": ("Señala y marca algo en pantalla.", P(que="?", id="?")),
     "dibujar": ("Dibuja sobre la pantalla; accion=borrar las quita.", DRAW_SCHEMA),
-    "ver_pantalla": ("ÚLTIMO RECURSO, de pago (máx 5/tarea): visión con cajas en px.", P(pregunta="", ventana=W)),
+    "ver_pantalla": ("ÚLTIMO RECURSO, de pago: visión con cajas en px.", P(pregunta="", ventana=W)),
     "clic": ("Clic en x,y de pantalla.", P(x="", y="", boton="?derecho", doble="?si")),
     "procesos": ("Procesos por CPU.", P(filtro="?")),
     "apps_instaladas": ("Apps instaladas.", P(filtro="?")),
-    "archivos": ("Busca (nombre) o abre (ruta) archivos.", P(buscar="?", abrir="?")),
+    "archivos": ("buscar=palabras o contiene=texto (al instante); abrir=ruta.", P(buscar="?", contiene="?", abrir="?")),
     "portapapeles": ("Lee o copia (texto) el portapapeles.", P(texto="?")),
     "comando": ("Comando bash; si cambia algo pide confirmación; admin=si como administrador.",
                 P(comando="", carpeta="?", timeout="?", admin="?")),
@@ -197,7 +197,8 @@ def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, ove
         acts = READ_ACTIONS.get(name)
         if acts is not None:
             act = norm(args.get("accion") or "")
-            if act in acts or (name == "archivos" and args.get("buscar") and not args.get("abrir")):
+            if act in acts or (name == "archivos" and (args.get("buscar") or args.get("contiene"))
+                               and not args.get("abrir")):
                 return "read"
             if name == "media" and not args.get("pestana"):
                 return "read"  # no keyboard needed unless it must go to a tab
@@ -253,10 +254,29 @@ def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, ove
              specs=specs, windows_for=windows_for, run=run)
 
 
+# ------------------------------------------------------------------ files (her own index: milliseconds)
+def buscar_archivos(a: dict, walk) -> dict:
+    """archivos(buscar=palabras | contiene=texto, tipo?, en?) from her index (buscar.py). walk: the system's
+    bounded walk by name (st.buscar_archivos), used only while the very first index is still being built."""
+    import buscar  # noqa: PLC0415
+    q, cont = str(a.get("buscar") or ""), str(a.get("contiene") or "")
+    try:
+        text, found = buscar.resultado(q, str(a.get("tipo") or ""), str(a.get("en") or ""), cont)
+        return R(text, found)
+    except buscar.NotReady:
+        if q and not cont:
+            return walk({"nombre": q})
+        return R("Aún estoy creando el índice de tus archivos (la primera vez tarda un poco); pruébalo en un "
+                 "minuto o busca por nombre.", False)
+    except Exception as exc:  # noqa: BLE001
+        return R(f"La búsqueda falló: {type(exc).__name__}: {exc}", False)
+
+
 # ------------------------------------------------------------------ vision (last resort, paid)
 VISION_MODEL = "gemini-3.5-flash"
-VISION_PER_TASK = 5
-VISION_PER_DAY = 40
+VISION_PER_TASK = 20  # default of Ajustes «capturas_max»: with 5, an app without accessible elements (a game) went blind
+VISION_PER_DAY = 200  # default of Ajustes «capturas_dia»
+SETTINGS: dict = {}  # the app's live settings (aura_app sets desktop_comun.SETTINGS = its settings): read on every call
 _vlock = threading.Lock()
 _vision: dict = {"day": "", "today": 0, "tasks": {}}
 
@@ -276,8 +296,19 @@ def gemini_key() -> str:
     return ""
 
 
+def _vision_limit(key: str, default: int) -> int:
+    """A capture limit from Ajustes, read on every call (a change needs no restart); 0 = no limit."""
+    try:
+        return max(0, int(SETTINGS.get(key, default)))
+    except (TypeError, ValueError):
+        return default
+
+
 def vision_budget(task) -> str:
-    """'' if a call is allowed now (and counts it), else why not."""
+    """'' if a call is allowed now (and counts it), else why not. Limits: Ajustes «capturas_max» per task and
+    «capturas_dia» per day (0 = no limit), read live."""
+    per_task = _vision_limit("capturas_max", VISION_PER_TASK)
+    per_day = _vision_limit("capturas_dia", VISION_PER_DAY)
     with _vlock:
         day = time.strftime("%Y-%m-%d")
         if _vision["day"] != day:
@@ -286,10 +317,10 @@ def vision_budget(task) -> str:
         used, last = _vision["tasks"].get(key, (0, 0.0))
         if task is None and time.monotonic() - last > 120:
             used = 0  # no task id: a pause of 2 min starts a new budget
-        if used >= VISION_PER_TASK:
-            return f"Ya miré la pantalla {used} veces en esta tarea (máximo {VISION_PER_TASK})."
-        if _vision["today"] >= VISION_PER_DAY:
-            return f"Ya llegué al máximo de {VISION_PER_DAY} capturas hoy."
+        if per_task and used >= per_task:
+            return f"Ya miré la pantalla {used} veces en esta tarea (máximo {per_task}; se cambia en Ajustes)."
+        if per_day and _vision["today"] >= per_day:
+            return f"Ya llegué al máximo de {per_day} capturas hoy (se cambia en Ajustes)."
         _vision["tasks"][key] = (used + 1, time.monotonic())
         _vision["today"] += 1
     return ""

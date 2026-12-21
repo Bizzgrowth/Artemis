@@ -9,7 +9,8 @@ Two stages (auditorias/concurrencia.md):
 ctx (dict): busy (bool, tasks running or queued), speaking (Aura sounds), confirm (summary or None),
 tasks (list of {id, state, text, hands, last}), hands_owner (task id or None), recent (most recent active id),
 recent_age (s since that task started), recent_acted (bool), recent_source ("voice"|"typed"),
-hint (vocab.hint line: names from this PC that sound like words in the text).
+hint (vocab.hint line: names from this PC that sound like words in the text),
+fondo (her mejoras/encargos running or just ended, one line), mode (manual|normal|auto).
 """
 
 from __future__ import annotations
@@ -108,11 +109,21 @@ solo si pide hacerlo después de lo que está en marcha («luego», «cuando aca
 - status: SOLO preguntas sobre lo que Aura está haciendo o sus tareas («¿cómo vas?», «¿qué estás haciendo?»). Preguntas sobre la pantalla, una página o una app («¿qué tenemos aquí?», «¿qué hay en la bandeja?») son new_task.
 - quick_answer: se responde sin tocar el escritorio y solo con lo que ya sabes aquí; pon la respuesta en "reply" \
 (máx 25 palabras). Lo que pida mirar algo (qué pasó, por qué falló una mejora o un encargo, su registro) es new_task. \
-Aura sí puede mejorar su propio código por su cuenta (en modo auto, cuando nadie le habla); nunca digas lo contrario.
+Si te pregunta si Aura se mejora o modifica sola: si «Trabajos de fondo» muestra una mejora en marcha o recién \
+terminada, di que sí, que la está haciendo (o la acaba de hacer) y cuál; si no, según el modo: auto = sí, sola \
+cuando él lleva un rato sin hablarle; normal = la propone y pregunta; manual = solo si él se lo pide. Nunca lo \
+niegues mientras una corre.
 - not_for_aura: la frase va dirigida a otra persona (por su nombre o apelativo en cualquier idioma), una orden \
 para alguien de la casa en el mundo físico («trae el agua»), charla entre personas, la tele, vídeos, frases sin \
 sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas de la casa».
 - Si la frase contesta o sigue a lo último que dijo Aura («Aura dijo»), es para ella: no es not_for_aura.
+- Si una tarea está en curso y la frase habla de ELLA (él repite o aclara su orden, la corrige, se queja de cómo \
+la hace, pregunta por lo que está haciendo, o cambia o repite un paso del mismo objetivo: «olvídalo, revisa otra \
+vez el correo») -> modify con target esa tarea y "text" la instrucción completa corregida; nunca new_task (sería \
+la misma tarea dos veces). Un trozo suelto que no pide nada por sí solo -> modify si completa la orden.
+- Una queja o corrección sobre lo que Aura hizo o dejó a medias, sin tarea en curso («no lo aceptaste», «te salió \
+otro aviso»), es para ella: new_task que lo arregla, nunca not_for_aura. Si Aura dijo que faltaba algo y él \
+insiste o confirma («que sí», «te estoy diciendo que…»), new_task que lo termina, no clarify.
 - Si hay confirmación pendiente: sí -> confirm_yes, no -> confirm_no; si es ambiguo, confirm_no.
 - Si dudas entre cancelar y otra cosa, NO canceles: usa clarify con una pregunta corta en "reply".
 - "text": la instrucción limpia; para modify/add_step, reescrita como frase completa ("Hazlo en Brave, no en \
@@ -138,6 +149,7 @@ def build_user(text: str, ctx: dict) -> str:
             + (f"Aura dijo hace {int(ctx.get('since_said') or 0)} s: {json.dumps(ctx['last_said'][:200], ensure_ascii=False)}\n"
                if ctx.get("last_said") else "")
             + (f"Trabajos de fondo de Aura (mejoras de su código, encargos): {ctx['fondo']}\n" if ctx.get("fondo") else "")
+            + (f"Modo de Aura: {ctx['mode']}\n" if ctx.get("mode") else "")
             +
             f"Frase: {json.dumps(text, ensure_ascii=False)}"
             + (f"\n{ctx['hint']}" if ctx.get("hint") else ""))

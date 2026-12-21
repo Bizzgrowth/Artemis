@@ -251,6 +251,25 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              ahora que cada acción devuelve «ahora: …».
        - [~] Regla del prompt: «relee solo si su resultado no muestra ya el cambio («ahora: …», ✓, navegó) o te faltan
              los n de una página nueva» (prompt 7164 de 7200 caracteres; falta verla en una corrida real).
+       - [x] Apps que no publican nada por accesibilidad (juegos, lienzos propios): elementos/leer/pulsar/escribir/esperar
+             por el texto de la propia imagen de la ventana, leído en el PC (Windows: Windows.Media.Ocr con
+             PrintWindow; Linux: RapidOCR con la imagen de X), también tapada; un clic en x,y va a la ventana donde se
+             vio (la sigue si se movió, no si se cerró o la tapan); ver_pantalla de una ventana = solo su imagen.
+             Verificado 21/12 con ventanas Tk de prueba: tests/test_app_muda_windows.py 14/14, tests/test_app_muda.py
+             (WSL, Xvfb + metacity) 13/13. Falta con un juego real (Minecraft) y un lanzador CEF.
+       - [x] Apps Electron: Linux las abre (y reabre si ya estaban sin ella) con --force-renderer-accessibility antes de
+             «--»; Windows no lo necesita (Chromium arma su árbol cuando UI Automation pregunta; verificado con VS Code).
+             leer en VS Code da el archivo o el proyecto que muestra (nunca .env ni credenciales). tests/test_electron_flag,
+             test_leer_electron (Windows y WSL). Falta probarlo con una app Electron real en Linux.
+       - [x] Archivos: índice propio de la carpeta personal (buscar.py; Linux plocate/updatedb, Windows y Linux sin
+             plocate su propio SQLite con trigramas), cada 30 min a baja prioridad; palabras en cualquier orden, sin
+             tildes, contenido (rg o recorrido acotado); OneDrive solo en la nube nunca se abre. tests/test_buscar.py
+             (Windows; WSL con plocate y sin él). En este PC: 276 000 entradas en ~30 s, búsquedas de 10–150 ms.
+       - [x] Capturas: 20 por tarea y 200 al día, en Ajustes y en vivo (0 = sin límite); tests/test_capturas_limite.py.
+       - [~] Tareas que actúan: hasta pasos_max (30, Ajustes) mientras avanzan; correcciones y quejas van a la tarea en
+             marcha (regla del router); la conversación se encadena y cuenta desde que empieza a hablar; borrar dice qué;
+             automejora con la verdad (modo + trabajos de fondo). Pruebas sin modelo: test_engine_lotes,
+             test_conversacion_cadena, test_automejora_verdad. Falta verlo con voz real.
 
 ## Pasar a este repo lo que se hizo en el Linux de Jonathan (21/12)
 Su Linux sigue con la copia vieja (linux-ui, versiones 1.0.8–1.0.12 del 20/12, hechas allí por otras sesiones de
