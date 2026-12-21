@@ -239,11 +239,28 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--eco", action="store_true")
     ap.add_argument("--ns", type=int, default=1, help="with --eco: the voice processor's noise suppressor (1/0)")
     ap.add_argument("--agc", type=int, default=0, help="with --eco: its automatic gain (1/0)")
+    ap.add_argument("--motor", default="windows", choices=("windows", "webrtc"),
+                    help="with --eco: Windows' voice processor, or WebRTC like Linux (aec_webrtc.py)")
+    ap.add_argument("--ref", default="proceso", choices=("proceso", "todo"),
+                    help="webrtc: the reference is Aura's own sound (her process tree) or everything the PC plays")
+    ap.add_argument("--pid", type=int, default=0, help="webrtc --ref proceso: Aura's process")
+    ap.add_argument("--hpf", type=int, default=1, help="webrtc: the low-cut (1/0)")
     a = ap.parse_args(argv)
     if a.accion == "dispositivos":
-        print(json.dumps(dispositivos(), ensure_ascii=False))
+        print(json.dumps(dispositivos()))  # ASCII escapes: «Micrófono» survives any console code page
         return 0
     if a.accion == "captura":
+        if a.eco and a.motor == "webrtc":
+            try:
+                import aec_webrtc
+                why = aec_webrtc.disponible()
+                if why:
+                    raise RuntimeError(why)
+                return aec_webrtc.captura(sys.stdout.buffer, a.rate or 16000, a.device, noise=bool(a.ns),
+                                          gain=bool(a.agc), highpass=bool(a.hpf), referencia=a.ref, pid=a.pid)
+            except Exception as exc:  # noqa: BLE001  (then Windows' voice processor, said loud)
+                print(f"audio_win: WebRTC no arrancó ({type(exc).__name__}: {exc}); uso el procesador de voz de "
+                      f"Windows", file=sys.stderr, flush=True)
         if a.eco:
             try:
                 import aec_win
@@ -257,6 +274,10 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    try:  # the ear reads these lines as UTF-8 («cancelación de eco activa»), whatever the console code page
+        sys.stderr.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
     try:
         sys.exit(main(sys.argv[1:]))
     except KeyboardInterrupt:

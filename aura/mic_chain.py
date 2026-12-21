@@ -58,14 +58,17 @@ LIVE_KEYS = tuple(k for k in DEFAULTS if k != "mic.ganancia")
 # Windows (supresor.py, inside the ear, after the system's voice processor): measured on his saved Windows turns
 # (21/12), Canary got WORSE with DeepFilterNet at 85 (word errors 44 % -> 68 %, empty texts 6 -> 14 of 30) and the
 # -24 dB gate silenced all his quieter turns (his level there goes from -14 to -56 dBFS with the Windows mic gain).
-# So on Windows both start off; he can turn them on in Ajustes (intensity 15 was about neutral).
+# So with that processor both start off; he can turn them on in Ajustes (intensity 15 was about neutral).
+# Since 21/12 Windows runs WebRTC like Linux (aec_webrtc.py: its gain brings his voice to the level the gate
+# expects), and then the Linux values apply; WINDOWS_DEFAULTS only with mic.motor = "windows".
 WINDOWS_DEFAULTS = {"mic.supresor": 0, "mic.puerta": False}
 
 
-def defaults(platform: str | None = None) -> dict:
-    """This system's defaults for the mic.* keys (Linux: the PipeWire chain he tuned; Windows: off, see above)."""
+def defaults(platform: str | None = None, motor: str = "webrtc") -> dict:
+    """This system's defaults for the mic.* keys: the PipeWire chain he tuned on Linux, also on Windows with the
+    WebRTC processor; off with Windows' own voice processor (see above)."""
     out = dict(DEFAULTS)
-    if (platform or sys.platform) == "win32":
+    if (platform or sys.platform) == "win32" and motor == "windows":
         out.update(WINDOWS_DEFAULTS)
     return out
 

@@ -589,6 +589,13 @@ def load_settings(path: Path | None = None) -> dict:
             if not saved.get("_m_sesion"):  # 120 s was a code default he never chose: the name rule wins (20/12)
                 settings["sesion_s"] = 0
                 settings["_m_sesion"] = 1
+            if sys.platform == "win32" and not saved.get("_m_webrtc"):
+                # 21/12: Windows now runs the Linux chain (WebRTC + DeepFilterNet + gate). The gate/suppressor "off"
+                # in his file was the old Windows default written back by setdefault, never his choice.
+                for k in ("mic.puerta", "mic.supresor"):
+                    settings.pop(k, None)
+                settings["mic.motor"] = "webrtc"
+                settings["_m_webrtc"] = 1
     except (OSError, ValueError):
         pass
     return settings
@@ -1427,9 +1434,18 @@ class App:
             # MICRÓFONO on Windows: «Supresor de ruido» = the voice processor's noise suppressor, «Mejora de voz» =
             # the ear's high-pass (rumble/hum out; its automatic gain stays off: it raised her echo as much as his
             # voice). «Supresor fuerte» has no Windows equivalent and Ajustes says so.
+            # mic.motor "webrtc" (default, 21/12): the Linux chain, WebRTC (echo + noise + high-pass + gain as
+            # aec_args sets them there) with Aura's own sound as reference (all the PC's with mic.eco_todo), then
+            # DeepFilterNet and the gate in the ear. "windows": the system's voice processor as before.
+            webrtc = self.settings.get("mic.motor", "webrtc") == "webrtc"
+            boost = bool(self.settings.get("mic.mejora", True))
             self.ear.env = dict(self.ear.env, AURA_MIC_NS="1" if self.settings.get("mic.ruido", True) else "0",
-                                AURA_MIC_HPF="1" if self.settings.get("mic.mejora", True) else "0",
-                                AURA_MIC_AGC="0", AURA_MIC_CADENA=json.dumps(self._chain_settings()))
+                                AURA_MIC_HPF="0" if webrtc else "1" if boost else "0",
+                                AURA_MIC_AGC="1" if webrtc and boost else "0",
+                                AURA_MIC_MOTOR="webrtc" if webrtc else "windows",
+                                AURA_MIC_REF="todo" if self.settings.get("mic.eco_todo", False) else "proceso",
+                                AURA_REF_PID=str(os.getpid()), AURA_MIC_WEBRTC_HPF="1",
+                                AURA_MIC_CADENA=json.dumps(self._chain_settings()))
             return "eco:" if self.settings.get("mic.eco", True) else ""
         chain = getattr(self, "mic_chain", None)
         if chain is None and mic_chain is not None:
@@ -1481,11 +1497,12 @@ class App:
             if g is not None:
                 return g
         v = self.settings.get(key)
-        return int((mic_chain.defaults() if mic_chain else {}).get(key, 0) if v is None else v)
+        return int((mic_chain.defaults(motor=self.settings.get("mic.motor", "webrtc")) if mic_chain else {})
+                   .get(key, 0) if v is None else v)
 
     def _chain_settings(self) -> dict:
         """The suppressor/gate settings (mic.*) with this system's defaults: what the Windows ear's chain gets."""
-        out = mic_chain.defaults() if mic_chain is not None else {}
+        out = mic_chain.defaults(motor=self.settings.get("mic.motor", "webrtc")) if mic_chain is not None else {}
         out.update({k: v for k, v in self.settings.items() if isinstance(k, str) and k.startswith("mic.")})
         out.setdefault("mic.ruido", True)
         return out

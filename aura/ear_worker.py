@@ -455,8 +455,11 @@ def main() -> int:
     elif sys.platform == "win32":  # winmm through a small pipe that behaves like parec
         cmd = [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio_win.py"),
                "captura", "--rate", str(RATE), "--device", source.removeprefix("eco:")]
-        if source.startswith("eco:"):  # echo cancelled by Windows' voice processor (+ its noise suppressor)
-            cmd += ["--eco", "--ns", os.environ.get("AURA_MIC_NS", "1"), "--agc", os.environ.get("AURA_MIC_AGC", "0")]
+        if source.startswith("eco:"):  # echo cancelled by WebRTC like Linux (aec_webrtc.py), or Windows' processor
+            cmd += ["--eco", "--ns", os.environ.get("AURA_MIC_NS", "1"), "--agc", os.environ.get("AURA_MIC_AGC", "0"),
+                    "--motor", os.environ.get("AURA_MIC_MOTOR", "windows"),
+                    "--ref", os.environ.get("AURA_MIC_REF", "proceso"), "--pid", os.environ.get("AURA_REF_PID", "0"),
+                    "--hpf", os.environ.get("AURA_MIC_WEBRTC_HPF", "1")]
     else:
         cmd = ["parec", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=30",
                "--client-name=Aura (oído)"]
@@ -495,7 +498,9 @@ def main() -> int:
 
     if want_chain == "1":
         chain = make_chain(chain_cfg)
-    aec = "pedida al procesador de voz de Windows" if source.startswith("eco:") else "del sistema" if source else "NO"
+    aec = (("pedida a WebRTC (como en Linux)" if os.environ.get("AURA_MIC_MOTOR") == "webrtc" else
+            "pedida al procesador de voz de Windows") if source.startswith("eco:") else
+           "del sistema" if source else "NO")
     log(f"micrófono: {source or 'el de siempre'}; cancelación de eco {aec}; supresor de ruido "
         f"{os.environ.get('AURA_MIC_NS', '1') == '1'}; corte de graves {hpf is not None}")
 

@@ -306,9 +306,10 @@ class Ajustes(QWidget):
         self.section("MICRÓFONO (lo que oye Aura)")
         for k in ("mic.eco", "mic.ruido", "mic.ruido_fuerte", "mic.mejora"):
             app.settings.setdefault(k, True)
-        try:  # the gate's own default on this system (off on Windows: mic_chain.WINDOWS_DEFAULTS)
+        try:  # the gate's own default here (off only with Windows' own voice processor: mic_chain.WINDOWS_DEFAULTS)
             import mic_chain
-            app.settings.setdefault("mic.puerta", bool(mic_chain.defaults().get("mic.puerta", True)))
+            app.settings.setdefault("mic.puerta", bool(mic_chain.defaults(
+                motor=app.settings.get("mic.motor", "webrtc")).get("mic.puerta", True)))
         except Exception:  # noqa: BLE001
             app.settings.setdefault("mic.puerta", True)
         app.settings.setdefault("mic.eco_todo", False)  # off by default (see aura_app._mic_settings)
@@ -324,6 +325,9 @@ class Ajustes(QWidget):
                     app.settings, bool(v) and bool(app.settings.get("mic.eco", True))), daemon=True).start()
 
         win = sys.platform == "win32"
+        # Windows with WebRTC (mic.motor, the default since 21/12) is the Linux chain: the rows say the same as there
+        webrtc = win and app.settings.get("mic.motor", "webrtc") == "webrtc"
+        old = win and not webrtc
         aec = getattr(app, "aec_status", None)
         aec = aec if isinstance(aec, str) else None
         self.switch("Cancelación de eco", "mic.eco", apply_now,
@@ -331,29 +335,43 @@ class Ajustes(QWidget):
                     + (f" Ahora: {aec}." if win and aec else ""))
         # On Windows each row says what it really does there (the system's voice processor), or that it does not
         # apply (shown, but off): never a switch that silently does nothing.
-        todo = self.switch("Quitar también la música y los vídeos del PC", "mic.eco_todo", all_audio,
-                           "En Windows ya es así: el cancelador quita todo lo que suena por los altavoces." if win
+        if win:  # mic.motor is a word ("webrtc" / "windows"), shown as a switch
+            app.settings.setdefault("mic.motor", "webrtc")
+            msw = Interruptor(app.settings.get("mic.motor") == "webrtc")
+            msw.setAccessibleName("Procesado como en Linux (WebRTC)")
+            msw.toggled.connect(lambda v: (app.settings.__setitem__("mic.motor", "webrtc" if v else "windows"),
+                                           bucle.post(app._mic_apply)))  # _mic_apply saves
+            self._row("Procesado como en Linux (WebRTC)", msw,
+                      "Cancelación de eco, supresor y ganancia de WebRTC, el mismo motor que en Linux, seguidos de "
+                      "DeepFilterNet y la puerta. Apagado: el procesador de voz de Windows. Cierra y abre Ajustes "
+                      "para ver sus textos.")
+        todo = self.switch("Quitar también la música y los vídeos del PC", "mic.eco_todo",
+                           apply_now if webrtc else all_audio,
+                           "En Windows ya es así: el cancelador quita todo lo que suena por los altavoces." if old
                            else "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la "
-                                "letra de una canción o un vídeo con tu voz. Se oye igual, por tus mismos altavoces.")
+                                "letra de una canción o un vídeo con tu voz. Apagado, solo quita su propia voz: con "
+                                "música siempre sonando el cancelador también te apagaría a ti.")
         self.switch("Supresor de ruido", "mic.ruido", apply_now,
                     "El del procesador de voz de Windows. El neuronal (DeepFilterNet) se enciende con «Intensidad "
-                    "del supresor»: de serie a 0, porque aquí hacía que te entendiera peor." if win else
+                    "del supresor»: de serie a 0, porque aquí hacía que te entendiera peor." if old else
                     "Supresor neuronal (DeepFilterNet) más el de WebRTC: ventilador, calle, teclado, eco del cuarto.")
         self.switch("Puerta de ruido", "mic.puerta", lambda v: app.mic_param("mic.puerta", int(bool(v))),
                     "Corta todo lo que llega más bajo que el umbral: la tele, gente lejos. Solo pasa la voz cerca del "
                     "micrófono. Súbele el umbral si aún entra la tele; bájalo si te corta a ti.")
         fuerte = self.switch("Supresor de ruido fuerte", "mic.ruido_fuerte", apply_now,
-                             "No existe en Windows: su procesador de voz tiene un solo nivel." if win else
+                             "No existe en Windows: su procesador de voz tiene un solo nivel." if old else
+                             "En Windows WebRTC tiene un solo nivel: lo fuerte lo pone DeepFilterNet («Intensidad "
+                             "del supresor»)." if win else
                              "Más agresivo con ruidos de fondo continuos.")
         self.switch("Mejora de voz", "mic.mejora", apply_now,
                     "Corte de graves (zumbido, golpes). Sin ganancia automática: subía también el eco de su voz."
-                    if win else
+                    if old else
                     "Ganancia automática y corte de graves: tu voz llega clara aunque hables bajo o lejos.")
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(self.lay, app, key, name, lo, hi, step, unit)
         if win:
-            for w in (todo, fuerte, self.mic_scales.get("mic.ganancia")):
+            for w in ((todo,) if old else ()) + (fuerte, self.mic_scales.get("mic.ganancia")):
                 if w is not None:
                     w.setEnabled(False)
             self.lay.addWidget(label("El volumen del micrófono se cambia en la configuración de sonido de Windows. "
