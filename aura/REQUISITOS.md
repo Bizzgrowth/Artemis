@@ -296,12 +296,12 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
 ## Pasar a este repo lo que se hizo en el Linux de Jonathan (21/12)
 Su Linux sigue con la copia vieja (linux-ui, versiones 1.0.8–1.0.12 del 20/12, hechas allí por otras sesiones de
 Claude) que no está aquí. Se pasa todo, para Linux y Windows, cada frente en su worktree (Aura-wt/<frente>):
-- [ ] Micrófono y oído: DeepFilterNet + puerta de ruido (Windows por ONNX), solo despierta con su nombre, seguimiento
+- [x] Micrófono y oído (21/12, 0da376e; falta probarlo en vivo): DeepFilterNet + puerta de ruido (Windows por ONNX), solo despierta con su nombre, seguimiento
       encadenado, «Aura» suelto → «¿Sí?», nombre mientras habla la calla, Aura≠Laura, frases cortas confirmadas, Omitido,
       voz que no se pierde, anillo verde del puntero. (port-oido)
-- [ ] Bóveda de cuentas y tarjetas, extensión 1.2.5/1.2.6, sudo con ventana del sistema, comandos que nunca esperan
+- [x] Bóveda de cuentas y tarjetas (21/12, a15e307), extensión 1.2.5/1.2.6, sudo con ventana del sistema, comandos que nunca esperan
       teclado ni ven las claves, incógnito. (port-boveda)
-- [ ] Capturas 20/tarea y 200/día ajustables, índice propio de archivos, ventana delante antes de capturar, apps
+- [x] Capturas 20/tarea y 200/día (21/12, b64e48c) ajustables, índice propio de archivos, ventana delante antes de capturar, apps
       Electron con accesibilidad, OCR, permisos que dicen qué borran, corregir la tarea en marcha, 30 pasos, honestidad
       de mejoras. (worktree del agente)
 - [ ] Después: migrar su Linux a este repo (scratch migrar_linux.sh) para que haya una sola copia.
