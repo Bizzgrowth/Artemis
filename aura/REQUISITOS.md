@@ -32,6 +32,11 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [~] Sus palabras aparecen mientras habla (borrador local cada ~2 s, sin nube), también en frases de 30 s;
       y una frase larga nunca sale vacía (Canary se decodifica por trozos de ≤10 s).
 - [ ] Lo que llega al motor es lo que el usuario dijo: medir la precisión de la transcripción con su voz real.
+- [~] Windows con altavoces (20/12 noche): su propio eco, lo que solo «oyó» la nube y las voces lejanas no llegan
+      como si le hablaran (salvo su nombre); fin de la voz → texto 0,69 s de mediana (antes 2,3 s); la nube solo
+      si lo local no basta. Medido offline con sus turnos reales: `aura/tests/banco_oido.py`. Falta probarlo en vivo.
+- [~] Todo lo oído queda en Ajustes → «Lo que oí» (texto, por qué se descartó, ▶). Los interruptores del micrófono
+      en Windows hacen lo que dicen o dicen que no aplican; la cancelación de eco avisa si no arrancó.
 - [x] Voz de respuesta configurable (Gemini Zephyr por defecto, OpenAI, o la local).
 - [x] Cuidar el gasto: nunca streaming de pantalla ni de audio continuo a la nube (recargó 15.000 COP).
 
@@ -273,6 +278,14 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       Usuarias de prueba: solopvppro@gmail.com y dayannerojas44@gmail.com (dayannerojas@bizzgrowth.co no es cuenta de
       Google: Google la rechaza). Publicar fuera de «Prueba» pide página de inicio y política en un dominio propio
       (bizzgrowth.co, cuando la web sea prioridad).
+- [x] Google en producción (20/12, 23:xx): dominio bizzgrowth.github.io verificado en Search Console (archivo en el repo
+      Bizzgrowth/bizzgrowth.github.io), marca con inicio/privacidad/términos de GitHub Pages, app publicada «En
+      producción»: cualquier cuenta de Google puede conectar (aviso «app no verificada» y tope de 100 usuarios hasta
+      la verificación); se acabó el reconectar cada 7 días. Falta: enviar a verificación (video + CASA para Gmail/Drive).
+- [~] Cuentas reales (20/12): Trello, Miro, Canva, Supabase, Render (clave de solo lectura) validados. Spotify: app
+      registrada, pero la Web API exige Premium al dueño (cuenta ncrgr). Atlassian: el sitio de Dayanne pide que su
+      administrador autorice «Atlassian MCP». Stripe y PayPal: piden la contraseña de Jonathan (Stripe creó una cuenta
+      vacía acct_1Uox4BFrod2rxqce al entrar con Google).
 - [x] GitHub con cuenta real (20/12): OAuth App «Aura» de la organización Bizzgrowth, Device Flow, client_id público
       Ov23liR6eyFYGZw4bzN8 en catalogo.json (sin secreto). Validado con ldikay99: repos y notificaciones.
 - [~] Códigos por correo (pedido de Jonathan, 20/12): con Gmail/Outlook conectado, cuando una vinculación o un inicio
