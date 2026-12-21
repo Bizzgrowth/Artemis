@@ -2333,7 +2333,8 @@ class App:
         her = said[0] if said and time.monotonic() - said[1] < 60 else None
         why = voice.drop_reason(text, local=m.get("local"), stt=m.get("stt"), echo=echo, db=m.get("db"),
                                 his_db=self._his_level(), named=named,
-                                stop=echo and voice.is_stop(text, True), her=her)
+                                stop=echo and voice.is_stop(text, True), her=her,
+                                engaged=m.get("mode") == "engaged" or self._in_conversation())
         if not why and named and isinstance(m.get("db"), (int, float)) and not echo:
             self._his_db = (list(getattr(self, "_his_db", None) or []) + [float(m["db"])])[-self.HIS_LEVELS:]
         return why
@@ -3055,7 +3056,7 @@ class App:
         real = source != "voice" or self._utt_cur is None or followup_ok(why)
         if real:  # while it runs, «busy» listens; after, followup_s from the end of her voice
             self.conversation_until = max(self.conversation_until, time.monotonic() + self._followup())
-        t = self.engine.submit(text, mode, source)
+        t = self.engine.submit(text, mode, source, named=source == "voice" and why in ("named", "named_like"))
         if t is None:
             self._reply("Tengo demasiadas cosas en cola; espera a que acabe alguna.")
             return None

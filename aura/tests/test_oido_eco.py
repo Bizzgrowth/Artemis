@@ -40,6 +40,14 @@ check("solo la nube sobre su voz y sin nombre: fuera", dr("Hay que tener en cuen
 check("eco sin nombre ni orden de parar: fuera («Ay, mira esa temperatura actual»)",
       dr("Ah, eso es una condición.", local="Ah, eso es una condición.", stt="local", echo=True)
       == "eco: sonaba ella")
+check("en conversación, solo la nube y a su volumen: pasa (21/12 «Hola, hola, ¿qué tal?», Canary no oyó nada)",
+      dr("Hola, hola, ¿qué tal?", local="", stt="gemini", db=-27.1, his_db=-27.9, engaged=True) == "")
+check("en conversación, solo la nube pero bajito: fuera",
+      dr("Hola, hola, ¿qué tal?", local="", stt="gemini", db=-38.0, his_db=-27.9, engaged=True) != "")
+check("en conversación, solo la nube sobre su voz: fuera",
+      dr("Hola, hola, ¿qué tal?", local="", stt="gemini", db=-25.0, his_db=-27.9, engaged=True, echo=True) != "")
+check("libre, solo la nube aunque fuerte: fuera",
+      dr("Hola, hola, ¿qué tal?", local="", stt="gemini", db=-22.0, his_db=-27.9).startswith("alucinación"))
 HER = ("No tengo esa clave guardada, así que no puedo validarte sola. Si la tienes a mano, la guardo en la bóveda "
        "y la uso yo sin que la escribas.")
 check("sobre su voz, él le contesta con otra frase larga: pasa (21/12 «…ahí va la clave»)",

@@ -711,7 +711,7 @@ def main() -> int:
                     continue
                 ev = {"text": text, "secs": round(secs, 2), "final": True,
                       "complete": (not part) and voice.is_complete(text), "ms": ms, "stt": src,
-                      "local": local or "", "echo": echo, "db": pol.get("db")}
+                      "local": local or "", "echo": echo, "db": pol.get("db"), "mode": mode}
                 if gfut is not None:
                     ev["wait_ms"] = int((time.monotonic() - gfut.t0) * 1000)
                 if part:

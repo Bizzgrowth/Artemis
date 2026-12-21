@@ -296,6 +296,22 @@ def test_plain_answers_still_work():
     llm.script = [{"content": "[ignorar]"}]
     task = run_task(eng, "oye Valentina", "t1")
     check("[ignorar] stays silent", task.result == "")
+    # he said her name (cut from the text): the model is told it is for her (21/12 «Aura, sí me estás escuchando
+    # bien» ended in [ignorar])
+    eng, llm, _ = new_engine()
+    llm.script = [{"content": "Sí, te oigo."}]
+    desktop.snapshot = lambda: f"Hora {CLOCK['t']}\n" + "\n".join(SNAP_LINES)
+    task = Task(id="t1", text="sí me estás escuchando bien", named=True)
+    task.state = "running"
+    eng.sched.hands.last_owner = None
+    eng._snap = (0.0, "")
+    eng._loop(task)
+    sent = json.dumps(llm.bodies[0], ensure_ascii=False) if llm.bodies else ""
+    check("named: the model is told she was called by name", "Te llamó por tu nombre" in sent)
+    eng, llm, _ = new_engine()
+    llm.script = [{"content": "Son las diez."}]
+    run_task(eng, "qué hora es", "t1")
+    check("not named: no such note", "Te llamó por tu nombre" not in json.dumps(llm.bodies[0], ensure_ascii=False))
 
 
 def test_claude_source_never_closes_early():

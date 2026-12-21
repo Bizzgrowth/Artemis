@@ -742,9 +742,10 @@ class Engine:
     def busy(self) -> bool:
         return bool(self.sched.active())
 
-    def submit(self, text: str, mode: str = "parallel", source: str = "voice") -> Task | None:
-        """A new task (runs now, or queued). None when the queue is full."""
-        t = self.sched.submit(text, mode, source)
+    def submit(self, text: str, mode: str = "parallel", source: str = "voice", named: bool = False) -> Task | None:
+        """A new task (runs now, or queued). None when the queue is full. named: he said her name (cut from
+        text), so it is for her: the model is told, or «Aura, ¿sí me escuchas bien?» could end in [ignorar]."""
+        t = self.sched.submit(text, mode, source, named=named)
         self._watch_start()
         if t is not None:
             self.log(f"  [{t.id}] {'en cola' if t.state == 'queued' else 'empieza'} ({mode}): {text}")
@@ -1451,6 +1452,8 @@ class Engine:
         omit = self._recent_omitted()
         block += f"\n\n{omit}" if omit else ""
         hint = f"\n{hint}" if hint else ""
+        if getattr(task, "named", False):
+            hint += "\n[Te llamó por tu nombre: es para ti, contesta; nunca [ignorar]]"
         user = {"role": "user", "content": f"{task.text}{hint}{block}\n\n[Estado del escritorio ahora] (modo: {self.mode()})"
                                            f"\n{state}"}
         task.messages = [{"role": "system", "content": self.system()}, *hist, user, *replayed]

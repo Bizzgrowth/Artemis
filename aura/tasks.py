@@ -76,6 +76,7 @@ class Task:
     wrap_up: str = ""  # why it must answer now with what it has (no more tools)
     t_first: float = 0.0  # monotonic time of the first LLM token (latency report)
     parent: str | None = None  # a part of another task's request (paralelo): its answer goes to the parent
+    named: bool = False  # he called her by name (cut from text): it is for her, never [ignorar]
     reaped: bool = False  # ended by the reaper (cancelled but its thread did not come back in time)
     t0: float = field(default_factory=time.monotonic)
     started: float = 0.0
@@ -197,7 +198,8 @@ class Scheduler:
         return [t.row() for t in self.active()]
 
     # ------------------------------------------------------------ changes
-    def submit(self, text: str, mode: str = "parallel", source: str = "voice", parent: str | None = None) -> Task | None:
+    def submit(self, text: str, mode: str = "parallel", source: str = "voice", parent: str | None = None,
+               named: bool = False) -> Task | None:
         """None when the queue is full. parent: a part of that task's request (paralelo) runs at once, outside the
         cap (its parent waits for it without the hands: queueing it behind the cap could wait forever)."""
         with self.lock:
@@ -209,7 +211,7 @@ class Scheduler:
             if want_queue and len(queued) >= MAX_QUEUED:
                 return None
             self.n += 1
-            t = Task(id=f"t{self.n}", text=text.strip(), source=source, mode=mode, parent=parent)
+            t = Task(id=f"t{self.n}", text=text.strip(), source=source, mode=mode, parent=parent, named=named)
             self.tasks[t.id] = t
             self.order.append(t.id)
             if want_queue:

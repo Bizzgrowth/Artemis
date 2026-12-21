@@ -312,13 +312,20 @@ def talks_over(text: str, her: str | None) -> bool:
     return sum(x in hers for x in long_) / len(long_) < ECHO_TALK_OVERLAP
 
 
+CLOUD_LOUD_DB = 4.0   # in a conversation, a cloud-only turn this close to his usual level (or louder) is him
+CLOUD_LOUD_FLOOR = -30.0  # ... (his level unknown yet: this loud)
+
+
 def drop_reason(text: str, *, local: str | None, stt: str | None, echo: bool = False, db: float | None = None,
-                his_db: float | None = None, named: bool = False, stop: bool = False, her: str | None = None) -> str:
+                his_db: float | None = None, named: bool = False, stop: bool = False, her: str | None = None,
+                engaged: bool = False) -> str:
     """Why a transcript must NOT reach her as speech, before any meaning is judged ("" = it may). Acoustic and
     transcriber evidence only, no word lists, any language:
     - only the cloud heard words (Canary, on the same audio, heard none): a transcriber invention from noise or
       her own echo («Ábreme la ventana por 17», 20/12), unless it carries her name (none of the 12 inventions
-      measured on 20/12 did; him calling her over her own voice does);
+      measured on 20/12 did; him calling her over her own voice does), or, in a conversation (engaged), it is
+      not her echo and as loud as his own voice: with a laptop mic in a talking office Canary hears nothing in
+      ~60% of his real turns (21/12: «Hola, hola, ¿qué tal?» at -27 dB, his level -28, was dropped);
     - echo: the turn happened while her voice was coming out of the speakers (or just after); without her name
       or an order to stop it is her own voice heard back («Ay, mira esa temperatura», «Por qué tengo»);
     - far: much quieter than his own voice (FAR_DB, or FAR_MARGIN_DB under his named turns), not named."""
@@ -326,7 +333,8 @@ def drop_reason(text: str, *, local: str | None, stt: str | None, echo: bool = F
     if not t:
         return ""
     cloud_only = stt not in (None, "", "local") and local is not None and not local.strip()
-    if cloud_only and not named:
+    loud = db is not None and db >= (CLOUD_LOUD_FLOOR if his_db is None else his_db - CLOUD_LOUD_DB)
+    if cloud_only and not named and not (engaged and not echo and loud):
         return "alucinación: solo la nube oyó palabras"
     if echo and not named and not stop and not (not cloud_only and talks_over(t, her)):
         return "eco: sonaba ella"

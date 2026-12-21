@@ -10,6 +10,8 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [micrófono] Windows: «Volumen del micrófono» funciona (el de Windows hasta 100 %, más arriba lo subo yo) y la puerta parte de -45 dB: a -24, el valor de tu micrófono USB de casa, cortaba tu voz con el micrófono del portátil y te oías entrecortado.
 - [pantalla] Mi globo y mi píldora quedan enteros en el monitor donde estoy, en cualquier esquina y con varios monitores de distinto tamaño y escala; antes se salían por arriba o por la izquierda y se cortaban. Las respuestas largas ya no se cortan a 4 líneas: muestro hasta 7 y pasan a las últimas palabras.
 - [oído] Si me contestas con una frase larga mientras hablo y no son mis propias palabras, te oigo; antes la tiraba como si fuera mi eco.
+- [oído] En plena conversación, lo que solo entendió la nube ya no lo tiro como invento si suena a tu volumen y no es mi eco: con el micrófono del portátil en una oficina con gente, el transcriptor del PC no saca nada en ~6 de cada 10 frases tuyas («Hola, hola, ¿qué tal?» se perdía).
+- [conversación] Si me dices mi nombre, sé que es para mí y te contesto: «Aura, ¿sí me estás escuchando bien?» acababa en silencio porque el modelo no veía el nombre.
 - [bóveda] Si nombras una cuenta guardada que no está anotada para ese sitio, la uso; ya no digo que no la tengo.
 - [oído] Si el PC se suspende o el micrófono se cae, vuelvo a escuchar sola en unos segundos; antes quedaba sorda hasta reiniciarme («el oído no está listo»).
 ## 1.6.0 · 2026-12-21
