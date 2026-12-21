@@ -225,8 +225,12 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              descargas comprobadas en disco; contraseñas/tarjetas solo por número (permiso). Spec 2318 → 2151 caracteres.
        - [ ] Lo mismo con sus webs reales (Gmail, YouTube, Netflix…) y su navegador de diario. En este PC Chrome está
              administrado y no deja cargar extensiones sin publicar (Edge sí): publicarla o permitirla por política.
-       - [ ] Publicar la extensión en Chrome Web Store, Edge Add-ons y Firefox (en Chrome gestionado no deja cargarla
-             sin tienda); pasos para Jonathan con la cuenta de BizzGrowth.
+       - [~] Publicar la extensión en Chrome Web Store, Edge Add-ons y Firefox (en Chrome gestionado no deja cargarla
+             sin tienda); pasos para Jonathan con la cuenta de BizzGrowth. Hecho 20/12: 1.3.1 (es/en, homepage_url,
+             Firefox declara websiteContent + browsingActivity, mín. 142), zips de las tres tiendas
+             (`browser_build.py --tiendas` → dist/extension/, web-ext lint 0/0/0), fichas, justificaciones,
+             respuestas de privacidad, imágenes y clic a clic en docs/tiendas/README.md; `STORE_IDS` en
+             browser_install.py para los IDs que den Chrome y Edge. Falta: cuentas, subirla y pegar esos IDs.
        - [x] El banco carga la extensión en su navegador desechable (Edge en Windows, Chrome en Linux; versión de
              prueba por el relevo WebSocket de banco/relevo.py, el mismo de test_navegador_windows, con el
              browser_host.py real; sin tocar el registro ni los manifiestos del usuario) y `navegador` está registrada

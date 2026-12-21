@@ -5,10 +5,15 @@ Sirve para cualquier navegador: **Brave, Chrome, Chromium, Edge, Vivaldi, Opera*
 LibreWolf** (variante generada del mismo código). Puede haber varios conectados a la vez: `navegador` usa el que
 tienes delante, o el que pidas (`navegador=firefox`, o `tab=firefox:12`); `pestanas` los lista todos etiquetados.
 
-Una sola fuente (`manifest.json`, `background.js`, `content.js`, `popup.*`, `icons/`) y un generador:
+Una sola fuente (`manifest.json`, `background.js`, `content.js`, `popup.*`, `icons/`, `_locales/` con nombre y
+descripción en español e inglés) y un generador:
 
     python3 aura/browser_build.py        # escribe browser_ext/dist/chromium/, dist/firefox/ y dist/aura-bridge-firefox.zip
     python3 aura/browser_build.py --icons   # regenera los iconos desde aura/icons/aura.svg
+    python3 aura/browser_build.py --tiendas # zips para Chrome Web Store, Edge Add-ons y AMO en <repo>/dist/extension/
+
+Publicar en las tiendas (fichas, permisos, privacidad, imágenes, clic a clic): `docs/tiendas/README.md`. Los zips de
+Chrome y Edge van sin `"key"` (las tiendas dan su propio ID: ponlo en `STORE_IDS` de `browser_install.py`).
 
 ## Pasos de una sola vez
 

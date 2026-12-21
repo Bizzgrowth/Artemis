@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Captura principal de las tiendas (1280x800). Español por defecto; ?lang=en en inglés. Cómo se genera: ../README.md -->
+<html lang="es"><head><meta charset="utf-8"><title>Aura navegador</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+  body { font-family: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif; color: #12324d;
+         background: radial-gradient(circle at 18% 20%, rgba(143,211,255,.55), rgba(143,211,255,0) 420px),
+                     linear-gradient(135deg, #f8fcff, #d6ecfd); }
+  .left { position: absolute; left: 72px; top: 92px; width: 470px; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand img { width: 72px; height: 72px; }
+  .brand b { font-size: 40px; color: #0e4c86; letter-spacing: -0.5px; }
+  h1 { font-size: 36px; line-height: 1.2; margin: 34px 0 26px; color: #0e4c86; font-weight: 700; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { position: relative; padding-left: 34px; margin: 0 0 18px; font-size: 21px; line-height: 1.38; color: #1f4f78; }
+  li::before { content: ""; position: absolute; left: 0; top: 7px; width: 16px; height: 16px; border-radius: 50%;
+               background: linear-gradient(#3aa8f5, #1b7fd6); box-shadow: 0 0 0 5px rgba(58,168,245,.18); }
+  .note { margin-top: 30px; font-size: 16px; color: #4e7da6; }
+  /* browser mock */
+  .win { position: absolute; left: 590px; top: 92px; width: 630px; height: 600px; background: #fff; border-radius: 14px;
+         box-shadow: 0 30px 70px rgba(27,80,130,.22), 0 2px 0 rgba(255,255,255,.9) inset; overflow: hidden; }
+  .tabs { height: 44px; background: #e8f1fa; display: flex; align-items: flex-end; padding: 0 12px; gap: 6px; }
+  .tab { height: 34px; padding: 8px 16px; border-radius: 10px 10px 0 0; font-size: 14px; color: #4d6c86; background: #dbe8f5; }
+  .tab.on { background: #fff; color: #12324d; }
+  .bar { height: 50px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid #e3edf6; }
+  .url { flex: 1; height: 32px; border-radius: 16px; background: #f1f6fb; font-size: 14px; color: #3d5d78; padding: 6px 16px; }
+  .ext { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: #e2f1fd;
+         box-shadow: 0 0 0 2px #8fd3ff; }
+  .ext img { width: 20px; height: 20px; }
+  .page { padding: 30px 40px; }
+  .page h2 { margin: 0 0 22px; font-size: 24px; }
+  .row { display: flex; gap: 18px; }
+  .f { flex: 1; margin-bottom: 16px; }
+  .f label { display: block; font-size: 14px; color: #6a87a0; margin-bottom: 6px; }
+  .f div { height: 42px; border-radius: 8px; border: 1px solid #cfe0ef; background: #f7fbff; padding: 9px 12px; font-size: 16px; }
+  .f.hot div { border: 2px solid #3aa8f5; box-shadow: 0 0 0 4px rgba(58,168,245,.18); }
+  .btn { display: inline-block; margin-top: 8px; padding: 11px 26px; border-radius: 8px; background: #3aa8f5; color: #fff;
+         font-weight: 600; font-size: 16px; }
+  .chip { position: absolute; left: 40px; bottom: 26px; display: flex; align-items: center; gap: 10px; padding: 10px 18px;
+          border-radius: 22px; background: #fff; box-shadow: 0 8px 24px rgba(27,80,130,.18); font-size: 16px; font-weight: 600; }
+  .chip i { width: 10px; height: 10px; border-radius: 50%; background: #3aa8f5; box-shadow: 0 0 8px #8fd3ff; }
+  /* the extension's own popup (same look as popup.html) */
+  .pop { position: absolute; right: 12px; top: 92px; width: 250px; font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+         color: #12324d; background: linear-gradient(#f8fcff, #d3ebfd); border-radius: 10px; padding: 12px 14px;
+         box-shadow: 0 14px 34px rgba(27,80,130,.28); border: 1px solid #c4def3; }
+  .pop h3 { font-size: 14px; margin: 0 0 8px; }
+  .pop .r { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .pop .dot { width: 10px; height: 10px; border-radius: 50%; background: #3aa8f5; box-shadow: 0 0 6px #8fd3ff; }
+  .pop small { color: #4d6c86; font-size: 12px; }
+</style></head>
+<body>
+  <div class="left">
+    <div class="brand"><img src="../../../aura/browser_ext/icons/128.png" alt=""><b data-t="name">Aura navegador</b></div>
+    <h1 data-t="h1">Tu asistente de voz, también en tu navegador</h1>
+    <ul>
+      <li data-t="b1">Lee la página que tienes delante: títulos, tablas y formularios.</li>
+      <li data-t="b2">Pulsa, escribe, rellena y descarga con tus sesiones de siempre.</li>
+      <li data-t="b3">Contraseñas, tarjetas y pagos, solo con tu permiso.</li>
+      <li data-t="b4">La extensión solo habla con la app Aura de tu equipo.</li>
+    </ul>
+    <div class="note" data-t="note">Requiere la app de escritorio Aura (Windows y Linux).</div>
+  </div>
+  <div class="win">
+    <div class="tabs"><div class="tab on" data-t="tab1">Datos de envío</div><div class="tab" data-t="tab2">Correo</div></div>
+    <div class="bar"><div class="url" data-t="url">tienda.example.com/pedido/envio</div><div class="ext"><img src="../../../aura/browser_ext/icons/48.png" alt=""></div></div>
+    <div class="page">
+      <h2 data-t="h2">Datos de envío</h2>
+      <div class="row"><div class="f"><label data-t="l1">Nombre</label><div>Marta Ruiz</div></div>
+                       <div class="f"><label data-t="l2">Teléfono</label><div>600 123 456</div></div></div>
+      <div class="f hot"><label data-t="l3">Dirección</label><div data-t="v3">Calle Mayor 12, 3.º B</div></div>
+      <div class="row"><div class="f hot"><label data-t="l4">Ciudad</label><div>Madrid</div></div>
+                       <div class="f"><label data-t="l5">Código postal</label><div>28013</div></div></div>
+      <span class="btn" data-t="btn">Continuar</span>
+    </div>
+    <div class="chip"><i></i><span data-t="chip">Aura: rellenando Dirección, Ciudad</span></div>
+    <div class="pop"><!-- the real popup (popup.html) is in Spanish: shown as it is in both languages -->
+      <h3>Aura navegador</h3>
+      <div class="r"><span class="dot"></span><b>Conectada a Aura</b></div>
+      <div class="r"><small>Navegador:</small> <span>Microsoft Edge</span></div>
+      <div class="r"><small>Ultimo comando:</small> <span>ahora mismo (rellenar)</span></div>
+    </div>
+  </div>
+<script>
+const EN = { name: "Aura browser bridge", h1: "Your voice assistant, now in your browser",
+  b1: "Reads the page in front of you: headings, tables and forms.",
+  b2: "Clicks, types, fills in and downloads with your usual sign-ins.",
+  b3: "Passwords, cards and payments only with your permission.",
+  b4: "The extension only talks to the Aura app on your computer.",
+  note: "Requires the Aura desktop app (Windows and Linux).", tab1: "Shipping details", tab2: "Mail",
+  h2: "Shipping details", l1: "Name", l2: "Phone", l3: "Address", v3: "12 High Street, Flat 3B", l4: "City", l5: "Postcode",
+  btn: "Continue", chip: "Aura: filling in Address, City", url: "shop.example.com/order/shipping" };  // the popup itself is Spanish only
+if (new URLSearchParams(location.search).get("lang") === "en") {
+  document.documentElement.lang = "en";
+  document.querySelectorAll("[data-t]").forEach(e => { if (EN[e.dataset.t]) e.textContent = EN[e.dataset.t]; });
+}
+</script>
+</body></html>

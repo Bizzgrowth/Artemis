@@ -29,6 +29,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NAME = "com.aura.browser"
 GECKO_ID = "aura-bridge@bizzgrowth"
+# IDs the Chrome Web Store and Edge Add-ons give the published extension (they refuse the fixed "key", so theirs differ
+# from the unpacked one): listed here, a copy installed from a store reaches the host too. Fill in after publishing
+# (docs/tiendas/README.md) and re-run this script. Firefox keeps GECKO_ID everywhere.
+STORE_IDS: tuple[str, ...] = ()
 # browser -> (config dir under $XDG_CONFIG_HOME, executables). Verified on Brave 156: the user-level host dir follows
 # XDG_CONFIG_HOME, NOT --user-data-dir.
 CHROMIUM = {
@@ -76,7 +80,7 @@ def host_manifest(kind: str = "chromium", path: str | None = None) -> dict:
     if kind == "firefox":
         m["allowed_extensions"] = [GECKO_ID]
     else:
-        m["allowed_origins"] = [f"chrome-extension://{extension_id()}/"]
+        m["allowed_origins"] = [f"chrome-extension://{i}/" for i in dict.fromkeys((extension_id(), *STORE_IDS))]
     return m
 
 

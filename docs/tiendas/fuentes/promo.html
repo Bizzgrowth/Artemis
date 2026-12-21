@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Imágenes de promoción de las tiendas: ?size=tile (440x280), marquee (1400x560) o logo (300x300); &lang=en en inglés.
+     Cómo se generan: ../README.md -->
+<html lang="es"><head><meta charset="utf-8"><title>Aura navegador</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; overflow: hidden; }
+  body { font-family: "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif; color: #0e4c86;
+         background: radial-gradient(circle at 22% 40%, rgba(143,211,255,.6), rgba(143,211,255,0) 60%),
+                     linear-gradient(135deg, #f8fcff, #d6ecfd); display: flex; align-items: center; }
+  .waves { position: absolute; left: 0; right: 0; bottom: 0; height: 45%; opacity: .8; }
+  .in { position: relative; display: flex; align-items: center; }
+  img { display: block; }
+  b { display: block; font-weight: 700; letter-spacing: -0.5px; }
+  span { display: block; color: #1f6fb8; font-weight: 500; }
+  small { display: block; color: #4e7da6; }
+  body.tile { width: 440px; height: 280px; }
+  .tile .in { gap: 22px; padding: 0 30px; }
+  .tile img { width: 112px; }
+  .tile b { font-size: 34px; } .tile span { font-size: 19px; margin-top: 6px; line-height: 1.25; }
+  body.marquee { width: 1400px; height: 560px; }
+  .marquee .in { gap: 56px; padding: 0 110px; }
+  .marquee img { width: 280px; }
+  .marquee b { font-size: 92px; } .marquee span { font-size: 38px; margin-top: 10px; }
+  .marquee small { font-size: 24px; margin-top: 22px; }
+  body.logo { width: 300px; height: 300px; justify-content: center; background: transparent; }
+  .logo .in { padding: 0; } .logo img { width: 300px; } .logo .t, .logo .waves { display: none; }
+</style></head>
+<body>
+  <svg class="waves" viewBox="0 0 1280 360" preserveAspectRatio="none">
+    <defs><linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3AA8F5" stop-opacity="0"/><stop offset=".45" stop-color="#3AA8F5" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#3AA8F5" stop-opacity="0"/></linearGradient></defs>
+    <g fill="none" stroke="url(#line)" stroke-linecap="round" transform="translate(0,40)">
+      <path d="M0,250 C160,250 220,205 330,212 C450,220 520,290 660,284 C800,278 880,214 1010,218 C1120,222 1200,252 1280,252" stroke-width="2.2"/>
+      <path d="M0,262 C180,262 240,232 350,236 C470,240 540,276 680,272 C820,268 900,236 1030,240 C1140,244 1210,262 1280,262" stroke-width="1.4"/>
+      <path d="M0,240 C140,240 210,186 320,190 C440,194 520,300 650,296 C790,292 860,196 990,198 C1110,200 1190,240 1280,240" stroke-width="1"/>
+    </g>
+  </svg>
+  <div class="in">
+    <img src="../../aura/icono.svg" alt="">
+    <div class="t">
+      <b data-t="name">Aura navegador</b>
+      <span data-t="tag">Tu voz maneja el navegador</span>
+      <small data-t="sub">Lee, pulsa, rellena y descarga por ti. Requiere la app Aura.</small>
+    </div>
+  </div>
+<script>
+const q = new URLSearchParams(location.search), size = q.get("size") || "tile";
+document.body.className = size;
+if (size === "tile") document.querySelector("small").remove();
+const EN = { name: "Aura", tag: "Your voice runs your browser", sub: "Reads, clicks, fills in and downloads for you. Requires the Aura app." };
+if (q.get("lang") === "en") {
+  document.documentElement.lang = "en";
+  document.querySelectorAll("[data-t]").forEach(e => { e.textContent = EN[e.dataset.t]; });
+}
+</script>
+</body></html>

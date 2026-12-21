@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Aura navegador",
+    "description": "Nombre de la extensión (tiendas y barra del navegador)."
+  },
+  "extDescription": {
+    "message": "Conecta tu navegador con Aura, la asistente de voz de escritorio, para que lea y use tus pestañas. Requiere la app Aura.",
+    "description": "Descripción corta del manifiesto (132 caracteres como mucho)."
+  }
+}

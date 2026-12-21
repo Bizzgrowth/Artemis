@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Aura browser bridge",
+    "description": "Extension name (stores and toolbar)."
+  },
+  "extDescription": {
+    "message": "Connects your browser to Aura, the desktop voice assistant, so it can read and use your tabs. Requires the Aura desktop app.",
+    "description": "Short manifest description (132 characters at most)."
+  }
+}

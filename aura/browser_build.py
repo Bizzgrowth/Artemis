@@ -7,6 +7,9 @@ content.js; the JS has a browser.*/chrome.* shim). Output:
     browser_ext/dist/aura-bridge-firefox.zip   the same Firefox build zipped (what AMO signing wants)
 
     python3 aura/browser_build.py [--out DIR]
+    python3 aura/browser_build.py --tiendas [--out DIR]   # the three store uploads (default <repo>/dist/extension/):
+        aura-navegador-chrome-<v>.zip, aura-navegador-edge-<v>.zip (no "key": the stores refuse it and give their own
+        ID) and aura-navegador-firefox-<v>.zip (gecko id, event page). Steps per store: docs/tiendas/README.md.
 Idempotent; never touches any browser or profile.
 
 Tests only: build(out, relay="ws://127.0.0.1:PORT/") puts RELAY_SHIM in front of background.js, so the extension
@@ -23,6 +26,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "browser_ext"
 FILES = ("background.js", "content.js", "popup.html", "popup.js")
+DIRS = ("icons", "_locales")
+STORES_OUT = HERE.parent / "dist" / "extension"  # git-ignored (dist/)
 SIZES = (16, 32, 48, 128)
 SVG = HERE / "icons" / "aura.svg"
 GECKO_ID = "aura-bridge@bizzgrowth"
@@ -72,8 +77,10 @@ def firefox_manifest(m: dict) -> dict:
     f = {k: v for k, v in m.items() if k not in ("key", "background")}
     f["background"] = {"scripts": ["background.js"]}  # Firefox MV3 = event page (no service_worker)
     f["browser_specific_settings"] = {"gecko": {
-        "id": GECKO_ID, "strict_min_version": "128.0",
-        "data_collection_permissions": {"required": ["none"]}}}
+        "id": GECKO_ID, "strict_min_version": "142.0",  # 140: data_collection_permissions; 142: same on Android (lint)
+        # AMO counts what goes to a native app as transmitted (add-on policies, native messaging): the page text and
+        # forms Aura reads, and the tab URLs/titles it lists. Nothing else; nothing goes to BizzGrowth.
+        "data_collection_permissions": {"required": ["websiteContent", "browsingActivity"]}}}
     return f
 
 
@@ -101,7 +108,8 @@ def _write(dst: Path, manifest: dict, relay: str | None = None) -> None:
     if relay:
         bg = dst / "background.js"
         bg.write_bytes((RELAY_SHIM % json.dumps(relay) + bg.read_text(encoding="utf-8")).encode("utf-8"))
-    shutil.copytree(SRC / "icons", dst / "icons")
+    for d in DIRS:
+        shutil.copytree(SRC / d, dst / d)
     (dst / "manifest.json").write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
@@ -125,13 +133,53 @@ def build(out: Path | None = None, relay: str | None = None) -> dict[str, Path]:
     return res
 
 
+def store_manifest(m: dict, store: str) -> dict:
+    """What each store gets: Chrome Web Store and Edge Add-ons refuse the "key" field (they assign the ID; the
+    unpacked build keeps it so its ID stays maachmcdaljkbapfgccpjbdafeohcfao); AMO gets the Firefox manifest."""
+    if store == "firefox":
+        return firefox_manifest(m)
+    return {k: v for k, v in m.items() if k != "key"}
+
+
+def _zip(folder: Path, z: Path) -> None:
+    """Deterministic zip (sorted, fixed dates, forward slashes): the same source gives the same bytes."""
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(folder.rglob("*")):
+            if p.is_file():
+                zi = zipfile.ZipInfo(p.relative_to(folder).as_posix(), (2026, 1, 1, 0, 0, 0))
+                zi.compress_type, zi.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                zf.writestr(zi, p.read_bytes())
+
+
+def build_stores(out: Path | None = None) -> dict[str, Path]:
+    """-> {store: zip} for chrome, edge and firefox, ready to upload (release code only, never the relay)."""
+    out = out or STORES_OUT
+    if not make_icons():
+        raise SystemExit("faltan los iconos y no hay GdkPixbuf para generarlos")
+    m = source_manifest()
+    res = {}
+    for store in ("chrome", "edge", "firefox"):
+        d = out / store
+        _write(d, store_manifest(m, store))
+        z = out / f"aura-navegador-{store}-{m['version']}.zip"
+        z.unlink(missing_ok=True)
+        _zip(d, z)
+        res[store] = z
+    return res
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", help="output folder (default browser_ext/dist)")
+    ap.add_argument("--out", help="output folder (default browser_ext/dist; with --tiendas <repo>/dist/extension)")
     ap.add_argument("--icons", action="store_true", help="regenerate the icons from icons/aura.svg")
+    ap.add_argument("--tiendas", action="store_true", help="the zips for Chrome Web Store, Edge Add-ons and AMO")
     a = ap.parse_args()
     if a.icons:
         make_icons(force=True)
+    if a.tiendas:
+        for k, v in build_stores(Path(a.out).expanduser() if a.out else None).items():
+            print(k, v)
+        return 0
     for k, v in build(Path(a.out).expanduser() if a.out else None).items():
         print(k, v)
     return 0

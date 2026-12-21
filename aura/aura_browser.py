@@ -140,7 +140,7 @@ def hosts(fresh: bool = False) -> list[dict]:
     for h in out:
         if h["sock"] not in _checked:
             _checked.add(h["sock"])
-            threading.Thread(target=_auto_update, args=(h["sock"],), daemon=True).start()
+            threading.Thread(target=_auto_update, args=(h["sock"], h["browser"]), daemon=True).start()
     cnt: dict[str, int] = {}
     for h in out:
         cnt[h["browser"]] = cnt.get(h["browser"], 0) + 1
@@ -152,6 +152,7 @@ def hosts(fresh: bool = False) -> list[dict]:
 
 
 _checked: set = set()
+_reloaded: set = set()  # (browser, version) already told to reload: a store copy comes back with the same version
 
 
 def _host_alive(port_file: str) -> bool:
@@ -176,14 +177,17 @@ def _vt(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
 
 
-def _auto_update(sock: str) -> None:
+def _auto_update(sock: str, browser: str = "") -> None:
     """A browser runs an older copy of the extension than the one on disk: it reloads itself (no
-    brave://extensions click). A copy too old to know «reload» is only logged: reload it once by hand."""
+    brave://extensions click). A copy too old to know «reload» is only logged: reload it once by hand.
+    Once per browser and version: a copy installed from a store reloads into the same version (the store updates it),
+    and asking again on every reconnection would reload it forever."""
     want = disk_version()
     r = call("ping", timeout=2.0, sock=sock)
     have = str((r.get("data") or {}).get("v") or "") if r.get("ok") else ""
-    if not want or not have or _vt(have) >= _vt(want):
+    if not want or not have or _vt(have) >= _vt(want) or (browser, have) in _reloaded:
         return
+    _reloaded.add((browser, have))
     rr = call("reload", timeout=2.0, sock=sock)
     print(f"navegador: extensión {have} → {want}: " + ("recargada sola" if rr.get("ok") else
           "es demasiado vieja para recargarse sola; recárgala una vez a mano"), file=sys.stderr, flush=True)
