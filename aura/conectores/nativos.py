@@ -20,6 +20,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
+from . import codigos
 from .red import ErrorConector, Resp, explica, pedir
 
 LIM = 6000
@@ -27,6 +28,8 @@ LIM = 6000
 
 class Ctx:
     """What an action needs: authenticated HTTP (token refreshed by nucleo) and the service's local settings."""
+
+    cancelar = None  # the task's «para» (engine), for actions that wait (codigo)
 
     def __init__(self, svc: dict, token_fn=None, ajustes: dict | None = None, renovar_fn=None, base: dict | None = None):
         self.svc = svc
@@ -255,6 +258,35 @@ def gm_leer(c: Ctx, a: dict) -> str:
     if adj:
         cab += "\nAdjuntos: " + ", ".join(adj)
     return (cab + "\n\n" + cuerpo)[:LIM]
+
+
+def _cancelado(c: Ctx) -> bool:
+    f = getattr(c, "cancelar", None)
+    return bool(f is not None and f())
+
+
+def gm_codigo(c: Ctx, a: dict) -> str:
+    """The newest verification code e-mailed in the last «minutos» (by «de»: the service or sender), waiting for it up
+    to «espera» s. Only the code, its sender and age come back (see codigos.py), never the mail."""
+    de = str(a.get("de") or a.get("servicio") or "").strip()
+    w = codigos.claves_de(de)
+
+    def buscar(desde: float):
+        q = f"after:{int(desde)}" + (f" {{from:{w[0]} subject:{w[0]}}}" if w else "")
+        j = c.json("GET", f"{GM}/messages", params={"q": q, "maxResults": 10})
+        for i in [m["id"] for m in j.get("messages") or []][:8]:
+            m = c.json("GET", f"{GM}/messages/{i}", params={"format": "full"})
+            ts = int(m.get("internalDate") or 0) / 1000
+            if ts and ts < desde:
+                continue
+            h = _gm_cabeceras(m)
+            if not codigos.del_servicio(de, h.get("from", ""), h.get("subject", "")):
+                continue
+            code = codigos.extraer(h.get("subject", ""), _gm_cuerpo(m.get("payload") or {})[0])
+            if code:
+                return code, h.get("from", ""), ts or None
+        return None
+    return codigos.esperar(buscar, a, lambda: _cancelado(c))
 
 
 def gm_borrador(c: Ctx, a: dict) -> str:
@@ -533,6 +565,36 @@ def ol_leer(c: Ctx, a: dict) -> str:
     return (f"De: {de}\nPara: {para}\nFecha: {_local(m.get('receivedDateTime', ''))}\nAsunto: {m.get('subject', '')}"
             f"{' (con adjuntos)' if m.get('hasAttachments') else ''}\n\n"
             f"{(m.get('body') or {}).get('content', '')}")[:LIM]
+
+
+def ol_codigo(c: Ctx, a: dict) -> str:
+    """Outlook's codigo (as gm_codigo). Untested against a real account until Microsoft is connected."""
+    de = str(a.get("de") or a.get("servicio") or "").strip()
+
+    def buscar(desde: float):
+        j = c.json("GET", f"{MG}/messages", params={
+            "$filter": f"receivedDateTime ge {codigos.utc_iso(desde)}", "$orderby": "receivedDateTime desc",
+            "$top": 10, "$select": "subject,from,receivedDateTime,body"},
+            headers={"Prefer": 'outlook.body-content-type="text"'})
+        for m in (j.get("value") or [])[:8]:
+            fr = (m.get("from") or {}).get("emailAddress") or {}
+            remitente = f"{fr.get('name', '')} <{fr.get('address', '')}>"
+            try:
+                ts = dt.datetime.fromisoformat(str(m.get("receivedDateTime") or "").replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                ts = 0
+            if ts and ts < desde:
+                continue
+            if not codigos.del_servicio(de, remitente, m.get("subject") or ""):
+                continue
+            cuerpo = (m.get("body") or {}).get("content", "")
+            if (m.get("body") or {}).get("contentType", "").lower() == "html":
+                cuerpo = _texto_html(cuerpo)
+            code = codigos.extraer(m.get("subject") or "", cuerpo)
+            if code:
+                return code, remitente, ts or None
+        return None
+    return codigos.esperar(buscar, a, lambda: _cancelado(c))
 
 
 def _ol_msg(a: dict) -> dict:
@@ -978,6 +1040,7 @@ ACCIONES: dict[str, dict[str, tuple]] = {
         "buscar": ("lectura", gm_buscar, "q (sintaxis de Gmail: from:, is:unread…), max", "busca correos"),
         "contar": ("lectura", gm_contar, "q? (sin q: sin leer de la bandeja)", "cuántos correos (exacto sin leer)"),
         "leer": ("lectura", gm_leer, "id", "lee un correo"),
+        "codigo": ("lectura", gm_codigo, "de? (servicio), minutos=10", "solo el último código de verificación recibido"),
         "borrador": ("cuenta_cambio", gm_borrador, "para, asunto, texto, cc?, responde_a?", "guarda un borrador"),
         "enviar": ("enviar", gm_enviar, "para, asunto, texto, cc? | borrador", "envía un correo o un borrador"),
         "responder": ("enviar", gm_responder, "id, texto", "responde a un correo"),
@@ -1013,6 +1076,7 @@ ACCIONES: dict[str, dict[str, tuple]] = {
     "outlook": {
         "buscar": ("lectura", ol_buscar, "q?, max", "busca correos (sin q: bandeja de entrada)"),
         "leer": ("lectura", ol_leer, "id", "lee un correo"),
+        "codigo": ("lectura", ol_codigo, "de? (servicio), minutos=10", "solo el último código de verificación recibido"),
         "borrador": ("cuenta_cambio", ol_borrador, "para, asunto, texto, cc? | responde_a, texto", "guarda un borrador"),
         "enviar": ("enviar", ol_enviar, "para, asunto, texto, cc? | borrador", "envía"),
         "responder": ("enviar", ol_responder, "id, texto", "responde"),

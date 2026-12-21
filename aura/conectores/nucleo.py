@@ -622,8 +622,9 @@ def _args(a: dict) -> dict:
     return out
 
 
-def ejecutar(svc: dict, accion: str, args: dict, conectando: bool = False) -> str:
-    """Run one action of a connected service. Raises ErrorConector with the reason."""
+def ejecutar(svc: dict, accion: str, args: dict, conectando: bool = False, cancelar=None) -> str:
+    """Run one action of a connected service. Raises ErrorConector with the reason. cancelar(): the task's «para»
+    (an action that waits, like codigo, stops on it)."""
     if not conectando and not conectado(svc["id"]):
         raise ErrorConector(f"{svc['nombre']} no está conectado: pídeme «conecta {svc['nombre']}» o usa Ajustes → "
                             f"Conectores.")
@@ -637,6 +638,7 @@ def ejecutar(svc: dict, accion: str, args: dict, conectando: bool = False) -> st
         else:
             ctx = nativos.Ctx(svc, token_fn=lambda: _token(svc), renovar_fn=lambda: _token(svc, forzar=True),
                               ajustes=_st(svc["id"]), base=BASE_PRUEBAS)
+        ctx.cancelar = cancelar if callable(cancelar) else None
         return fila[1](ctx, args)
     if svc.get("via") == "mcp":
         cli = _cliente(svc)
@@ -757,7 +759,7 @@ def herramienta(a: dict) -> dict:
             args = _args(a)
             return {"text": pre + acciones_texto(svc, str(args.get("buscar") or ""), bool(args.get("refrescar"))),
                     "ok": True}
-        return {"text": pre + ejecutar(svc, acc, _args(a))[:6000], "ok": True}
+        return {"text": pre + ejecutar(svc, acc, _args(a), cancelar=a.get("_cancel"))[:6000], "ok": True}
     except ErrorConector as e:
         return {"text": pre + str(e), "ok": False}
     except Exception as e:  # noqa: BLE001  (never a token in the message: only the type and the service)

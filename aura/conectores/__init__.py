@@ -30,6 +30,9 @@ PARAMS = {"type": "object", "properties": {
 
 TOOLS = {"conector": (herramienta, DESCRIPCION, PARAMS)}
 TOOL_CLASS = {"conector": "read"}  # no keyboard/mouse: runs in parallel with the hands
+# Only while a mailbox with `codigo` is connected (Gmail, Outlook): a sign-in that e-mails a code is finished by her.
+CODIGO = (" Si una web o app que manejas pide un código que llegó por correo: codigo(de=servicio) y escríbelo tú; no "
+          "lo pidas, digas ni anotes.")
 
 
 def _params_cortos(p: str) -> str:
@@ -42,9 +45,11 @@ def descripcion() -> str:
     service is connected or disconnected (the provider's prompt cache is rebuilt once then); with nothing connected
     it is the bare base."""
     partes = []
+    codigo = False
     try:
         for svc in conectados():
             tabla = _nativos.ACCIONES.get(svc.get("adaptador") or "") or {}
+            codigo = codigo or "codigo" in tabla
             if tabla:
                 acc = " ".join(f"{k}({_params_cortos(f[2])})" if f[0] == "lectura" else k for k, f in tabla.items())
                 partes.append(f"{svc['id']}: {acc}")
@@ -54,7 +59,8 @@ def descripcion() -> str:
         partes = []
     if not partes:
         return DESCRIPCION
-    return DESCRIPCION + " args JSON. Conectados (úsalos, no el navegador) → " + "; ".join(partes) + "."
+    return (DESCRIPCION + " args JSON. Conectados (úsalos, no el navegador) → " + "; ".join(partes) + "."
+            + (CODIGO if codigo else ""))
 
 
 def register(desktop) -> None:

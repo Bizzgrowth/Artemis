@@ -391,7 +391,7 @@ def clean_speech(text: str) -> str:
     t = re.sub(r"[ \t]+", " ", t)
     t = re.sub(r"\s*\n\s*", "\n", t).strip()
     t = re.sub(r"\s+([.,;:!?])", r"\1", t)
-    return t
+    return store.mask_codes(t) if store is not None else t  # a code read from the mail is never said nor shown
 
 
 INTENT = re.compile(r"^\s*(voy a|ahora voy a|vamos a|déjame|dejame|primero voy|procedo a|a continuación voy|"
@@ -1050,6 +1050,8 @@ class Engine:
 
         if name in ROUTINE_TOOLS:  # the routine's notices come back to this task (or are said, if it ended)
             args = {**args, "_task": task.id}
+        elif name == "conector":  # «para» stops an action that waits (gmail codigo waits for the mail)
+            args = {**args, "_cancel": task.cancel.is_set}
         elif name == "terminal_escribir":  # so a message to the programmer is rerouted, not typed
             args = {**args, "_task": task.id, "_dicho": task.text}
         elif name == "comando":  # streamed: live progress on screen, and «para» kills it

@@ -369,7 +369,8 @@ def remember(text: str, kind: str = "fact", source: str | None = None, data: dic
         con.execute("INSERT INTO memories(ts, kind, text, norm, source, active, hits, last_seen, data) "
                     "VALUES (?,?,?,?,?,1,1,?,?) ON CONFLICT(norm) DO UPDATE SET hits = hits + 1, active = 1, "
                     "last_seen = excluded.last_seen, kind = excluded.kind",
-                    (now, kind, text, key, source, now, json.dumps(data, ensure_ascii=False) if data else None))
+                    (now, kind, text, key, source, now,
+                     json.dumps(store.mask_codes(data), ensure_ascii=False) if data else None))
         return con.execute("SELECT id FROM memories WHERE norm = ?", (key,)).fetchone()[0]
 
     fut = store.call(write)

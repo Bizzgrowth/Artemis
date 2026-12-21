@@ -717,13 +717,15 @@ class Banco:
                "guardia": {"capturas_permitidas": self.a.permitir_capturas},
                "tareas": self.resultados}
         run["resumen"] = informe.resumen(self.resultados)
-        j, m = informe.escribir(run, Path(self.a.salida))
+        st = getattr(self, "store", None)
+        ocultar = st.mask_codes if st is not None else (lambda x: x)  # a code read from the mail: «••••••»
+        j, m = informe.escribir(ocultar(run), Path(self.a.salida))
         if self.seco and self.a.depurar:
-            j.with_suffix(".cuerpos.json").write_text(json.dumps(self.llm.cuerpos, ensure_ascii=False, indent=1),
-                                                      encoding="utf-8", newline="\n")
+            j.with_suffix(".cuerpos.json").write_text(json.dumps(ocultar(self.llm.cuerpos), ensure_ascii=False,
+                                                                 indent=1), encoding="utf-8", newline="\n")
         if not self.seco and self.a.depurar:
-            j.with_suffix(".sse.json").write_text(json.dumps(getattr(self, "sse", []), ensure_ascii=False, indent=1),
-                                                  encoding="utf-8", newline="\n")
+            j.with_suffix(".sse.json").write_text(json.dumps(ocultar(getattr(self, "sse", [])), ensure_ascii=False,
+                                                             indent=1), encoding="utf-8", newline="\n")
         s = run["resumen"]
         print(f"\nAciertos {s['aciertos']}/{s['tareas']} · mediana {s['tiempo_mediana_s']} s · tokens in "
               f"{s['tokens_entrada']} (caché {s['tokens_cache']}) out {s['tokens_salida']} · coste ≈ "

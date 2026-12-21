@@ -21,7 +21,8 @@ Task ids from the scheduler ("t3") restart every run, so the store qualifies the
 number: "t3" -> "17:t3". Ids that already contain ":" (e.g. "mejora:4") are kept as they are.
 
 Privacy and size: values that look like keys/tokens (and the values of *_KEY/*_TOKEN/*_SECRET variables in
-the environment, plus any registered with add_secrets) are replaced by «‹secreto›»; bytes (audio) are never
+the environment, plus any registered with add_secrets) are replaced by «‹secreto›»; one-time codes read from the
+mail (add_codes) by «••••••»; bytes (audio) are never
 stored; long texts are cut (head + tail) with the full length noted in data["_len"].
 
 Developer CLI (read-only):
@@ -217,9 +218,41 @@ def add_secrets(values) -> None:
 add_secrets(v for k, v in os.environ.items() if _SECRET_KEYS.search(k))
 
 
+CODE_MASK = "••••••"
+_codes: dict[str, float] = {}  # one-time codes Aura read from the mail (conectores codigo) -> when
+
+
+def add_codes(values) -> None:
+    """One-time verification codes Aura read from the mail to type them herself: never stored, logged, remembered
+    or shown; «••••••» instead (redact, clean, mask_codes). Kept for the life of the process (the newest 50)."""
+    for v in values or ():
+        v = str(v or "").strip()
+        if len(v) >= 4:
+            _codes[v] = time.time()
+    while len(_codes) > 50:
+        _codes.pop(next(iter(_codes)), None)
+
+
+def mask_codes(obj):
+    """obj (a text, or dicts/lists of texts) with every registered code as «••••••» (only whole tokens)."""
+    if not _codes or obj is None:
+        return obj
+    if isinstance(obj, str):
+        for v in sorted(_codes, key=len, reverse=True):
+            if v in obj:
+                obj = re.sub(rf"(?<![0-9A-Za-z]){re.escape(v)}(?![0-9A-Za-z])", CODE_MASK, obj)
+        return obj
+    if isinstance(obj, dict):
+        return {k: mask_codes(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(mask_codes(v) for v in obj)
+    return obj
+
+
 def redact(s: str) -> str:
     if not s:
         return s
+    s = mask_codes(s)
     for v in _secrets:
         if v in s:
             s = s.replace(v, "‹secreto›")

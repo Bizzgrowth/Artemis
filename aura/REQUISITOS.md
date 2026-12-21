@@ -275,7 +275,8 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       de sesión pide un código enviado por correo, Aura lo busca ella misma (solo el correo de ese servicio, de los
       últimos minutos, durante una tarea que el usuario pidió), lo escribe y sigue; nunca lo dice en voz alta ni lo
       reenvía. Probado a mano el 20/12 con Vercel (2 códigos leídos con el conector de Gmail; Vercel conectado y
-      validado: proyectos y despliegues). Falta: acción propia «codigo» en Gmail/Outlook y que el motor la use sola.
+      validado: proyectos y despliegues). Hecho 20/12: acción «codigo» en Gmail/Outlook (solo devuelve el código, enmascarado «••••••» en registros,
+      memoria, recetas y respuestas; real: código de Vercel encontrado). Falta verlo usado solo en una vinculación real.
 - [x] Notion con cuenta real (20/12): MCP oficial; Aura entró con el código de correo que leyó de Gmail; búsqueda OK.
 - [~] Los 9 sin vía (20/12): Asana, HubSpot y Figma con clave (hechos, sin cuenta real); Shopify tiene el CIMD
       publicado y espera acceso de socio de Shopify; Spotify espera registrar su app (client_id); Slack y Zoom piden app revisada

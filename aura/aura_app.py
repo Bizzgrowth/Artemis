@@ -2867,6 +2867,8 @@ class App:
         elif name == "navegador" and act == "subir":
             what = Path(str(args.get("archivo") or "")).name
         out = f"{word or self.TOOL_WORDS.get(name, name)} {what}".strip()
+        if store is not None:
+            out = store.mask_codes(out)  # typing a code read from the mail: «Escribir ••••••»
         # internal names are ASCII (tool APIs); what he reads is Spanish: «pestana» → «pestaña», «_» → space
         return re.sub(r"(?i)\b(pesta)n(as?)\b", r"\1ñ\2", out.replace("_", " "))
 
