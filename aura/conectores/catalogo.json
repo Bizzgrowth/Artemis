@@ -77,7 +77,7 @@
    "perfil_campo": "display_name",
    "scopes_base": [],
    "loopback": "127.0.0.1",
-   "client_id": "",
+   "client_id": "f36207e4c6854d088163659b86ed85c1",
    "registro": "https://developer.spotify.com/dashboard → Create app: «Aura», API «Web API», redirect http://127.0.0.1:8000/callback (Spotify exige un puerto al registrarla; con PKCE acepta otro puerto en 127.0.0.1 con la misma ruta). Sin secreto (Authorization Code + PKCE). Luego pedir el nivel Business (empresa registrada, verificación KYB, aprobación de la integración); mientras tanto, nivel Personal: el dueño (con Premium) y 5 usuarios añadidos en User Management. El client_id va aquí (es público)."
   }
  },
