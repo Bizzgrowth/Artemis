@@ -972,9 +972,12 @@ SIG_SLOW_S = 0.12  # a window whose state takes longer than this to read is not 
 ITEM_KINDS = ("listitem", "treeitem")
 
 
-def _sig(xid: int):
+CT_EDIT, CT_TEXT = 50004, 50020
+
+
+def _snap(xid: int):
     """UIA thread: what a window shows now (names, values and states of its controls, not positions or focus), to
-    see a press land. None if the window is gone."""
+    see a press land and say what it changed. None if the window is gone."""
     try:
         root = _root_cached(xid)
     except (comtypes.COMError, ValueError):
@@ -987,19 +990,33 @@ def _sig(xid: int):
                     _cv(n, "ExpandCollapseExpandCollapseState", -1), _cv(n, "IsEnabled", True),
                     _cv(n, "IsOffscreen", False)))
         stack.extend(_kids(n))
-    return hash(tuple(out))
+    return out
+
+
+def _sig(xid: int):
+    s = _snap(xid)
+    return None if s is None else hash(tuple(s))
+
+
+def _shown(snap) -> list | None:
+    """The fields and labels of a _snap, as comun.cambio_visible wants them."""
+    if snap is None:
+        return None
+    return [(t[0] == CT_EDIT, str(t[1]), str(t[2]) if t[0] == CT_EDIT else "")
+            for t in snap if t[0] in (CT_EDIT, CT_TEXT) and not t[7]]  # t[7]: off screen
 
 
 def _before(xid: int):
-    """UIA thread: the window's state before a press, or None when it is too big to watch cheaply."""
+    """UIA thread: the window's state before a press (a _snap), or None when it is too big to watch cheaply."""
     t = time.monotonic()
-    s = _sig(xid)
+    s = _snap(xid)
     return None if s is None or time.monotonic() - t > SIG_SLOW_S else s
 
 
 def _settle(xid: int, before, t0: float) -> bool:
     """UIA thread: after a press that returned at t0, wait until the window changed (True) or SETTLE_S passed
     (False). From the return, not the call: a provider can hold the call a long time (seen: Qt 2 s)."""
+    want = None if before is None else hash(tuple(before))
     while True:
         left = SETTLE_S - (time.monotonic() - t0)
         if before is None:
@@ -1007,7 +1024,7 @@ def _settle(xid: int, before, t0: float) -> bool:
                 time.sleep(left)
             return False
         time.sleep(min(0.015, max(left, 0)))
-        if _sig(xid) != before:
+        if _sig(xid) != want:
             return True
         if time.monotonic() - t0 >= SETTLE_S:
             return False
@@ -1098,6 +1115,13 @@ def _act(el, which: str) -> bool:
         return False
 
 
+def _effect(xid: int, before) -> str:
+    """UIA thread: what the press changed in the window's fields/labels (comun.cambio_visible), or ''."""
+    if before is None:
+        return ""
+    return comun.cambio_visible(_shown(before), _shown(_snap(xid)))
+
+
 def pulsar(a: dict) -> dict:
     """Press/click an element by id: its own UI Automation pattern if it has one (no mouse), else a real click at
     its exact centre (web elements are scrolled into view first). A list/tree item is selected (SelectionItem);
@@ -1136,7 +1160,8 @@ def pulsar(a: dict) -> dict:
             if how:
                 _settle(rec["xid"], before, time.monotonic())  # from when the call returned: it may be slow
                 x, y, w, h = _rect_of(el, cached=False)
-                return {"done": True, "how": how, "name": name, "pt": (x + w // 2, y + h // 2) if w else None}
+                return {"done": True, "how": how, "name": name, "pt": (x + w // 2, y + h // 2) if w else None,
+                        "efecto": _effect(rec["xid"], before)}
         if rec["browser"] and (p := _pattern(el, "ScrollItem")) is not None:
             try:
                 p.ScrollIntoView()
@@ -1157,7 +1182,7 @@ def pulsar(a: dict) -> dict:
                  False)
     if r.get("done"):
         verb = {"select": "Seleccioné", "open": "Abrí"}.get(r["how"], "Pulsé")
-        return R(f"{verb} «{r['name']}».", point=r["pt"])
+        return R(f"{verb} «{r['name']}»{r['efecto']}.", point=r["pt"])
     pt = r["pt"]
     if pt is None:
         return R(f"«{r['name']}» no tiene posición en pantalla (está oculto).", False)
@@ -1169,9 +1194,16 @@ def pulsar(a: dict) -> dict:
     if not st.activate_verified(rec["xid"]):
         return R(st.front_failure(info["desc"], "no hice clic"), False)
     ok = _click(*pt, double=double)
+    efecto = ""
     if ok and not rec["browser"]:
-        uia(_settle, rec["xid"], r.get("before"), time.monotonic())
-    return R(f"Clic en «{r['name']}»." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
+        t0 = time.monotonic()
+
+        def settled():
+            _settle(rec["xid"], r.get("before"), t0)
+            return _effect(rec["xid"], r.get("before"))
+
+        efecto = uia(settled)
+    return R(f"Clic en «{r['name']}»{efecto}." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
 
 
 def _window_at(x: int, y: int) -> dict | None:
@@ -1266,8 +1298,50 @@ def _readback_ax(rec: dict) -> str | None:
     return None if el is None else _text_of(el)
 
 
+FIELD_CTS = (CT_EDIT, 50030, 50003)  # Edit, Document, ComboBox
+
+
+def _focused_ax(pid: int):
+    """UIA thread: the text field with the keyboard focus, if it is in this window's process: (element, name,
+    single line) or None."""
+    auto, _U2 = _U()
+    try:
+        el = auto.GetFocusedElement()
+        if not el or el.CurrentProcessId != pid or el.CurrentControlType not in FIELD_CTS or el.CurrentIsPassword:
+            return None
+        txt = _text_of(el)
+        if txt is None:
+            return None
+        return el, _clean(el.CurrentName)[:60], el.CurrentControlType == CT_EDIT and "\n" not in txt \
+            and "\r" not in txt
+    except comtypes.COMError:
+        return None
+
+
+def _await_text(el, want: str, start: bool = False, limit: float = 0.5) -> str | None:
+    """UIA thread: the field's text once it shows what was typed (key events land a moment after SendInput
+    returns), or whatever it shows after `limit` seconds."""
+    t0 = time.monotonic()
+    while True:
+        got = None if el is None else _text_of(el)
+        if got is None or comun.texto_ok(want, got, start) or time.monotonic() - t0 > limit:
+            return got
+        time.sleep(0.03)
+
+
+def _after_enter(el, mid: str | None, limit: float = 0.3) -> str | None:
+    """UIA thread: the field's text once Intro shows in it (it changes), or after `limit` seconds."""
+    t0 = time.monotonic()
+    while True:
+        time.sleep(0.03)
+        got = None if el is None else _text_of(el)
+        if got is None or mid is None or got != mid or time.monotonic() - t0 > limit:
+            return got
+
+
 def escribir(a: dict) -> dict:
-    """Type text: into a field by id (replacing or appending), or where the cursor is."""
+    """Type text: into a field by id (replacing or appending), or where the cursor is. Reads the field back before
+    Intro: what it shows is said, and Intro is not pressed on a text that is not the one typed."""
     text = str(a.get("texto", ""))
     replace = str(a.get("reemplazar", "si")).lower() not in ("no", "false", "0")
     enter = _yes(a.get("enter"))
@@ -1281,12 +1355,34 @@ def escribir(a: dict) -> dict:
                      False)
         if not st.activate_verified(info["xid"]):
             return R(st.front_failure(info["desc"], "no escribí nada"), False)
+        foc = None if info["browser"] else uia(_focused_ax, info["pid"])
+        prev = uia(_text_of, foc[0]) if foc else None
         ok = _type_text(text, info["terminal"])
-        if ok and enter:
+        if not ok:
+            return R("No pude escribir.", False)
+        where = f"«{foc[1]}»" if foc and foc[1] else "el campo con el cursor"
+        if foc:
+            mid = uia(_await_text, foc[0], text)
+            if mid and not comun.texto_ok(text, mid):
+                return R(f"Escribí «{text[:60]}», pero {where} dice «{mid[:120]}»: faltan o sobran letras"
+                         + ("; no pulsé Intro." if enter else "."), False)
+            if enter and foc[2] and prev and prev.strip() and mid is not None and not mid.startswith(text):
+                # typed after what the field already had (a calculator's «0»: «05+9» → Error, 20/12 17:17)
+                return R(f"{where[0].upper()}{where[1:]} ya tenía «{prev[:40]}»: ahora dice «{mid[:80]}», no "
+                         f"«{text[:60]}»; no pulsé Intro. Para que diga solo lo tuyo: escribir con su id "
+                         "(reemplaza lo que tenga).", False)
+        if enter:
             time.sleep(0.05)
-            ok = st.key_combo("Return")
-        return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else ".") if ok else
-                 "No pude escribir.", ok)
+            if not st.key_combo("Return"):
+                return R(f"Escribí «{text[:60]}», pero no pude pulsar Intro.", False)
+        got = None
+        if foc:
+            got = uia(_after_enter, foc[0], mid if enter else None)
+        if got is None:
+            return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else "."))
+        now = "sigue diciendo" if enter and got == mid else "ahora dice"
+        return R(f"Escribí «{text[:60]}» en {where}" + (" y pulsé Intro" if enter else "")
+                 + f" ({now} «{got[:80]}»).")
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -1357,17 +1453,27 @@ def escribir(a: dict) -> dict:
     if replace:
         ok = st.key_combo("ctrl+a")
     ok = ok and _type_text(text, rec["terminal"])
+    mid = None
+    if ok and not rec["terminal"] and not rec["browser"] and rec["role"] != "password":
+        mid = uia(lambda: _await_text(_valid(rec), text, replace))
+        if mid and not comun.texto_ok(text, mid, replace):
+            return R(f"Escribí «{text[:60]}», pero «{rec['name']}» dice «{mid[:120]}»: faltan o sobran letras"
+                     + ("; no pulsé Intro." if enter else "."), False)
     if ok and enter:
         time.sleep(0.05)
         ok = st.key_combo("Return")
     if not ok:
         return R("No pude escribir.", False)
-    time.sleep(0.15)
-    got = uia(_readback_ax, rec)
+    if enter and mid is not None:
+        got = uia(lambda: _after_enter(_valid(rec), mid))
+    else:
+        time.sleep(0.15)
+        got = uia(_readback_ax, rec)
     if got is None or rec["role"] == "password":
         return R(f"Escribí «{text[:60]}» en «{rec['name']}»" + (" y pulsé Intro." if enter else "."))
     if enter:
-        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo dice ahora «{got[:80]}»).")
+        now = "sigue diciendo" if got == mid else "dice ahora"
+        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo {now} «{got[:80]}»).")
     good = text in got
     return R((f"Escribí en «{rec['name']}»; ahora dice «{got[:120]}»." if good else
               f"Escribí, pero «{rec['name']}» dice «{got[:120]}», no lo esperado."), good)

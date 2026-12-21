@@ -17,6 +17,7 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [voz] Linux: rehacer la lista de nombres de este PC (la que corrige nombres mal transcritos) ya no frena la interfaz: en ella solo leo las ventanas (~3 ms con 80 ventanas); apps, barra y pestañas se leen aparte. Y la lista vuelve a traer las apps instaladas (en Linux se quedaba sin ellas).
 - [banco] El banco de pruebas carga mi extensión en su navegador desechable (Edge en Windows, Chrome en Linux) y mide `navegador`: 4 tareas nuevas (formulario con etiquetas, tabla, enlace a pestaña nueva, descarga) y las 4 de antes ya por la extensión; la de accesibilidad queda aparte y se omite si la sesión de Windows está bloqueada.
 - [navegador] El modelo ve por fin los parámetros de `navegador` (accion, n, en…), `medios`, `novedades` y `aura_interfaz`: antes le llegaban vacíos y en cada tarea del navegador gastaba una llamada probando `navegador` sin nada. En el banco real: 3,25 llamadas por tarea en vez de 4,5, sin herramientas fallidas.
+- [apps] Al pulsar un botón digo qué cambió en la ventana («Pulsé «2» («Pantalla» dice ahora «12+2»)»), así veo al momento si pulsé el que no era (la calculadora quedó en 32 en vez de 42 por pulsar el 2 donde iba el 3). Al escribir con Intro compruebo antes que el campo dice lo que escribí: si faltan o sobran letras, o el campo ya tenía algo (el «0» de una calculadora: «05+9»), no pulso Intro y lo digo; después de Intro digo lo que quedó.
 
 ## 1.4.0 · 2026-12-20
 - [memoria] Recuerda por el significado aunque lo digas con otras palabras («el excel de las ventas» encuentra «el informe de ventas»), sin traer recuerdos que no vienen al caso.
@@ -152,3 +153,4 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [interfaz] El panel ya no puede quedar invisible mientras escribes en él.
 - [estabilidad] Arreglada la causa probable de las caídas de golpe (accesibilidad usada desde dos hilos).
 - [micrófono] Ajustes del micrófono con controles reales: supresor (intensidad), mantener la voz, volumen, eco, mejora de voz, escucharte en tiempo real.
+- [conectores] Si Google (o Microsoft/GitHub) concede menos permisos de los pedidos —la casilla del servicio sin marcar—, Aura ya no dice «conectado»: explica que hay que marcarla. Google validado con una cuenta real (Calendar, Gmail, Drive, Contactos, Tasks, Docs, Sheets).

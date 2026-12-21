@@ -99,7 +99,8 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
        tarea, 0 en una sola llamada, 0 capturas, 93 % de tokens en caché, 0,014 USD. Skydive (prensa): ~2 min por
        tarea larga de OSWorld; sin datos publicados de tokens ni llamadas. Corrida real 20/12 19:40 (Linux, 10 tareas incl. navegador): 9/10, mediana 3,6 s, 0 capturas, 0,008 USD; navegador
        8/8 con 3,25 llamadas por tarea (antes 4,5). Falla aún: la calculadora (escribió y quedó «32» en vez de 42, 11
-       llamadas) — revisar.
+       llamadas) — corregido el 20/12: el modelo pulsó «2» por «3» y nada lo mostraba; ahora pulsar dice lo que
+       muestra la pantalla y escribir comprueba el campo antes de Intro (corrida real: 42, test_calculadora_real).
        Frenos que encontró (en corrección, 20/12):
        - [~] Una sola acción por llamada al modelo: el motor ya ejecuta varias por respuesta y la calculadora escribe
              «12+30» de una vez (ya no falla), pero DeepSeek sigue mandando una herramienta por respuesta (pendiente).
@@ -256,3 +257,11 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       (`conector`, 330 caracteres; falta registrarla en aura_app)
 - [~] Ajustes → Conectores: un botón por servicio, estado, desconectar. (test_conectores_ajustes, Qt sin pantalla)
 - [ ] Probar cada conector con una cuenta real cuando Jonathan conecte la suya; sin eso queda [~].
+- [x] Google con cuenta real (20/12): app OAuth «Aura» en el proyecto BidStimate de solopvppro@gmail.com (modo
+      Prueba, usuario de prueba solopvppro; 7 APIs habilitadas; 10 permisos declarados; cliente «Aura escritorio»).
+      client_id y secreto solo en %APPDATA%\Aura\conectores_clientes.json de su PC (nunca en el repo). Validado:
+      Calendar próximos, Gmail buscar, Drive buscar, Contactos buscar, Tasks listas, Docs leer, Sheets leer.
+      Fallo hallado y corregido: Google muestra una casilla por servicio; sin marcarla Aura decía «conectado» y
+      todo daba 403. Ahora compara lo concedido con lo pedido y lo dice (test_conectores_permisos).
+      Falta para el público: marca (logo, inicio y política en bizzgrowth.com, dominio verificado), revisión de
+      Google (sensibles) y CASA (Gmail/Drive completos); el secreto de escritorio tendría que ir en el instalador.

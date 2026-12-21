@@ -33,6 +33,43 @@ def yes(v) -> bool:
     return str(v or "").strip().lower() in ("si", "sí", "true", "1", "yes", "y")
 
 
+# ------------------------------------------------------------------ what an action left on screen (read back)
+def cambio_visible(antes: list | None, despues: list | None) -> str:
+    """What a press changed in its window's fields and labels, as ' («Pantalla» dice ahora «12+2»)', or ''.
+    antes/despues: [(es_campo, nombre, texto)] in tree order. Each press says what the display shows now: the
+    model meant «3», pressed the id of «2», and a bare «Pulsé «2»» hid it until the end (banco 20/12 19:47:
+    12+20 = 32)."""
+    if not antes or not despues:
+        return ""
+    if len(antes) == len(despues):
+        changed = [b for a, b in zip(antes, despues) if a != b]
+    else:
+        pool = list(antes)
+        changed = []
+        for b in despues:
+            if b in pool:
+                pool.remove(b)
+            else:
+                changed.append(b)
+    changed = [c for c in changed if (c[2] if c[0] else c[2] or c[1]).strip()]
+    if not changed or len(changed) > 3:  # nothing, or the whole window changed (elementos/leer tell that)
+        return ""
+    parts = []
+    for campo, nombre, texto in changed[:2]:
+        t = re.sub(r"\s+", " ", (texto if campo else texto or nombre).replace("\ufffc", "")).strip()[:80]
+        parts.append(f"«{nombre}» dice ahora «{t}»" if campo and nombre else f"ahora se ve «{t}»")
+    return f" ({'; '.join(parts)})"
+
+
+def texto_ok(escrito: str, campo: str | None, inicio: bool = False) -> bool:
+    """Whether a field that was typed into shows the typed text (spaces and object marks aside): anywhere in it, or
+    at its start when it should hold only that (replaced; an autocompleted tail is fine). None = unknown."""
+    if campo is None or "\n" in escrito:
+        return True
+    norm = lambda s: re.sub(r"\s+", " ", s.replace("\ufffc", "").replace("\xa0", " ")).strip()  # noqa: E731
+    return norm(campo).startswith(norm(escrito)) if inicio else norm(escrito) in norm(campo)
+
+
 # ------------------------------------------------------------------ registry (OpenAI tool format)
 def P(**props):
     """Parameters: every value is a short description; "?" first = optional; "" = no description."""

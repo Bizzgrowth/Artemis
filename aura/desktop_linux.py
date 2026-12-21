@@ -937,9 +937,12 @@ def _top_of(rec: dict, acc):
     return node
 
 
-def _sig(top):
-    """AT-SPI thread: what a window shows now (names, texts, checked/selected/enabled states), to see a press land;
-    None if it cannot be read quickly."""
+SHOWN_ROLES = (Role.TEXT, Role.ENTRY, Role.LABEL, Role.SPIN_BUTTON)
+
+
+def _snap(top):
+    """AT-SPI thread: what a window shows now (names, texts, checked/selected/enabled states), to see a press land
+    and say what it changed; None if it cannot be read quickly."""
     t0, out, stack = time.monotonic(), [], [top]
     while stack:
         if len(out) > 800 or time.monotonic() - t0 > SIG_SLOW_S:
@@ -949,11 +952,23 @@ def _sig(top):
         role = _role(node)
         if s is None or (not s.contains(Atspi.StateType.SHOWING) and node is not top):
             continue
-        text = _text(node, 200) if role in (Role.TEXT, Role.ENTRY, Role.LABEL, Role.SPIN_BUTTON) else ""
+        text = _text(node, 200) if role in SHOWN_ROLES else ""
         out.append((role, _name(node), text, s.contains(Atspi.StateType.CHECKED),
                     s.contains(Atspi.StateType.SELECTED), s.contains(Atspi.StateType.ENABLED)))
         stack.extend(_children(node, 200))
-    return hash(tuple(out))
+    return out
+
+
+def _sig(top):
+    s = _snap(top)
+    return None if s is None else hash(tuple(s))
+
+
+def _shown(snap) -> list | None:
+    """The fields and labels of a _snap, as comun.cambio_visible wants them."""
+    if snap is None:
+        return None
+    return [(role != Role.LABEL, name, text) for role, name, text, *_ in snap if role in SHOWN_ROLES]
 
 
 def _settle(acc, top, before, t0: float) -> None:
@@ -977,6 +992,13 @@ def _settle(acc, top, before, t0: float) -> None:
             return
 
 
+def _effect(top, snap) -> str:
+    """AT-SPI thread: what the press changed in the window's fields/labels (comun.cambio_visible), or ''."""
+    if top is None or snap is None:
+        return ""
+    return comun.cambio_visible(_shown(snap), _shown(_snap(top)))
+
+
 def pulsar(a: dict) -> dict:
     """Press/click an element by id: its accessibility action if it has one (no mouse), else a real click at
     its exact centre (web elements are scrolled into view first). Returns once the press shows (see SETTLE_S)."""
@@ -993,7 +1015,8 @@ def pulsar(a: dict) -> dict:
         if not _yes(a.get("ventana_entera")) and _caption_button(acc):
             return {"caption": True, "name": name}
         top = None if rec["browser"] else _top_of(rec, acc)
-        before = _sig(top) if top is not None else None
+        snap = _snap(top) if top is not None else None
+        before = None if snap is None else hash(tuple(snap))
         if not double and not rec["browser"]:
             try:
                 ai = acc.get_action_iface()
@@ -1003,7 +1026,8 @@ def pulsar(a: dict) -> dict:
                         if ai.do_action(names.index(want)):
                             _settle(acc, top, before, time.monotonic())
                             x, y, w, h = _ext(acc)
-                            return {"done": True, "name": name, "pt": (x + w // 2, y + h // 2) if w else None}
+                            return {"done": True, "name": name, "pt": (x + w // 2, y + h // 2) if w else None,
+                                    "efecto": _effect(top, snap)}
                         break
             except GLib.Error:
                 pass
@@ -1014,7 +1038,8 @@ def pulsar(a: dict) -> dict:
             except (GLib.Error, AttributeError):
                 pass
         x, y, w, h = _ext(acc)
-        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None, "before": before}
+        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None, "before": before,
+                "snap": snap}
 
     r = atspi(ax)
     if r.get("caption"):
@@ -1026,7 +1051,7 @@ def pulsar(a: dict) -> dict:
         return R(f"El elemento [{n}] ya no existe (la ventana o la página cambió). Vuelve a llamar a elementos.",
                  False)
     if r.get("done"):
-        return R(f"Pulsé «{r['name']}».", point=r["pt"])
+        return R(f"Pulsé «{r['name']}»{r['efecto']}.", point=r["pt"])
     pt = r["pt"]
     if pt is None:
         return R(f"«{r['name']}» no tiene posición en pantalla (está oculto).", False)
@@ -1038,10 +1063,16 @@ def pulsar(a: dict) -> dict:
     if not st.activate_verified(rec["xid"]):
         return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
     ok = _click(*pt, double=double)
+    efecto = ""
     if ok and not rec["browser"]:
         t0 = time.monotonic()
-        atspi(lambda: _settle(rec["acc"], rec.get("top"), r.get("before"), t0))
-    return R(f"Clic en «{r['name']}»." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
+
+        def settled():
+            _settle(rec["acc"], rec.get("top"), r.get("before"), t0)
+            return _effect(rec.get("top"), r.get("snap"))
+
+        efecto = atspi(settled)
+    return R(f"Clic en «{r['name']}»{efecto}." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
 
 
 def _window_at(x: int, y: int) -> dict | None:
@@ -1140,8 +1171,65 @@ def _readback_ax(rec: dict) -> str | None:
         return None
 
 
+FIELD_ROLES = (Role.TEXT, Role.ENTRY, Role.SPIN_BUTTON, Role.EDITBAR, Role.DOCUMENT_TEXT, Role.COMBO_BOX)
+
+
+def _field_text(acc) -> str | None:
+    """AT-SPI thread: a field's whole text (None if it has no text interface)."""
+    try:
+        if acc is None or "Text" not in acc.get_interfaces():
+            return None
+        n = Atspi.Text.get_character_count(acc)
+        return (Atspi.Text.get_text(acc, 0, min(n, 2000)) or "").replace("\ufffc", "")
+    except GLib.Error:
+        return None
+
+
+def _focused_ax(info: dict):
+    """AT-SPI thread: the text field with the keyboard focus in a window: (acc, name, single line) or None."""
+    app = _app_of(info["pid"])
+    frame = _frame_of(app, info) if app is not None else None
+    t0, stack, seen = time.monotonic(), ([frame] if frame is not None else []), 0
+    while stack and seen < 3000 and time.monotonic() - t0 < 0.3:
+        node = stack.pop()
+        seen += 1
+        s = _states(node)
+        if s is None or (not s.contains(Atspi.StateType.SHOWING) and node is not frame):
+            continue
+        if s.contains(Atspi.StateType.FOCUSED) and node is not frame:
+            role = _role(node)
+            if role not in FIELD_ROLES or _field_text(node) is None:
+                return None
+            # one line: Qt's line edits say neither SINGLE_LINE nor MULTI_LINE; text views say MULTI_LINE
+            return node, _label(node, role), role != Role.DOCUMENT_TEXT and not s.contains(Atspi.StateType.MULTI_LINE)
+        stack.extend(reversed(_children(node)))
+    return None
+
+
+def _await_text(acc, want: str, start: bool = False, limit: float = 0.5) -> str | None:
+    """AT-SPI thread: the field's text once it shows what was typed (keys land a moment after xdotool returns),
+    or whatever it shows after `limit` seconds."""
+    t0 = time.monotonic()
+    while True:
+        got = _field_text(acc)
+        if got is None or comun.texto_ok(want, got, start) or time.monotonic() - t0 > limit:
+            return got
+        time.sleep(0.03)
+
+
+def _after_enter(el, mid: str | None, limit: float = 0.3) -> str | None:
+    """AT-SPI thread: the field's text once Intro shows in it (it changes), or after `limit` seconds."""
+    t0 = time.monotonic()
+    while True:
+        time.sleep(0.03)
+        got = None if el is None else _field_text(el)
+        if got is None or mid is None or got != mid or time.monotonic() - t0 > limit:
+            return got
+
+
 def escribir(a: dict) -> dict:
-    """Type text: into a field by id (replacing or appending), or where the cursor is."""
+    """Type text: into a field by id (replacing or appending), or where the cursor is. Reads the field back before
+    Intro: what it shows is said, and Intro is not pressed on a text that is not the one typed."""
     text = str(a.get("texto", ""))
     replace = str(a.get("reemplazar", "si")).lower() not in ("no", "false", "0")
     enter = _yes(a.get("enter"))
@@ -1155,12 +1243,34 @@ def escribir(a: dict) -> dict:
                      False)
         if not st.activate_verified(info["xid"]):
             return R(f"No pude poner delante {info['desc']}; no escribí nada.", False)
+        foc = None if info["browser"] else atspi(_focused_ax, info)
+        prev = atspi(_field_text, foc[0]) if foc else None
         ok = _type_text(text, info["terminal"])
-        if ok and enter:
+        if not ok:
+            return R("No pude escribir.", False)
+        where = f"«{foc[1]}»" if foc and foc[1] else "el campo con el cursor"
+        if foc:
+            mid = atspi(_await_text, foc[0], text)
+            if mid and not comun.texto_ok(text, mid):
+                return R(f"Escribí «{text[:60]}», pero {where} dice «{mid[:120]}»: faltan o sobran letras"
+                         + ("; no pulsé Intro." if enter else "."), False)
+            if enter and foc[2] and prev and prev.strip() and mid is not None and not mid.startswith(text):
+                # typed after what the field already had (a calculator's «0»: «05+9» → Error, 20/12 17:17)
+                return R(f"{where[0].upper()}{where[1:]} ya tenía «{prev[:40]}»: ahora dice «{mid[:80]}», no "
+                         f"«{text[:60]}»; no pulsé Intro. Para que diga solo lo tuyo: escribir con su id "
+                         "(reemplaza lo que tenga).", False)
+        if enter:
             time.sleep(0.05)
-            ok = st.xdo("key", "--clearmodifiers", "--", "Return")
-        return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else ".") if ok else
-                 "No pude escribir.", ok)
+            if not st.xdo("key", "--clearmodifiers", "--", "Return"):
+                return R(f"Escribí «{text[:60]}», pero no pude pulsar Intro.", False)
+        got = None
+        if foc:
+            got = atspi(_after_enter, foc[0], mid if enter else None)
+        if got is None:
+            return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else "."))
+        now = "sigue diciendo" if enter and got == mid else "ahora dice"
+        return R(f"Escribí «{text[:60]}» en {where}" + (" y pulsé Intro" if enter else "")
+                 + f" ({now} «{got[:80]}»).")
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -1204,17 +1314,27 @@ def escribir(a: dict) -> dict:
     if replace:
         ok = st.xdo("key", "--clearmodifiers", "--", "ctrl+a")
     ok = ok and _type_text(text, rec["terminal"])
+    mid = None
+    if ok and not rec["terminal"] and not rec["browser"] and rec["role"] != Role.PASSWORD_TEXT:
+        mid = atspi(lambda: _await_text(_valid(rec), text, replace))
+        if mid and not comun.texto_ok(text, mid, replace):
+            return R(f"Escribí «{text[:60]}», pero «{rec['name']}» dice «{mid[:120]}»: faltan o sobran letras"
+                     + ("; no pulsé Intro." if enter else "."), False)
     if ok and enter:
         time.sleep(0.05)
         ok = st.xdo("key", "--clearmodifiers", "--", "Return")
     if not ok:
         return R("No pude escribir.", False)
-    time.sleep(0.12)
-    got = atspi(_readback_ax, rec)
+    if enter and mid is not None:
+        got = atspi(lambda: _after_enter(_valid(rec), mid))
+    else:
+        time.sleep(0.12)
+        got = atspi(_readback_ax, rec)
     if got is None or rec["role"] == Role.PASSWORD_TEXT:
         return R(f"Escribí «{text[:60]}» en «{rec['name']}»" + (" y pulsé Intro." if enter else "."))
     if enter:
-        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo dice ahora «{got[:80]}»).")
+        now = "sigue diciendo" if got == mid else "dice ahora"
+        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo {now} «{got[:80]}»).")
     good = text in got
     return R((f"Escribí en «{rec['name']}»; ahora dice «{got[:120]}»." if good else
               f"Escribí, pero «{rec['name']}» dice «{got[:120]}», no lo esperado."), good)

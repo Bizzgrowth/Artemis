@@ -305,7 +305,25 @@ def _conectar_oauth(svc, abrir, avisar, cancelar, timeout) -> str:
                               host=p.get("loopback") or "127.0.0.1", cancelar=cancelar)
     tok["scopes_pedidos"] = scopes
     boveda.guardar_json(cuenta(svc), tok)
+    faltan = _scopes_negados(svc, tok)
+    if faltan:  # Google shows one checkbox per service: an unticked one still "succeeds" without that permission
+        raise ErrorConector(f"{p.get('nombre') or svc['nombre']} no dio permiso para {svc['nombre']}. Vuelve a "
+                            "conectar y marca la casilla de " + svc["nombre"] + " antes de «Continuar».")
     return _usuario_oauth(svc, tok["access_token"])
+
+
+_SCOPES_IDENTIDAD = {"openid", "email", "profile", "offline_access", "userinfo.email", "userinfo.profile"}
+
+
+def _scopes_negados(svc: dict, tok: dict) -> list[str]:
+    """The service's own scopes the provider did not grant, when the token says what it granted (Google, Microsoft
+    and GitHub do; when it says nothing, trust it)."""
+    concedidos = str(tok.get("scope") or "")
+    if not concedidos.strip():
+        return []
+    hoja = lambda s: s.rstrip("/").rsplit("/", 1)[-1].lower()  # noqa: E731
+    dados = {hoja(s) for s in concedidos.replace(",", " ").split()}
+    return [s for s in svc.get("scopes") or [] if hoja(s) not in _SCOPES_IDENTIDAD and hoja(s) not in dados]
 
 
 def _recurso(url: str) -> str:
