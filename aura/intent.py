@@ -261,6 +261,43 @@ def _embed_query(text: str, wait: float = 0.35):
     return v
 
 
+# What the model wrote next to its tool calls: a plan («I'll fill in the form») or a result («Listo, maximizada»)?
+# By meaning, in any language: nearest of two sets of examples (the engine closes a task in one call only on a result).
+_PLAN = ("Voy a llenar el formulario.", "I'll fill in the form in the app window.",
+         "Primero traigo la ventana y luego busco la tarea.", "Let me bring up the window and look at its tasks.",
+         "Ahora reviso las tareas pendientes.", "Je vais ouvrir la fenêtre puis remplir le formulaire.",
+         "Abro la app y escribo los datos.", "Checking the list now.", "Primero pongo la ventana delante.",
+         "Enseguida lo busco.", "First I'll open the settings, then change it.", "Déjame revisar la página.",
+         "Ahora relleno los campos.", "Busco la tarea y la borro.")
+_DONE = ("Listo, la ventana quedó maximizada.", "Done, I closed the window.", "Ya está: subí el volumen al 50 %.",
+         "La calculadora está al frente.", "Guardé el dato en tu memoria.", "Hecho, cambié a la pestaña de inicio.",
+         "C'est fait, la fenêtre est fermée.", "The video is paused.", "Te traje la ventana al frente.",
+         "Guardado: tu cumpleaños es el 3 de mayo.", "Anotado.", "Abrí Spotify.", "I've muted the sound.",
+         "Copiado al portapapeles.", "Minimicé la ventana.", "Quedó en la mitad izquierda.", "Listo, abrí el archivo.",
+         "Listo, volumen al 20.", "Volumen en 70.", "Listo, cerré la ventana.", "Listo, a la derecha.",
+         "Abrí la carpeta Descargas.", "Done, opened the report.", "Volume set to 30.")
+_proto: dict = {}
+
+
+def es_plan(text: str, wait: float = 0.35) -> bool | None:
+    """True when `text` announces what will be done rather than reporting it done; None when the embedder is not
+    ready (the caller then keeps its old rule)."""
+    if np is None or not (text or "").strip():
+        return None
+    if "m" not in _proto:
+        a = _embed_batch(list(_PLAN + _DONE), timeout=5.0)
+        if a is None:
+            return None
+        a = a / (np.linalg.norm(a, axis=1, keepdims=True) + 1e-9)
+        _proto["m"] = (a[:len(_PLAN)], a[len(_PLAN):])
+    v = _embed_query(text, wait)
+    if v is None:
+        return None
+    v = v / (np.linalg.norm(v) + 1e-9)
+    plan, done = _proto["m"]
+    return float(np.sort(plan @ v)[-3:].mean()) > float(np.sort(done @ v)[-3:].mean())
+
+
 # ------------------------------------------------------------------ data, training, cache
 def load_examples(path: Path | None = None):
     rows, meta = [], {}

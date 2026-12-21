@@ -2020,8 +2020,16 @@ class Engine:
         if not all(ok and ack_action(n, a) for n, a, ok in turn):
             return False
         said = clean_speech(content)
-        return bool(said) and len(said) <= ACK_MAX and not SILENT.match(said) and not INTENT.match(said) \
-            and not re.search(r"\[(ignorar|acciones)", content, re.I)
+        if not (bool(said) and len(said) <= ACK_MAX and not SILENT.match(said) and not INTENT.match(said)
+                and not re.search(r"\[(ignorar|acciones)", content, re.I)):
+            return False
+        try:  # a plan written next to the first step («I'll fill in the form») is not an answer: keep going
+            import intent
+            if intent.es_plan(said):
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+        return True
 
     @staticmethod
     def _summary(task: Task) -> str:
