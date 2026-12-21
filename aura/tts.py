@@ -331,6 +331,7 @@ class Speaker:
         self._spec_t = 0.0  # play time of _spec_buf[0]
         self.gen = 0
         self.proc: subprocess.Popen | None = None  # this turn's pacat
+        self._spare: subprocess.Popen | None = None  # Windows: a player started ahead (see _spare_soon)
         self.lock = threading.Lock()  # guards proc
         self.speaking = False
         self.chars = 0  # characters sent to a paid voice (cost)
@@ -358,6 +359,7 @@ class Speaker:
         self._turn: dict | None = None  # the answer being spoken: its voice, its pending batch
         self._ended: set[str] = set()
         self._qlock = threading.Lock()
+        self._save_lock = threading.Lock()  # one quota file write at a time (they run on worker threads)
         self._quota = {"day": "", "requests": {}, "until": {}}
         try:
             with open(QUOTA_FILE, encoding="utf-8") as f:
@@ -379,13 +381,20 @@ class Speaker:
             self._quota["day"], self._quota["requests"] = day, {}
 
     def _quota_save(self) -> None:
-        try:
-            os.makedirs(os.path.dirname(QUOTA_FILE), exist_ok=True)
-            with open(QUOTA_FILE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(self._quota, f)
-            os.replace(QUOTA_FILE + ".tmp", QUOTA_FILE)
-        except OSError:
-            pass
+        """Written on a worker thread: say() runs on the interface thread, and a disk write there froze it
+        253 ms on Windows (20/12, «interfaz bloqueada … _quota_save»). Callers hold _qlock: the copy is current."""
+        snap = json.loads(json.dumps(self._quota))
+
+        def work():
+            with self._save_lock:
+                try:
+                    os.makedirs(os.path.dirname(QUOTA_FILE), exist_ok=True)
+                    with open(QUOTA_FILE + ".tmp", "w", encoding="utf-8") as f:
+                        json.dump(snap, f)
+                    os.replace(QUOTA_FILE + ".tmp", QUOTA_FILE)
+                except OSError:
+                    pass
+        threading.Thread(target=work, daemon=True, name="aura-voz-cupo").start()
 
     def _count_request(self, model: str) -> None:
         with self._qlock:
@@ -575,7 +584,10 @@ class Speaker:
         self._prepare_acks_bg(list(ACKS))
 
     def warm(self) -> None:
-        """Open (TLS) the Gemini connection now and make sure the ack clips exist. Non-blocking."""
+        """Open (TLS) the Gemini connection now and make sure the ack clips exist; on Windows start the player
+        for the first answer. Non-blocking."""
+        self._spare_soon()
+
         def work():
             prov = self.cfg()[0]
             if prov == "gemini":
@@ -658,6 +670,7 @@ class Speaker:
         with self.lock:
             if self.proc is not None and self.proc.poll() is None:
                 self.proc.kill()
+                self._spare_soon()
             self.proc = None
             spd, self._spd = self._spd, None
         if spd is not None and spd.poll() is None:
@@ -863,7 +876,8 @@ class Speaker:
                 now = time.monotonic()
                 if self.speaking and now > self._ends + GRACE_S and self._cur is None and not self._q:
                     self._set(False)
-                if now > self._ends + LINGER_S and self._cur is None and not self._q:
+                if now > self._ends + LINGER_S and self._cur is None and not self._q and sys.platform != "win32":
+                    # (Windows keeps its player open: starting one is a whole Python process, 0.3-3 s)
                     with self.lock:
                         p, self.proc = self.proc, None
                     if p is not None:
@@ -884,14 +898,13 @@ class Speaker:
         def alive() -> bool:
             return gen == self.gen
 
-        played = False
-        self.said = (self.said + " " + item.text).strip() if self.proc is not None else item.text
+        same_turn = self.proc is not None and time.monotonic() <= self._ends + LINGER_S  # (Windows keeps proc)
+        self.said = (self.said + " " + item.text).strip() if same_turn else item.text
         try:
             src = [item.pcm] if item.pcm is not None else item.fetch.chunks(alive)
             for chunk in src:
                 if not alive() or not self._write(chunk, gen):
                     return
-                played = True
             self._flush(gen)
         except Exception as exc:  # noqa: BLE001  (quota or network: she stays silent, never another voice)
             if not alive():
@@ -908,16 +921,26 @@ class Speaker:
         with self.lock:
             if gen != self.gen:
                 return None
+            if self.proc is not None and self.proc.poll() is None \
+                    and getattr(self.proc, "aura_device", self.device) != self.device:
+                self.proc.kill()  # another output device was chosen
             if self.proc is None or self.proc.poll() is not None:
-                try:
-                    p = subprocess.Popen(_player_cmd(self.device), stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                except OSError as exc:
-                    self.error = f"altavoz: {exc}"
-                    return None
-                _small_pipe(p)
+                sp, self._spare = self._spare, None
+                if sp is not None and sp.poll() is None and getattr(sp, "aura_device", None) == self.device:
+                    p = sp  # started ahead: her first sound does not wait for a new process
+                else:
+                    if sp is not None and sp.poll() is None:
+                        sp.kill()
+                    try:
+                        p = self._spawn_player()
+                    except OSError as exc:
+                        self.error = f"altavoz: {exc}"
+                        return None
                 self.proc = p
                 new = True
             p = self.proc
+        if new:
+            self._spare_soon()
         if new:  # a new turn: start ducked if the user is talking (or just started)
             if self.target < 1.0 and not (self.user_talking or time.monotonic() - self.ducked_at < DUCK_SAFETY_S):
                 self.target = 1.0
@@ -926,6 +949,34 @@ class Speaker:
             self.gain = self.target
             self._rest = b""
         return p
+
+    def _spawn_player(self) -> subprocess.Popen:
+        p = subprocess.Popen(_player_cmd(self.device), stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        _small_pipe(p)
+        p.aura_device = self.device
+        return p
+
+    def _spare_soon(self) -> None:
+        """Windows: have a player process ready for the next answer. Starting `audio_win.py reproduce` is a
+        whole Python process (0.3 s idle, 2.8-3.7 s measured on a busy PC, 20/12), and it was paid at the start
+        of every answer before her first sound. Linux's pacat starts in milliseconds: nothing to do there."""
+        if sys.platform != "win32":
+            return
+
+        def work():
+            with self.lock:
+                sp = self._spare
+                if sp is not None and sp.poll() is None and getattr(sp, "aura_device", None) == self.device:
+                    return
+            try:
+                p = self._spawn_player()
+            except OSError:
+                return
+            with self.lock:
+                old, self._spare = self._spare, p
+            if old is not None and old.poll() is None:
+                old.kill()
+        threading.Thread(target=work, daemon=True, name="aura-voz-reserva").start()
 
     def _write(self, data: bytes, gen: int) -> bool:
         p = self._player(gen)

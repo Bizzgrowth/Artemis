@@ -11,6 +11,7 @@ events and Keybinder run on this same thread inside it; post()/after() go throug
 
 from __future__ import annotations
 
+import re
 import threading
 from typing import Callable
 
@@ -248,9 +249,32 @@ class Vigia:
             post(ran.set)
             stack = ""
             if not ran.wait(self.umbral):
-                frame = sys._current_frames().get(main_id)  # where the interface thread is stuck right now
+                frames = sys._current_frames()
+                frame = frames.get(main_id)  # where the interface thread is stuck right now
                 if frame is not None:
                     stack = "".join(traceback.format_stack(frame, limit=14))[-2500:]
+                    # When it is stuck inside Qt/GTK itself (no Python frame of ours on top), the culprit is often
+                    # another thread holding the GIL or the toolkit: their innermost frames of our code, by name.
+                    names = {t.ident: t.name for t in threading.enumerate()}
+                    busy = []
+                    for ident, f in frames.items():
+                        if ident in (main_id, threading.get_ident()):
+                            continue
+                        ours = [fs for fs in traceback.extract_stack(f, limit=30)
+                                if "/aura/" in fs.filename.replace(chr(92), "/").lower()]
+                        top = traceback.extract_stack(f, limit=1)
+                        if top and top[-1].name in ("wait", "get", "_wait_for_tstate_lock", "select", "accept",
+                                                    "readline", "read", "recv", "recv_into", "sleep"):
+                            continue  # idle: waiting for work
+                        if ours:
+                            fs = ours[-1]
+                            short = fs.filename.replace(chr(92), "/").rsplit("/", 1)[-1]
+                            line = (top[-1].line or "").strip()[:70] if top else ""
+                            if re.search(r"\.(get|wait|join|recv|read|readline|accept|select|sleep)\(", line):
+                                continue  # blocked in C waiting for work (a SimpleQueue.get has no Python frame)
+                            busy.append(f"{names.get(ident, ident)}: {short}:{fs.lineno} {fs.name}: {line}")
+                    if busy:
+                        stack += "\n-- otros hilos ocupados --\n" + "\n".join(busy[:8])
                 while not ran.wait(0.5) and not self._stop.is_set():
                     pass
             ms = (time.monotonic() - t0) * 1000.0

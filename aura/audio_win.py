@@ -237,6 +237,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--rate", type=int, default=0)
     ap.add_argument("--device", default="")
     ap.add_argument("--eco", action="store_true")
+    ap.add_argument("--ns", type=int, default=1, help="with --eco: the voice processor's noise suppressor (1/0)")
+    ap.add_argument("--agc", type=int, default=0, help="with --eco: its automatic gain (1/0)")
     a = ap.parse_args(argv)
     if a.accion == "dispositivos":
         print(json.dumps(dispositivos(), ensure_ascii=False))
@@ -245,10 +247,11 @@ def main(argv: list[str]) -> int:
         if a.eco:
             try:
                 import aec_win
-                # no automatic gain: it raised her own residual voice as much as his (measured 20/12)
-                return aec_win.captura(sys.stdout.buffer, a.rate or 16000, noise=True, gain=False)
-            except Exception as exc:  # noqa: BLE001  (no voice processor: the plain microphone, said once)
-                print(f"audio_win: sin cancelación de eco ({type(exc).__name__}: {exc})", file=sys.stderr)
+                # automatic gain off by default: it raised her own residual voice as much as his (measured 20/12)
+                return aec_win.captura(sys.stdout.buffer, a.rate or 16000, noise=bool(a.ns), gain=bool(a.agc))
+            except Exception as exc:  # noqa: BLE001  (no voice processor: the plain microphone, said loud)
+                print(f"audio_win: sin cancelación de eco, sigo con el micrófono sin procesar "
+                      f"({type(exc).__name__}: {exc})", file=sys.stderr, flush=True)
         return captura(a.rate or 16000, a.device)
     return reproduce(a.rate or 24000, a.device)
 

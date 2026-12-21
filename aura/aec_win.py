@@ -9,6 +9,7 @@ COM through comtypes (pure Python over the official DLLs).
 from __future__ import annotations
 
 import ctypes
+import sys
 import time
 from ctypes import POINTER, byref, c_byte, c_long, c_longlong, c_ulong, c_ushort, c_void_p, wintypes
 
@@ -191,6 +192,8 @@ class Canceller:
 def captura(out, rate: int = 16000, noise: bool = True, gain: bool = True) -> int:
     """Clean microphone -> out (a binary stream) until it closes. ~10 ms per frame from the DSP."""
     c = Canceller(rate, noise, gain)
+    print(f"audio_win: cancelación de eco activa (procesador de voz de Windows; supresor de ruido "
+          f"{'sí' if noise else 'no'}, ganancia automática {'sí' if gain else 'no'})", file=sys.stderr, flush=True)
     try:
         while True:
             data = c.read()

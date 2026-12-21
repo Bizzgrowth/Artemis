@@ -292,20 +292,37 @@ class Ajustes(QWidget):
                 threading.Thread(target=route_all_audio, args=(
                     app.settings, bool(v) and bool(app.settings.get("mic.eco", True))), daemon=True).start()
 
+        win = sys.platform == "win32"
+        aec = getattr(app, "aec_status", None)
+        aec = aec if isinstance(aec, str) else None
         self.switch("Cancelación de eco", "mic.eco", apply_now,
-                    "Quita su propia voz de lo que oye. Apágala solo para probar.")
-        self.switch("Quitar también la música y los vídeos del PC", "mic.eco_todo", all_audio,
-                    "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la letra de una "
-                    "canción o un vídeo con tu voz. Se oye igual, por tus mismos altavoces.")
+                    "Quita su propia voz de lo que oye. Apágala solo para probar."
+                    + (f" Ahora: {aec}." if win and aec else ""))
+        # On Windows each row says what it really does there (the system's voice processor), or that it does not
+        # apply (shown, but off): never a switch that silently does nothing.
+        todo = self.switch("Quitar también la música y los vídeos del PC", "mic.eco_todo", all_audio,
+                           "En Windows ya es así: el cancelador quita todo lo que suena por los altavoces." if win
+                           else "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la "
+                                "letra de una canción o un vídeo con tu voz. Se oye igual, por tus mismos altavoces.")
         self.switch("Supresor de ruido", "mic.ruido", apply_now,
+                    "El supresor de ruido del procesador de voz de Windows." if win else
                     "Supresor neuronal (RNNoise) más el de WebRTC: ventilador, calle, teclado, voces lejanas.")
-        self.switch("Supresor de ruido fuerte", "mic.ruido_fuerte", apply_now,
-                    "Más agresivo con ruidos de fondo continuos.")
+        fuerte = self.switch("Supresor de ruido fuerte", "mic.ruido_fuerte", apply_now,
+                             "No existe en Windows: su procesador de voz tiene un solo nivel." if win else
+                             "Más agresivo con ruidos de fondo continuos.")
         self.switch("Mejora de voz", "mic.mejora", apply_now,
+                    "Corte de graves (zumbido, golpes). Sin ganancia automática: subía también el eco de su voz."
+                    if win else
                     "Ganancia automática y corte de graves: tu voz llega clara aunque hables bajo o lejos.")
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(self.lay, app, key, name, lo, hi, step, unit)
+        if win:
+            for w in (todo, fuerte, *self.mic_scales.values()):
+                w.setEnabled(False)
+            self.lay.addWidget(label("Intensidad del supresor, mantener la voz y volumen del micrófono son del "
+                                     "supresor de Linux: en Windows no aplican (el volumen del micrófono se cambia "
+                                     "en la configuración de sonido de Windows).", "ff-caption", wrap=True))
         sw = Interruptor(bool(getattr(app, "_monitor_want", False)))
         sw.setAccessibleName("Escucharme en tiempo real")
         sw.toggled.connect(lambda on: bool(on) != bool(getattr(app, "_monitor_want", False))
@@ -323,6 +340,66 @@ class Ajustes(QWidget):
         self.utt_label = opt_label("", "ff-caption", wrap=True)
         app._utt_label = self.utt_label
         self.lay.addWidget(self.utt_label)
+        self._oido()
+
+    def _oido(self) -> None:
+        """LO QUE OÍ: every turn the ear closed (also the ones she ignored), newest first: the time, what she
+        understood, what she did with it and why, and ▶ to hear exactly what reached her."""
+        app = self.app
+        if not hasattr(app, "heard_list"):
+            return
+        self.section("LO QUE OÍ")
+        self.lay.addWidget(label("Todo lo que el micrófono le pasó, también lo que descartó (eco de su voz, voces "
+                                 "lejanas, ruido) y por qué. Se guardan los últimos 200.", "ff-caption", wrap=True))
+        row, rl = box(False, 8)
+        rl.addWidget(piezas.boton("Actualizar", "ff-secondary", self.fill_oido))
+        rl.addStretch(1)
+        self.lay.addWidget(row)
+        self.oido_box, self.oido_lay = box(True, 2)
+        self.lay.addWidget(self.oido_box)
+        self.fill_oido()
+
+    def fill_oido(self) -> None:
+        app = self.app
+
+        def work():
+            try:
+                rows = app.heard_list(30)
+            except Exception:  # noqa: BLE001
+                rows = []
+            bucle.post(lambda: self._show_oido(rows))
+
+        threading.Thread(target=work, daemon=True, name="aura-lo-que-oi").start()
+
+    def _show_oido(self, rows: list) -> bool:
+        lay = getattr(self, "oido_lay", None)
+        if lay is None:
+            return False
+        try:
+            while lay.count():
+                w = lay.takeAt(0).widget()
+                if w is not None:
+                    w.deleteLater()
+        except RuntimeError:  # Ajustes closed meanwhile
+            return False
+        rows = rows if isinstance(rows, list) else []
+        if not rows:
+            lay.addWidget(label("Aún no hay nada grabado.", "ff-caption", wrap=True))
+        for r in rows:
+            text = (r.get("text") or "").strip()
+            if r.get("para_ella"):
+                what = "para ella" + (f" ({r['why']})" if r.get("why") else "")
+            else:
+                what = "descartado: " + (r.get("why") or ("sin palabras" if not text else "no era para ella"))
+            loc = (r.get("local") or "").strip()
+            extra = f" · el PC oyó «{loc[:60]}»" if r.get("stt") not in (None, "local") and loc != text else ""
+            line, ll = box(False, 8)
+            ll.addWidget(label(f"{r.get('hora', '')}  «{text[:110] or '…'}» — {what}{extra}", "ff-caption",
+                               wrap=True), 1)
+            wav = r.get("wav")
+            ll.addWidget(piezas.boton("▶", "ff-secondary", lambda w=wav: self.app._play_heard_file(w)), 0)
+            lay.addWidget(line)
+        return False
 
     def fill_rules(self) -> None:
         """The «Siempre» rules (saved, and this session's), each with a Quitar button."""

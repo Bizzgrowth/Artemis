@@ -1328,6 +1328,12 @@ class App:
         """Start (or restart) the neural noise suppressor on top of the echo-cancelled mic; the source the ear
         and the live test use. Worker thread (it waits for the filter to appear)."""
         if sys.platform == "win32":  # Windows: the system's voice processor cancels the echo (aec_win.py)
+            # MICRÓFONO on Windows: «Supresor de ruido» = the voice processor's noise suppressor, «Mejora de voz» =
+            # the ear's high-pass (rumble/hum out; its automatic gain stays off: it raised her echo as much as his
+            # voice). «Supresor fuerte» has no Windows equivalent and Ajustes says so.
+            self.ear.env = dict(self.ear.env, AURA_MIC_NS="1" if self.settings.get("mic.ruido", True) else "0",
+                                AURA_MIC_HPF="1" if self.settings.get("mic.mejora", True) else "0",
+                                AURA_MIC_AGC="0")
             return "eco:" if self.settings.get("mic.eco", True) else ""
         chain = getattr(self, "mic_chain", None)
         if chain is None and mic_chain is not None:
@@ -1395,6 +1401,11 @@ class App:
             self._monitor_paused_ear = False
             self.ear.paused = False
             self.companion.set_state("idle")
+        if sys.platform == "win32":  # the ear itself plays what it gets (ear_worker.Monitor): no second microphone
+            self._monitor_mod = None
+            self._monitor_want = bool(on)
+            self.ear._send({"monitor": bool(on)})
+            return
         mod = getattr(self, "_monitor_mod", None)
         self._monitor_mod = None
         self._monitor_want = bool(on)
@@ -1435,6 +1446,56 @@ class App:
             return False
 
         threading.Thread(target=work, daemon=True, name="aura-mic-monitor").start()
+
+    def heard_list(self, n: int = 40) -> list[dict]:
+        """Ajustes → «Lo que oí»: the turns the ear kept (every closed one, also the ignored ones), newest first:
+        time, text, what each transcriber heard, and what she did with it (utterance events name their wav).
+        Any thread (reads files and the store)."""
+        d = str(rutas.cache("utterances"))
+        try:
+            stems = sorted((x[:-4] for x in os.listdir(d) if x.endswith(".wav")), reverse=True)[:n]
+        except OSError:
+            return []
+        seen: dict = {}
+        try:
+            rows = store.query("SELECT data FROM events WHERE kind = 'utterance' AND ts > ? AND "
+                               "json_extract(data, '$.wav') IS NOT NULL ORDER BY id DESC LIMIT 600",
+                               (time.time() - 3 * 86400,))
+        except Exception:  # noqa: BLE001
+            rows = []
+        for r in rows:
+            dd = r["data"]
+            if not isinstance(dd, dict):
+                try:
+                    dd = json.loads(dd or "{}")
+                except (TypeError, ValueError):
+                    continue
+            seen.setdefault(dd.get("wav"), dd)
+        out = []
+        for st in stems:
+            meta: dict = {}
+            try:
+                with open(os.path.join(d, st + ".json"), encoding="utf-8") as f:
+                    meta = json.load(f)
+            except (OSError, ValueError):
+                try:
+                    with open(os.path.join(d, st + ".txt"), encoding="utf-8") as f:
+                        meta = {"text": f.read().split("\n# canary:")[0].strip()}
+                except OSError:
+                    pass
+            u = seen.get(st) or {}
+            text = (meta.get("text") or u.get("text") or "").strip()
+            out.append({"wav": st, "hora": f"{st[9:11]}:{st[11:13]}:{st[13:15]}", "text": text,
+                        "local": meta.get("local"), "stt": meta.get("stt"), "para_ella": u.get("for_aura"),
+                        "why": u.get("why") or ("" if text else "sin palabras"), "db": meta.get("db"),
+                        "eco": meta.get("echo")})
+        return out
+
+    def _play_heard_file(self, stem: str) -> None:
+        """▶ in «Lo que oí»: exactly the audio that reached her for that turn."""
+        path = os.path.join(str(rutas.cache("utterances")), f"{stem}.wav")
+        if stem and os.path.exists(path):
+            sistema.reproducir_wav(path, AEC_SINK if self.aec_module is not None else "")
 
     def _play_heard(self, step: int) -> None:
         """Play what the ear actually captured for a turn (newest, or one older per ◀) and show what it
@@ -1964,17 +2025,25 @@ class App:
             self._lat.update(stt=time.monotonic(), ear_ms=m.get("ms"), wait_ms=m.get("wait_ms"), via=m.get("stt"))
         if "text" in m and m.get("local") is not None and (m.get("local") or "") != (m.get("text") or ""):
             log_task(f"  oído: {m.get('stt')} «{m.get('text')}» (local decía «{m.get('local')}»)")
+        if "aec" in m:
+            self._aec_state(bool(m["aec"]), str(m.get("error") or ""))
         if "text" in m:
             text = "" if m.get("empty") else (m["text"] or "")  # empty: noise with no words = rejected
             text = vocab_guard(text, m.get("local") or "", getattr(self, "vocab_names", ""))
-            why = self._hallucination(text, m)
+            self._heard_wav = m.get("wav") or None  # every utterance event of this turn names its recording
+            why = self._hallucination(text, m) or self._acoustic_drop(text, m)
             if why:
                 log_task(f"  descartado ({why}): «{text[:80]}»")
-                self._utter(text, False, why, stt=m.get("stt"), local=m.get("local"))
+                self._utter(text, False, why, stt=m.get("stt"), local=m.get("local"), db=m.get("db"),
+                            echo=bool(m.get("echo")))
                 text = ""
+            elif not text.strip() and m.get("wav"):
+                sev("utterance", {"text": "", "for_aura": False, "why": "sin palabras", "wav": m.get("wav"),
+                                  "db": m.get("db"), "echo": bool(m.get("echo"))}, "")
             self._heard_local = m.get("local") or ""  # the local transcriber may have kept her name when the cloud
             self._transcribed(text, None, complete=bool(m.get("complete")), part=bool(m.get("part")))
             self._heard_local = ""
+            self._heard_wav = None
         elif m.get("failed"):  # the transcription failed: nothing is pending any more
             self._transcribed("", None)
         if m.get("cloud_stats") is not None:
@@ -2014,10 +2083,49 @@ class App:
             return "alucinación: el modelo local no oyó nada"
         return ""
 
+    HIS_LEVELS = 8  # his level = median of his last named turns (voice.drop_reason: far voices)
+
+    def _his_level(self) -> float | None:
+        lv = getattr(self, "_his_db", None) or []
+        return sorted(lv)[len(lv) // 2] if len(lv) >= 2 else None
+
+    def _acoustic_drop(self, text: str, m: dict) -> str:
+        """voice.drop_reason with what the ear measured (her echo, the level) and his usual level: a cloud
+        invention, her own voice back through the speakers, a far voice. Named turns teach his level."""
+        if not (text or "").strip():
+            return ""
+        named = voice.is_named(text, m.get("local") or "")
+        echo = bool(m.get("echo"))
+        why = voice.drop_reason(text, local=m.get("local"), stt=m.get("stt"), echo=echo, db=m.get("db"),
+                                his_db=self._his_level(), named=named,
+                                stop=echo and voice.is_stop(text, True))
+        if not why and named and isinstance(m.get("db"), (int, float)) and not echo:
+            self._his_db = (list(getattr(self, "_his_db", None) or []) + [float(m["db"])])[-self.HIS_LEVELS:]
+        return why
+
+    def _aec_state(self, on: bool, err: str) -> None:
+        """The ear says whether Windows' echo canceller really runs. A fallback to the plain microphone is told
+        loud (event, log, Ajustes, a line in the panel), never silent: without it she hears her own voice."""
+        prev = getattr(self, "aec_status", None)
+        self.aec_status = "activa" if on else f"NO activa: {err[:200]}"
+        if on:
+            log_task("micrófono: cancelación de eco de Windows activa")
+            return
+        sev("error", {"where": "aec"}, f"cancelación de eco: {err[:300]}")
+        log_task(f"micrófono: SIN cancelación de eco ({err[:200]})")
+        if prev != self.aec_status:
+            try:
+                self.pop.show_answer("No pude activar la cancelación de eco de Windows: me oiré a mí misma por los "
+                                     "altavoces. Usa audífonos o mira Ajustes → Micrófono.", problem=True)
+            except Exception:  # noqa: BLE001
+                pass
+
     def _utter(self, text: str, for_aura, why: str = "", **extra) -> None:
         """Every utterance is an event (memory derives facts/preferences from the ones for her)."""
         if not text:
             return
+        if getattr(self, "_heard_wav", None) and "wav" not in extra:
+            extra["wav"] = self._heard_wav  # Ajustes → «Lo que oí» plays it
         sev("utterance", {"text": text, "for_aura": for_aura, "why": why or None, **extra}, text)
         self._feed_soon()
         if for_aura is True:
@@ -2189,10 +2297,10 @@ class App:
                 self.companion.set_state("idle")
                 self.pop.set_state("idle")
             return False
-        words = re.sub(r"[^\wáéíóúñü ]", "", text.lower()).split()
         # her name in either transcript: 20/12 11:05 the cloud wrote «Okay, ahora pausa…» where the local model
         # heard «Okay, Aura, eh, pausa…», and the playing video's gate dropped his order as its dialogue.
-        named = bool(re.search(r"\b(?:aura|ura)\b", text, re.I)
+        named = bool(voice.is_named(text, getattr(self, "_heard_local", "") or "")
+                     or re.search(r"\b(?:aura|ura)\b", text, re.I)
                      or re.search(r"\baura\b", getattr(self, "_heard_local", "") or "", re.I))
         busy = self.engine.busy
         talking = self.voice_out.speaking or self.voice_speaking

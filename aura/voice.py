@@ -51,6 +51,11 @@ def strip_name(text: str) -> str:
     return t or (text or "").strip()
 
 
+def only_name(text: str) -> bool:
+    """'Hola, Aura.', 'Oye Aura': her name (with a greeting) and nothing else yet: the request follows."""
+    return bool(re.fullmatch(r"\W*(?:(?:oye|hola|hey|eh)\W+)?(?:a?ura|ahora)\W*", text or "", flags=re.I))
+
+
 def _intent():
     """The semantic classifier (intent.py), or None when it cannot be imported."""
     try:
@@ -108,8 +113,9 @@ def is_complete(text: str) -> bool:
     return is_short_answer(t)
 
 
-END_MS = 1000        # silence that closes a finished-looking thought ('¿qué hora es?')
-THINK_MS = 2000      # ... one that ends in a hesitation / connector, has no words yet, or a hum
+END_MS = 700         # silence that closes a finished-looking thought ('¿qué hora es?'); was 1000 (20/12 night:
+#                      every spoken answer took 4-8 s, 1-2 s of it waiting here)
+THINK_MS = 2000      # ... one that ends in a hesitation / connector, or a hum after an unfinished sentence
 MAX_PAUSE_MS = 2500  # never wait longer than this
 STOP_MS = 350        # 'para', 'cancela': closes fast
 
@@ -124,13 +130,18 @@ def turn_budget(text: str, short_ok: bool = False, thinking: bool = False, end_m
     if w and is_stop(t):
         ms, why = STOP_MS, "orden de parar"
     elif not w:
-        ms, why = think_ms, "sin palabras aún"
-    elif thinking:
-        ms, why = think_ms, "sonido sin palabras (pensando)"
+        # Canary found no words: noise, her echo, or a decode the ear retries at the end. Waiting the whole
+        # thinking pause here made every such turn cost 2 s (20/12 night: ~20 turns «sin palabras aún»).
+        ms, why = (end_ms + think_ms) // 2, "sin palabras aún"
     elif is_filler_end(t):
         ms, why = think_ms, "acaba en muletilla o puntuación abierta"
+    elif only_name(t):
+        ms, why = (end_ms + think_ms) // 2, "solo su nombre (sigue la petición)"
     elif is_complete(t):
-        ms, why = end_ms, "frase completa"
+        # a hum or a noise after a finished sentence adds no words: still finished (it used to wait 2 s)
+        ms, why = end_ms, "frase completa" + (" (más un sonido sin palabras)" if thinking else "")
+    elif thinking:
+        ms, why = think_ms, "sonido sin palabras (pensando)"
     else:
         ms, why = (end_ms + think_ms) // 2, "frase sin terminar"
     return int(min(ms, max_ms)), why
@@ -206,6 +217,52 @@ def for_aura(text: str, vocab: str = "") -> bool:
     if not looks_real(t):
         return False
     return bool(_NAME.search(t)) or mentions_vocab(t, vocab) or is_command(t)
+
+
+def local_ok(text: str) -> bool:
+    """Canary's text is good enough to act on without the cloud (cost first, and ~1.2 s less per turn): real
+    words forming a finished sentence (the transcriber's own . ? !, 2+ words) or a whole short reply / stop by
+    meaning, with no trailing hesitation. Unsure (empty, cut, one odd word): the cloud may help."""
+    t = (text or "").strip()
+    return looks_real(t) and is_complete(t)
+
+
+_NAMED = re.compile(r"\b(?:aura|ura)\b|^\W*(?:oye|hola|hey|eh)\W+ahora\b", re.IGNORECASE)
+
+
+def is_named(text: str, local: str = "") -> bool:
+    """Her name in either transcript. Canary often writes «Oye, ahora, …» for «Oye, Aura, …»: «ahora» right
+    after a greeting counts too (alone, «ahora abre…» is just «now»)."""
+    return bool(_NAMED.search(text or "") or _NAMED.search(local or ""))
+
+
+FAR_DB = -42.0        # speech quieter than this is never him talking to her (another room, a far TV)
+FAR_MARGIN_DB = 14.0  # ... nor this much quieter than his usual level when he says her name
+
+
+def drop_reason(text: str, *, local: str | None, stt: str | None, echo: bool = False, db: float | None = None,
+                his_db: float | None = None, named: bool = False, stop: bool = False) -> str:
+    """Why a transcript must NOT reach her as speech, before any meaning is judged ("" = it may). Acoustic and
+    transcriber evidence only, no word lists, any language:
+    - only the cloud heard words (Canary, on the same audio, heard none): a transcriber invention from noise or
+      her own echo («Ábreme la ventana por 17», 20/12), unless it carries her name (none of the 12 inventions
+      measured on 20/12 did; him calling her over her own voice does);
+    - echo: the turn happened while her voice was coming out of the speakers (or just after); without her name
+      or an order to stop it is her own voice heard back («Ay, mira esa temperatura», «Por qué tengo»);
+    - far: much quieter than his own voice (FAR_DB, or FAR_MARGIN_DB under his named turns), not named."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    cloud_only = stt not in (None, "", "local") and local is not None and not local.strip()
+    if cloud_only and not named:
+        return "alucinación: solo la nube oyó palabras"
+    if echo and not named and not stop:
+        return "eco: sonaba ella"
+    if db is not None and not named:
+        floor = FAR_DB if his_db is None else max(FAR_DB, his_db - FAR_MARGIN_DB)
+        if db < floor:
+            return f"voz lejana ({db:.0f} dB" + (f"; la suya, {his_db:.0f} dB" if his_db is not None else "") + ")"
+    return ""
 
 
 # ------------------------------------------------------------------ cloud STT hallucinations

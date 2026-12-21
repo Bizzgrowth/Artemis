@@ -4,6 +4,7 @@ filters, the answer, the Now card with its steps, and the conversation. Same pub
 from __future__ import annotations
 
 import math
+import sys
 import time
 from typing import Callable
 
@@ -274,6 +275,11 @@ class Popover(QWidget):
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(bl, self.app, key, name, lo, hi, step, unit)
+        if sys.platform == "win32":  # the Linux suppressor's knobs: shown off, and said why (Ajustes too)
+            for w in self.mic_scales.values():
+                w.setEnabled(False)
+            bl.addWidget(label("En Windows estas perillas no aplican (son del supresor de Linux).", "ff-caption",
+                               wrap=True))
         self.engine_note = opt_label("", ("ff-callout", "ff-ink2"), wrap=True, lines=3)
         bl.addWidget(self.engine_note)
         root.addWidget(block)

@@ -111,8 +111,14 @@ LONG_S = 15             # a split (at MAX_S) looks for a quiet spot after this
 MAX_S = 30              # hard split, at the quietest ~200 ms after LONG_S
 QUIET_WIN = 6           # hops in the split window
 LEVELS = {"baja": (0.65, 0.40), "normal": (0.55, 0.35), "alta": (0.45, 0.28)}
+TTS_TAIL_MS = 300      # after she stops sounding, her voice still counts as echo this long (room, buffers)
+ECHO_FRAC = 0.5        # an utterance with at least this share of its voiced hops while she sounds = echo risk
+CLOUD_MAX_S = 12       # longer turns Canary heard nothing in are never sent to the cloud (cost)
+RESCUE_MIN_S = 0.5     # Canary sometimes returns "" on clear speech: one re-decode of turns this long or longer...
+RESCUE_MAX_S = 12      # ... up to this long, with a gently brightened copy (measured on his 20/12 turns)
 UTT_DIR = str(rutas.cache("utterances"))
-UTT_KEEP = 30
+UTT_KEEP = 200         # every closed turn is kept (Ajustes → «Lo que oí»): the newest 200, at most UTT_MAX_BYTES
+UTT_MAX_BYTES = 50 * 1024 * 1024
 
 _out_lock = threading.Lock()
 
@@ -158,12 +164,17 @@ class Vad:
         return float(prob.reshape(-1)[0])
 
 
-def save_utterance(pcm: bytes, text: str) -> None:
-    """Keep the last UTT_KEEP utterances (16 kHz mono wav + its text) for real A/B tests."""
+def save_utterance(pcm: bytes, text: str, meta: dict | None = None) -> str:
+    """Keep every closed turn (16 kHz mono wav + its text + what each transcriber heard, json): the newest
+    UTT_KEEP, at most UTT_MAX_BYTES. Returns the file stem ("" if it could not be written)."""
     try:
         os.makedirs(UTT_DIR, exist_ok=True)
         now = time.time()
         name = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{int(now * 1000) % 1000:03d}"
+        k = 0
+        while os.path.exists(os.path.join(UTT_DIR, name + ".wav")):  # two turns in the same millisecond
+            k += 1
+            name = name[:19] + f"{k}"
         path = os.path.join(UTT_DIR, name)
         with wave.open(path + ".wav", "wb") as w:
             w.setnchannels(1)
@@ -172,15 +183,103 @@ def save_utterance(pcm: bytes, text: str) -> None:
             w.writeframes(pcm)
         with open(path + ".txt", "w", encoding="utf-8") as f:
             f.write(text + "\n")
-        wavs = sorted(x for x in os.listdir(UTT_DIR) if x.endswith(".wav"))
-        for old in wavs[:-UTT_KEEP]:
-            for ext in (".wav", ".txt"):
-                try:
-                    os.remove(os.path.join(UTT_DIR, old[:-4] + ext))
-                except OSError:
-                    pass
+        if meta:
+            with open(path + ".json", "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False)
+        wavs = sorted((x for x in os.listdir(UTT_DIR) if x.endswith(".wav")), reverse=True)
+        total, keep = 0, 0
+        for x in wavs:
+            try:
+                total += os.path.getsize(os.path.join(UTT_DIR, x))
+            except OSError:
+                continue
+            if keep >= UTT_KEEP or (total > UTT_MAX_BYTES and keep > 0):
+                for ext in (".wav", ".txt", ".json"):
+                    try:
+                        os.remove(os.path.join(UTT_DIR, x[:-4] + ext))
+                    except OSError:
+                        pass
+            else:
+                keep += 1
+        return name
     except OSError:
-        pass
+        return ""
+
+
+def brighten(pcm: bytes, k: float = 0.7) -> bytes:
+    """A first-difference pre-emphasis (y = x - k·x[-1]): Canary's empty answers on his muffled, echo-cancelled
+    voice («Hola, Aura, ¿por qué hay tanta latencia?» -> "") came back right with it (20/12)."""
+    x = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32)
+    if len(x) < 2:
+        return pcm
+    y = np.concatenate((x[:1], x[1:] - k * x[:-1]))
+    r = float(np.sqrt(np.mean(y * y))) or 1.0
+    y *= min(4.0, float(np.sqrt(np.mean(x * x))) / r)  # same loudness as before
+    return np.clip(y, -32768, 32767).astype(np.int16).tobytes()
+
+
+class HighPass:
+    """A first-order high-pass (100 Hz) over the whole stream, state kept between frames: removes rumble and
+    the low hum the voice processor leaves («Mejora de voz» on Windows). ~4 ms of CPU per second of audio."""
+
+    def __init__(self, fc: float = 100.0):
+        self.a = float(np.exp(-2 * np.pi * fc / RATE))
+        self.px = self.py = 0.0
+
+    def __call__(self, raw: bytes) -> bytes:
+        x = np.frombuffer(raw, np.int16).astype(np.float32).tolist()
+        a, px, py = self.a, self.px, self.py
+        out = [0.0] * len(x)
+        for i, v in enumerate(x):
+            py = a * (py + v - px)
+            px = v
+            out[i] = py
+        self.px, self.py = px, py
+        return np.clip(np.asarray(out, np.float32), -32768, 32767).astype(np.int16).tobytes()
+
+
+class Monitor:
+    """«Escucharme en tiempo real» on Windows: exactly what the ear gets, to the speakers (waveOut, ~60 ms), in
+    its own thread so the ear's loop never waits for the sound card. Old audio is dropped, never queued up."""
+
+    def __init__(self):
+        import audio_win
+
+        self.player = audio_win.Reproductor(RATE, os.environ.get("AURA_MONITOR_DEVICE", ""), ahead=3)
+        self.q: queue.Queue = queue.Queue(maxsize=4)
+        self.alive = True
+        threading.Thread(target=self._run, daemon=True, name="ear-monitor").start()
+
+    def put(self, raw: bytes) -> None:
+        try:
+            self.q.put_nowait(raw)
+        except queue.Full:
+            pass
+
+    def _run(self) -> None:
+        try:
+            while self.alive:
+                try:
+                    raw = self.q.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if raw is None:
+                    break
+                self.player.write(raw)
+        except OSError:
+            pass
+        finally:  # only this thread touches the device: no write can race the close
+            try:
+                self.player.close()
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        self.alive = False
+        try:
+            self.q.put_nowait(None)
+        except queue.Full:
+            pass
 
 
 def quietest_cut(rms: list[float], start: int) -> int:
@@ -249,7 +348,6 @@ class CloudSTT:
 
     def __call__(self, pcm: bytes) -> str | None:
         import base64
-        import http.client
         import io
 
         buf = io.BytesIO()
@@ -337,29 +435,48 @@ def main() -> int:
         return 1
 
     if source.startswith("file:"):  # tests: a recording played in real time
-        cmd = ["ffmpeg", "-loglevel", "error", "-re", "-i", source[5:], "-ar", str(RATE), "-ac", "1", "-f", "s16le",
-               "-"]
+        cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-re", "-i", source[5:], "-ar", str(RATE), "-ac", "1",
+               "-f", "s16le", "-"]
     elif sys.platform == "win32":  # winmm through a small pipe that behaves like parec
         cmd = [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio_win.py"),
                "captura", "--rate", str(RATE), "--device", source.removeprefix("eco:")]
-        if source.startswith("eco:"):  # echo cancelled by Windows' voice processor
-            cmd.append("--eco")
+        if source.startswith("eco:"):  # echo cancelled by Windows' voice processor (+ its noise suppressor)
+            cmd += ["--eco", "--ns", os.environ.get("AURA_MIC_NS", "1"), "--agc", os.environ.get("AURA_MIC_AGC", "0")]
     else:
         cmd = ["parec", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=30",
                "--client-name=Aura (oído)"]
         if source:
             cmd.append(f"--device={source}")
     try:
-        rec = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        rec = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as exc:
         out({"error": f"micrófono: {exc}"})
         return 1
+    hpf = HighPass() if os.environ.get("AURA_MIC_HPF") == "1" else None
+    aec = "pedida al procesador de voz de Windows" if source.startswith("eco:") else "del sistema" if source else "NO"
+    log(f"micrófono: {source or 'el de siempre'}; cancelación de eco {aec}; supresor de ruido "
+        f"{os.environ.get('AURA_MIC_NS', '1') == '1'}; corte de graves {hpf is not None}")
+
+    def capture_diag():
+        """What the capture pipe says on stderr: whether Windows' echo canceller really runs (it falls back to
+        the plain microphone when it cannot start, and that must be loud, never silent)."""
+        for line in iter(rec.stderr.readline, b""):
+            msg = line.decode("utf-8", "replace").strip()
+            if not msg:
+                continue
+            log(msg)
+            if "sin cancelación de eco" in msg:
+                out({"aec": False, "error": msg})
+            elif "cancelación de eco activa" in msg:
+                out({"aec": True})
+
+    threading.Thread(target=capture_diag, daemon=True, name="ear-capture-diag").start()
 
     ctl = {"pause": False, "end": False, "levels": LEVELS["normal"], "tts": False, "short_ok": False,
            "vocab": os.environ.get("AURA_STT_VOCAB", ""), "cloud": os.environ.get("AURA_STT_CLOUD", "conversation"),
            "engaged": False, "spectrum": False, "live_drafts": os.environ.get("AURA_EAR_LIVE", "1") != "0",
            "end_ms": _env_ms("AURA_EAR_END_MS", voice.END_MS), "think_ms": _env_ms("AURA_EAR_THINK_MS", voice.THINK_MS),
-           "max_pause_ms": _env_ms("AURA_EAR_MAX_PAUSE_MS", voice.MAX_PAUSE_MS)}
+           "max_pause_ms": _env_ms("AURA_EAR_MAX_PAUSE_MS", voice.MAX_PAUSE_MS), "monitor": False}
 
     def commands():
         for line in sys.stdin:
@@ -389,6 +506,8 @@ def main() -> int:
                 ctl["spectrum"] = bool(m["spectrum"])
             if "live_drafts" in m:
                 ctl["live_drafts"] = bool(m["live_drafts"])
+            if "monitor" in m:
+                ctl["monitor"] = bool(m["monitor"]) and sys.platform == "win32"
             for k in ("end_ms", "think_ms", "max_pause_ms"):
                 if isinstance(m.get(k), (int, float)) and not isinstance(m.get(k), bool):
                     ctl[k] = int(min(5000, max(300, m[k])))
@@ -396,7 +515,8 @@ def main() -> int:
 
     threading.Thread(target=commands, daemon=True).start()
 
-    jobs: queue.Queue = queue.Queue()  # Canary work, in order: drafts, finals, commits of a draft
+    jobs: queue.Queue = queue.Queue()  # Canary work, in order: finals, commits of a draft
+    drafts: queue.Queue = queue.Queue()  # pause drafts, on their own thread: never behind a long final decode
     finals: queue.Queue = queue.Queue()  # texts waiting for Gemini, in the same order
     lock = threading.Lock()
     live = {"key": None}  # the (utterance, last voiced hop) a draft must match to be useful
@@ -408,14 +528,25 @@ def main() -> int:
     draft_words: dict = {}  # utterance id -> words in its last draft
 
     def policy() -> str:
-        """off: Canary only. engaged: Aura is in a conversation, waiting for an answer or working (or
-        cloud=always): Gemini for every utterance. idle: open mic with nobody talking to her: Gemini only
-        for what Canary already hears as addressed to her."""
+        """off: Canary only. always (cloud=always): Gemini for every utterance, as before 20/12. engaged: Aura is
+        in a conversation, waiting for an answer or working: Gemini only when Canary's text is not good enough
+        (voice.local_ok). idle: open mic with nobody talking to her: Gemini only for what Canary already hears as
+        addressed to her and is not sure of. Never for a turn that sounded while she was speaking (her echo)."""
         if not cloud.ok or ctl["cloud"] == "off":
             return "off"
-        if ctl["cloud"] == "always" or ctl["engaged"] or ctl["short_ok"]:
+        if ctl["cloud"] == "always":
+            return "always"
+        if ctl["engaged"] or ctl["short_ok"]:
             return "engaged"
         return "idle"
+
+    def drafter():
+        while True:
+            job = drafts.get()
+            try:
+                handle(*job)
+            except Exception as exc:  # noqa: BLE001
+                out({"error": f"draft: {type(exc).__name__}: {exc}"})
 
     def transcriber():
         while True:
@@ -426,9 +557,6 @@ def main() -> int:
                 jobs.task_done()
 
     def handle(kind, key, pcm, secs, extra):
-        if kind == "save":
-            save_utterance(pcm, extra)
-            return
         if kind == "draft" and live["key"] != key:
             return  # speech went on (or the turn closed): this draft is stale
         if kind == "commit":  # the turn closed on a draft: Canary's text is known already
@@ -439,7 +567,7 @@ def main() -> int:
             text = stt_long(pcm)
         except Exception as exc:  # noqa: BLE001
             if kind == "final":
-                if (extra or {}).get("pol", {}).get("mode") == "engaged":  # Gemini may still give the text
+                if (extra or {}).get("pol", {}).get("mode") in ("engaged", "always"):  # Gemini may give it
                     finals.put((pcm, secs, None, extra.get("gfut"), bool(extra.get("part")), 0, extra["pol"]))
                 else:
                     out({"text": "", "final": True, "complete": False, "failed": True, "secs": round(secs, 2),
@@ -470,15 +598,42 @@ def main() -> int:
         finals.put((pcm, secs, text, extra.get("gfut"), bool(extra.get("part")), ms, extra.get("pol") or {}))
 
     def finalizer():
-        """Gemini's text if it arrives within CloudSTT.DEADLINE of its request, else Canary's."""
+        """Canary's text when it is good (voice.local_ok: no cloud, no wait); else Gemini's if it arrives within
+        CloudSTT.DEADLINE of its request; else Canary's. An empty Canary text is re-decoded once (brighten)."""
         while True:
             pcm, secs, local, gfut, part, ms, pol = finals.get()
             try:
                 mode = pol.get("mode", "off")
-                if gfut is None and (mode == "engaged" or (
-                        mode == "idle" and pol.get("idle_ok") and voice.for_aura(local or "", ctl["vocab"]))):
+                echo = bool(pol.get("echo"))
+                rescued = False
+                if local is not None and not local.strip() and RESCUE_MIN_S <= secs <= RESCUE_MAX_S \
+                        and pol.get("idle_ok"):
+                    t1 = time.monotonic()
+                    try:
+                        again = stt(brighten(pcm))
+                    except Exception:  # noqa: BLE001
+                        again = ""
+                    ms += int((time.monotonic() - t1) * 1000)
+                    if again.strip():
+                        local, rescued = again, True
+                good = voice.local_ok(local or "")
+                if mode == "always":
+                    want = True
+                elif mode == "off" or good or (echo and not (pol.get("barge") and not (local or "").strip())):
+                    # A good local text needs no cloud. Her own voice never goes to it: only a turn over her voice
+                    # that was clearly louder than her (a barge-in) and that Canary could not read at all.
+                    want = False
+                elif mode == "engaged":
+                    want = secs <= CLOUD_MAX_S and (bool((local or "").strip()) or bool(pol.get("idle_ok")))
+                else:  # idle
+                    want = bool(pol.get("idle_ok")) and voice.for_aura(local or "", ctl["vocab"])
+                if want and echo and secs > CLOUD_MAX_S:
+                    want = False
+                if gfut is not None and not want and mode != "always":
+                    gfut = None  # a speculative request is not waited for when Canary's text is good
+                if gfut is None and want:
                     gfut = cloud.submit(pcm)
-                elif gfut is None and mode == "idle":
+                elif gfut is None and mode != "off":
                     with cloud.lock:
                         cloud.stats["skipped"] += 1
                     cloud.report()
@@ -499,7 +654,7 @@ def main() -> int:
                     continue
                 ev = {"text": text, "secs": round(secs, 2), "final": True,
                       "complete": (not part) and voice.is_complete(text), "ms": ms, "stt": src,
-                      "local": local or ""}
+                      "local": local or "", "echo": echo, "db": pol.get("db")}
                 if gfut is not None:
                     ev["wait_ms"] = int((time.monotonic() - gfut.t0) * 1000)
                 if part:
@@ -508,9 +663,13 @@ def main() -> int:
                     ev["empty"] = True
                 if hall:
                     ev["hallucination"] = hall
+                if rescued:
+                    ev["rescued"] = True
+                ev["wav"] = save_utterance(pcm, text if src == "local" else f"{text}\n# canary: {local or ''}", {
+                    "text": text, "stt": src, "local": local or "", "cloud": g, "secs": round(secs, 2),
+                    "db": pol.get("db"), "echo": echo, "echo_frac": pol.get("echo_frac"), "mode": mode,
+                    "rescued": rescued, "hallucination": hall})
                 out(ev)
-                if text.strip():
-                    save_utterance(pcm, text if src == "local" else f"{text}\n# canary: {local or ''}")
             finally:
                 finals.task_done()
 
@@ -564,6 +723,7 @@ def main() -> int:
     threading.Thread(target=live_worker, daemon=True).start()
     threading.Thread(target=finalizer, daemon=True).start()
     threading.Thread(target=transcriber, daemon=True).start()
+    threading.Thread(target=drafter, daemon=True).start()
     out({"ready": True, "source": source or "default"})
 
     pre: list[bytes] = []
@@ -583,8 +743,20 @@ def main() -> int:
     resid = 0.002    # same, measured while Aura sounds: what is left of her voice after echo cancel
     was_tts = False
     tts_hops = 0
+    tail_until = 0.0  # her voice counts as still sounding until then (TTS_TAIL_MS after she stops)
     p_sum, p_n = 0.0, 1
+    voiced_n = echo_n = 0  # this utterance's voiced hops, and those while she sounded
+    barge_tts = False  # this utterance barged in over her voice (strong: louder than her residual)
+    e_sum, e_n = 0.0, 0  # its speech energy (hops with p >= 0.5): its level in dBFS
     spec = None  # voice.Spectrum, made when the GUI first asks for bands
+    mon = None  # Monitor while «Escucharme en tiempo real» is on (Windows)
+
+    def utt_pol(mode: str, secs_: float) -> dict:
+        """What the finalizer needs to decide about the cloud, and what the GUI needs to judge the turn."""
+        frac = echo_n / max(1, voiced_n)
+        db = round(10 * float(np.log10(max(e_sum / max(1, e_n), 1e-10))), 1) if e_n else None
+        return {"mode": mode, "idle_ok": secs_ >= 0.35 and p_sum / max(1, p_n) >= 0.5,
+                "echo": frac >= ECHO_FRAC, "echo_frac": round(frac, 2), "db": db, "barge": barge_tts}
 
     def reset_turn():
         nonlocal in_speech, run_on, pre, utt, rms_hist, draft_sent
@@ -600,6 +772,20 @@ def main() -> int:
             while (jobs.unfinished_tasks or finals.unfinished_tasks) and time.monotonic() < deadline:
                 time.sleep(0.05)
             return 0
+        if hpf is not None:
+            raw = hpf(raw)
+        if ctl["monitor"]:  # his live test: what the ear gets, to the speakers (the GUI pauses the ear too)
+            if mon is None:
+                try:
+                    mon = Monitor()
+                except Exception as exc:  # noqa: BLE001
+                    out({"error": f"escucharme: {type(exc).__name__}: {exc}"})
+                    ctl["monitor"] = False
+            if mon is not None:
+                mon.put(raw)
+        elif mon is not None:
+            mon.close()
+            mon = None
         if ctl["pause"]:
             if in_speech:
                 out({"speech": False, "dropped": True})
@@ -613,7 +799,10 @@ def main() -> int:
         rms = float(np.sqrt(np.mean(frame * frame)))
         p_raw = p
         on, off = ctl["levels"]
-        tts = ctl["tts"]
+        now_m = time.monotonic()
+        if ctl["tts"]:
+            tail_until = now_m + TTS_TAIL_MS / 1000
+        tts = ctl["tts"] or now_m < tail_until  # her voice (or its tail) may be in the mic
         if tts and not was_tts:
             resid, tts_hops = max(resid, floor), 0
         was_tts = tts
@@ -661,6 +850,9 @@ def main() -> int:
                 rms_hist = [rms] * len(utt)
                 speech_hops, cont_hops, run_off, barged = run_on, run_on, 0, False
                 p_sum, p_n = p_raw * run_on, run_on
+                voiced_n, echo_n = run_on, run_on if tts else 0
+                barge_tts = False
+                e_sum, e_n = rms * rms * run_on, run_on
                 uid += 1
                 last_voiced = len(utt)
                 live["key"] = (uid, last_voiced)
@@ -672,6 +864,11 @@ def main() -> int:
         rms_hist.append(rms)
         if p_raw >= off or run_off == 0:  # mean speech probability while talking (not the closing silence)
             p_sum, p_n = p_sum + p_raw, p_n + 1
+        if p_raw >= off:
+            voiced_n += 1
+            echo_n += 1 if tts else 0
+        if p_raw >= 0.5:
+            e_sum, e_n = e_sum + rms * rms, e_n + 1
         if p >= off:
             run_off = 0
             last_voiced = len(utt)
@@ -686,6 +883,7 @@ def main() -> int:
             cont_hops = max(0, cont_hops - 1)
         if not barged and (strong if tts else cont_hops * HOP_MS >= BARGE_MS):
             barged = True
+            barge_tts = tts  # he spoke over her, clearly louder than her residual
             out({"barge": True, "tts": tts})
 
         secs = len(utt) * HOP / RATE
@@ -708,7 +906,7 @@ def main() -> int:
         if run_off * HOP_MS >= DRAFT_MS and draft_sent != key and speech_hops * HOP_MS >= min_ms:
             draft_sent = key
             pcm = b"".join(utt)
-            jobs.put(("draft", key, pcm, len(pcm) / 2 / RATE, None))
+            drafts.put(("draft", key, pcm, len(pcm) / 2 / RATE, None))
         with lock:
             d = dict(draft) if draft["key"] == key else None
         if d:
@@ -718,7 +916,7 @@ def main() -> int:
         # One speculative cloud request per utterance, just before a finished-looking turn closes (if the
         # user goes on after it, that thought costs a 2nd call: rare this late in the pause).
         if d and d["complete"] and uid not in spec_uids and run_off * HOP_MS >= max(DRAFT_MS, budget - SPEC_LEAD_MS) \
-                and policy() == "engaged":
+                and policy() == "always":
             spec_uids.append(uid)
             del spec_uids[:-8]
             gfuts.clear()
@@ -730,7 +928,7 @@ def main() -> int:
             cut = max(1, min(cut, len(utt) - 1))
             pcm = b"".join(utt[:cut])
             out({"transcribing": True})
-            pol = {"mode": policy(), "idle_ok": len(pcm) / 2 / RATE >= 0.35 and p_sum / max(1, p_n) >= 0.5}
+            pol = utt_pol(policy(), len(pcm) / 2 / RATE)
             jobs.put(("final", None, pcm, len(pcm) / 2 / RATE, {"part": True, "pol": pol}))
             utt, rms_hist = utt[cut:], rms_hist[cut:]
             uid += 1
@@ -758,21 +956,16 @@ def main() -> int:
             gfuts.clear()
             mode = policy()
             # Idle: only real speech (>= 0.35 s, mean Silero p >= 0.5) may go to the cloud, and only if
-            # Canary hears it as addressed to Aura (decided in the finalizer).
-            pol = {"mode": mode, "idle_ok": secs >= 0.35 and p_sum / max(1, p_n) >= 0.5}
-            if d is not None and d["text"] is not None and not d["text"].strip() and mode != "engaged":
-                # Canary found no words in it (a cough, a laugh, a door): it never was a request.
+            # Canary hears it as addressed to Aura (decided in the finalizer). Echo: never.
+            pol = utt_pol(mode, secs)
+            if d is not None and d["text"] is not None and not d["text"].strip() and not pol["idle_ok"]:
+                # Canary found no words in it and it hardly sounds like speech (a cough, a laugh, a door).
                 out({"speech": False, "dropped": True, "empty": True})
             elif d is not None and d["text"] is not None:
                 out({"speech": False})
                 out({"transcribing": True})
-                if mode != "off":
-                    jobs.put(("commit", key, pcm, secs, {"local": d["text"], "gfut": gfut, "pol": pol}))
-                else:  # Canary only: its draft is the final text, at once
-                    text = d["text"]
-                    out({"text": text, "secs": secs, "final": True, "complete": voice.is_complete(text), "ms": 0,
-                         "draft": True, "stt": "local", "local": text})
-                    jobs.put(("save", None, pcm, secs, text))
+                # Canary's draft is its final text (no second decode); the finalizer decides about the cloud
+                jobs.put(("commit", key, pcm, secs, {"local": d["text"], "gfut": gfut, "pol": pol}))
             else:
                 out({"speech": False})
                 out({"transcribing": True})
