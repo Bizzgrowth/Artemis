@@ -270,6 +270,12 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       (bizzgrowth.co, cuando la web sea prioridad).
 - [x] GitHub con cuenta real (20/12): OAuth App «Aura» de la organización Bizzgrowth, Device Flow, client_id público
       Ov23liR6eyFYGZw4bzN8 en catalogo.json (sin secreto). Validado con ldikay99: repos y notificaciones.
+- [~] Códigos por correo (pedido de Jonathan, 20/12): con Gmail/Outlook conectado, cuando una vinculación o un inicio
+      de sesión pide un código enviado por correo, Aura lo busca ella misma (solo el correo de ese servicio, de los
+      últimos minutos, durante una tarea que el usuario pidió), lo escribe y sigue; nunca lo dice en voz alta ni lo
+      reenvía. Probado a mano el 20/12 con Vercel (2 códigos leídos con el conector de Gmail; Vercel conectado y
+      validado: proyectos y despliegues). Falta: acción propia «codigo» en Gmail/Outlook y que el motor la use sola.
+- [x] Vercel con cuenta real (20/12): clave «Aura» de 1 año, todos los proyectos; proyectos y despliegues leídos.
 - [ ] Microsoft: SoloPvPPro@hotmail.com no tiene directorio; Entra dice «La capacidad de crear aplicaciones fuera de
       un directorio está en desuso. Para obtener su propio directorio, puede unirse al programa para desarrolladores
       de M365 o registrarse en Azure.» Falta un directorio (Microsoft 365 de BizzGrowth o cuenta gratis de Azure).
