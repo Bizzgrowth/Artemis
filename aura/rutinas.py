@@ -30,9 +30,12 @@ Store: store.task_state("rutina:<id>", state, ...) and store.event("rutina", ...
 Windows (same lifecycle, official mechanisms; proc_win.py): select() takes sockets only, so a socket pair wakes the
 reactor; a job runs under `rutinas_worker.py exec`, which puts the command in a named Job Object (BELOW_NORMAL
 priority, no window, its own process group), enforces the time limit even if Aura is gone (rc 124) and writes the
-exit code; cancel/timeout = TerminateJobObject (the whole tree at once: there is no polite TERM for a windowless
-tree). Exits are waited for on threads (no pidfd), logs and folders are sampled (no inotify), commands run in
-PowerShell, installs use winget (user scope first), Descargas = FOLDERID_Downloads.
+exit code; the worker is started through a launcher that exits at once, so it is not Aura's descendant and
+`taskkill /T` (arrancar.py's restart) does not reach it; comando's warm shell host survives the same way and the
+commands it was running are adopted after a restart (Manager.adopt_shells); cancel/timeout = TerminateJobObject (the
+whole tree at once: there is no polite TERM for a windowless tree). Exits are waited for on threads (no pidfd), logs
+and folders are sampled (no inotify), commands run in PowerShell, installs use winget (user scope first), Descargas
+= FOLDERID_Downloads.
 """
 
 from __future__ import annotations
@@ -270,6 +273,100 @@ def _activity(pids: list[int]) -> int:
 def _alive(pid: int, start: int | None) -> bool:
     st = _starttime(pid)
     return st is not None and (start is None or st == start)
+
+
+# Windows: a job's worker must not be Aura's child. Restarting her (arrancar.py reiniciar) is `taskkill /T /F`, which
+# stops every process whose parent chain leads to her: the worker and its command went with her. A launcher that
+# exits at once leaves the worker without a living parent (and outside Aura's Job Object when that job allows it).
+_LAUNCH = ("import json,subprocess,sys\n"
+           "a=json.loads(sys.argv[1])\n"
+           "for f in (a['flags']|0x01000000,a['flags']):\n"  # CREATE_BREAKAWAY_FROM_JOB if allowed
+           " try:\n"
+           "  p=subprocess.Popen(a['argv'],stdin=subprocess.DEVNULL,stdout=2,stderr=2,cwd=a['cwd'],creationflags=f,"
+           "close_fds=True)\n"
+           "  break\n"
+           " except OSError as e:\n"
+           "  err=e\n"
+           "else:\n"
+           " print('ERR',err,flush=True)\n"
+           " sys.exit(1)\n"
+           "print(p.pid,flush=True)\n")
+
+
+def _base_python() -> str:
+    """The interpreter itself, console build (a venv's python.exe is a launcher: one process more)."""
+    base = Path(getattr(sys, "_base_executable", "") or sys.executable)
+    exe = base.with_name("python.exe")
+    return str(exe if exe.exists() else base)
+
+
+def _launch_win(argv: list[str], out_fd: int, cwd: str, env: dict) -> int:
+    """Start argv (output to out_fd) through the launcher; -> its pid. OSError if it could not start."""
+    try:
+        r = subprocess.run([_base_python(), "-I", "-S", "-c", _LAUNCH,
+                            json.dumps({"argv": argv, "cwd": cwd, "flags": proc_win.BACKGROUND})],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=out_fd, env=env, cwd=cwd,
+                           creationflags=proc_win.CREATE_NO_WINDOW, timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        raise OSError("el lanzador no respondió") from exc
+    out = r.stdout.decode("utf-8", "replace").strip()
+    if r.returncode != 0 or not out.isdigit():
+        raise OSError(out.removeprefix("ERR").strip() or f"el lanzador falló ({r.returncode})")
+    return int(out)
+
+
+def _kill_tree_since(root: int, root_start: int | None, since: int) -> int:
+    """Windows: stop `root` (if it is still the process that started at root_start) and its descendants younger than
+    `since` (what one command of a long-lived shell started, not what earlier commands opened), through a Job Object.
+    A process may start a child between the snapshot and its own end: the tree is looked at again until two looks
+    in a row find nothing new. -> processes stopped."""
+    now_start = proc_win.start_time(root) if root else None
+    if not root or (now_start is not None and root_start and now_start != root_start):  # another process now
+        return 0
+    killed: set[int] = set()
+    calm = 0
+    for _ in range(100):
+        kids: dict[int, list[int]] = {}
+        for pid, ppid, _exe in proc_win.processes():
+            kids.setdefault(ppid, []).append(pid)
+        born = {root: root_start or now_start or 0}
+        tree = [root] if now_start is not None else []
+        todo = [root]
+        while todo:
+            cur = todo.pop()
+            for k in kids.get(cur, []):
+                kt = proc_win.start_time(k)
+                if k in born or kt is None or kt < since or (born[cur] and kt < born[cur]):  # older: a reused pid
+                    continue
+                born[k] = kt
+                tree.append(k)
+                todo.append(k)
+        new = [q for q in tree if q not in killed]
+        if not new:
+            calm += 1
+            if calm >= 2:
+                break
+            time.sleep(0.03)
+            continue
+        calm = 0
+        job = proc_win.Job(below_normal=False)
+        try:
+            for pid in new:
+                h = proc_win.k32.OpenProcess(proc_win.PROCESS_TERMINATE | proc_win.PROCESS_SET_QUOTA, False, pid)
+                if not h:
+                    continue
+                try:
+                    job.assign(h)
+                except OSError:
+                    proc_win.k32.TerminateProcess(h, 1)
+                finally:
+                    proc_win.k32.CloseHandle(h)
+            job.terminate(1)
+        finally:
+            job.close()
+        killed.update(new)
+        time.sleep(0.03)
+    return len(killed)
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][0-9A-Za-z]")
@@ -511,6 +608,12 @@ class _Notifier:
             self.q.append(item)
             self.cv.notify()
 
+    def barrier(self, timeout: float) -> bool:
+        """Wait until everything pushed before this call has been delivered (or timeout)."""
+        ev = threading.Event()
+        self.push(("barrier", None, None, None, ev, False, None))
+        return ev.wait(timeout)
+
     def _run(self) -> None:
         while not self.stop:
             with self.cv:
@@ -534,6 +637,9 @@ class _Notifier:
 
     def _deliver(self, it: tuple) -> None:
         what, rid, kind, text, data, urgent, cb = it
+        if what == "barrier":
+            data.set()
+            return
         if what == "listen":
             self._call(_LISTENER, rid, kind, text, data)
             return
@@ -635,7 +741,8 @@ class Manager:
         self.thread = threading.Thread(target=self._loop, name="rutinas-reactor", daemon=True)
         self._load()
         self.thread.start()
-        self.call(self._startup, wait=True)
+        self.call(self._startup, wait=True, timeout=120)  # a loaded machine is slow, not broken
+        self.notify.barrier(60)  # what the re-attach said (the engine's background commands) has been delivered
 
     # ---- reactor plumbing
     def log(self, msg: str) -> None:
@@ -777,8 +884,10 @@ class Manager:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump({"next": nxt, "items": items}, f, ensure_ascii=False)
             os.replace(tmp, self.table_path)
-        except OSError as exc:
+        except OSError as exc:  # Windows: someone was reading it (no FILE_SHARE_DELETE): try again shortly
             self.log(f"guardar: {exc}")
+            self.dirty = True
+            self.saved_at = time.time() - 1.8
 
     def new_id(self, prefix: str) -> str:
         with self.lock:
@@ -856,6 +965,11 @@ class Manager:
     def _startup(self) -> None:
         if self.ino:
             self._watch_dir(str(self.jobs_dir), self._on_jobs_dir)
+        if WINDOWS:
+            try:
+                self.adopt_shells()
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"adoptar comandos: {exc}")
         for rec in sorted(self.items.values(), key=lambda r: r.get("created", 0)):
             try:
                 if rec["type"] == "job":
@@ -994,13 +1108,54 @@ class Manager:
         self.call(add)
         return rid
 
+    SHELL_REC = ".anfitrion.json"  # desktop_windows.SHELL_REC: the record a shell host writes for its command
+
+    def adopt_shells(self) -> int:
+        """Windows: the commands of comando's warm shell (desktop_windows.SHELL_HOST) that an Aura restart left
+        running. Each host writes its command's record (<id>.anfitrion.json: pid + start of the host, log, .rc,
+        what to stop) as it hands the command over, and removes it when the command ends with Aura there; a record
+        still on disk is one Aura did not see end. It becomes a job of kind fondo, re-attached like any other
+        (_startup): the engine adopts it, gives its result, and «para» (cancel) stops it. From the reactor."""
+        n = 0
+        for f in sorted(self.jobs_dir.glob("*" + self.SHELL_REC)):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                rid = str(d["id"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if rid in self.items:
+                self.items[rid].setdefault("anf", str(f))
+                continue
+            cmd = str(d.get("cmd") or "")
+            self.items[rid] = {
+                "id": rid, "type": "job", "kind": FONDO, "name": _short(cmd, 50), "cmd": cmd, "argv": [],
+                "cwd": str(d.get("cwd") or HOME), "timeout": float(d.get("timeout") or 30), "notify": "none",
+                "pattern": None, "env": {}, "category": "command_modify", "idle": None, "idle_kill": None,
+                "task": None, "state": "running", "created": float(d.get("started") or time.time()),
+                "started": float(d.get("started") or time.time()), "last_out": time.time(), "keep_children": True,
+                "proto": False, "bytes": 0, "offset": 0, "matches": 0, "pid": d.get("pid"),
+                "start_ticks": d.get("start_ticks"), "log": d.get("log"), "rc_path": d.get("rc_path"),
+                "shell": d.get("shell") or {}, "texto": str(d.get("texto") or cmd)[:200], "anf": str(f)}
+            m = re.fullmatch(r"[a-z]+(\d+)", rid)
+            with self.lock:
+                if m and int(m.group(1)) >= self.next_n:
+                    self.next_n = int(m.group(1)) + 1
+            n += 1
+        if n:
+            self.save_now = True
+        return n
+
     def _pump(self) -> None:
         """Queued jobs start while fewer than MAX_RUNNING run. The engine's commands (kind fondo) never wait: the
         user is waiting for them (they only become background work after fondo_s) and they do not count."""
-        running = sum(1 for r in self.items.values() if r["type"] == "job" and r["state"] == "running"
-                      and r.get("kind") != FONDO)
+        def launching(r):  # Windows: being started (_spawn_win): not again, and it counts as running
+            return bool((self.rt.get(r["id"]) or {}).get("launching"))
+        running = sum(1 for r in self.items.values() if r["type"] == "job" and r.get("kind") != FONDO
+                      and (r["state"] == "running" or r["state"] == "queued" and launching(r)))
         for rec in sorted((r for r in self.items.values() if r["type"] == "job" and r["state"] == "queued"),
                           key=lambda r: r["created"]):
+            if launching(rec):
+                continue
             if rec.get("kind") == FONDO:
                 self._spawn(rec)
                 continue
@@ -1065,9 +1220,11 @@ class Manager:
 
     def _spawn_win(self, rec: dict, rt: dict, logp: Path, rcp: Path, cwd: str) -> None:
         """Windows: `rutinas_worker.py exec` runs the command in a named Job Object (the whole tree stops at once,
-        BELOW_NORMAL priority, no window, the time limit holds even if Aura is gone, exit code to rcp). Its end
-        is waited for on a thread (the pidfd of Linux); its log, appended through an append-only handle, is read
-        every second (no inotify)."""
+        BELOW_NORMAL priority, no window, the time limit holds even if Aura is gone, exit code to rcp), started
+        through _launch_win so that restarting Aura (taskkill /T) does not stop it; the launcher (one Python start)
+        runs on an I/O thread, never on the reactor, and the job stays queued until it is running. Its end is waited
+        for on a thread (the pidfd of Linux); its log, appended through an append-only handle, is read every second
+        (no inotify)."""
         rid = rec["id"]
         name = f"Local\\AuraRutina-{os.getpid()}-{rid}-{time.time_ns()}"
         argv = [PY, "-I", str(WORKER), "exec", "--rc", str(rcp), "--job", name, "--timeout", str(int(rec["timeout"]))]
@@ -1076,24 +1233,52 @@ class Manager:
             fd = proc_win.open_append(logp)
         except OSError:
             fd = os.open(logp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_BINARY, 0o600)
-        try:
-            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, cwd=cwd,
-                                 env=self._env(rec.get("env")), creationflags=proc_win.BACKGROUND, close_fds=True)
-        except OSError as exc:
-            os.close(fd)
-            self._finish(rec, None, error=f"no se pudo lanzar: {exc}")
+        env = self._env(rec.get("env"))
+        rt["launching"] = True
+
+        def launch():
+            pid, err = None, None
+            try:
+                pid = _launch_win(argv, fd, cwd, env)
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
+                os.close(fd)
+            self.call(self._launched, rid, name, pid, err, wait=False)
+        self.pool.submit(launch)
+
+    def _launched(self, rid: str, name: str, pid: int | None, err) -> None:
+        """Windows: the worker of a job is running (or could not start); from the reactor."""
+        rec = self.items.get(rid)
+        rt = self.rt.get(rid)
+        if rt is not None:
+            rt.pop("launching", None)
+        if rec is None or rt is None or rec["state"] != "queued":
+            if pid:  # forgotten meanwhile: do not leave it running
+                self._terminate_win_later(pid, name)
             return
-        os.close(fd)
-        rt["popen"] = p
-        _WIN_JOBS[p.pid] = name
-        rec.update(pid=p.pid, job_name=name, start_ticks=_starttime(p.pid), started=time.time(),
-                   last_out=time.time())
-        threading.Thread(target=lambda: (p.wait(), self.call(self._on_exit, rid, wait=False)), daemon=True,
-                         name=f"rutinas-{rid}").start()
+        if pid is None:
+            self._finish(rec, None, error=f"no se pudo lanzar: {err}")
+            return
+        _WIN_JOBS[pid] = name
+        rec.update(pid=pid, job_name=name, start_ticks=_starttime(pid), started=time.time(), last_out=time.time())
+        proc_win.on_exit(pid, lambda: self.call(self._on_exit, rid, wait=False), f"rutinas-{rid}")
         rt["act"] = None
         self._set_state(rec, "running", f"«{rec['name']}» en curso")
         self._arm_job_timers(rec)
         rt["log_t"] = self.later(1.0, self._win_tail, rid)
+        if rec.get("cancel_req"):  # «para» while it was being started
+            self._kill(rec)
+
+    def _terminate_win_later(self, pid: int, name: str, tries: int = 6) -> None:
+        """A worker nobody wants any more: its job (once the worker has made it) and the worker."""
+        _WIN_JOBS[pid] = name
+        self._terminate_win(pid, _starttime(pid), worker=False)
+        if tries and proc_win.alive(pid):
+            self.later(0.5, self._terminate_win_later, pid, name, tries - 1)
+        else:
+            self._terminate_win(pid, _starttime(pid))
+            _WIN_JOBS.pop(pid, None)
 
     def _win_tail(self, rid: str) -> None:
         """Windows: read a running job's new output (inotify does this on Linux)."""
@@ -1285,6 +1470,11 @@ class Manager:
 
     def _kill(self, rec: dict, sig_first=signal.SIGTERM) -> None:
         pid = rec.get("pid")
+        if WINDOWS and rec.get("shell"):  # comando's shell host (adopt_shells): the PowerShell and what this command
+            sh = rec["shell"]  # started; the host then writes the exit code and ends (stopped later if not)
+            _kill_tree_since(int(sh.get("ps") or 0), sh.get("ps_start"), int(sh.get("since") or 0))
+            self.later(KILL_GRACE, self._kill_hard, rec["id"], pid, rec.get("start_ticks"))
+            return
         if WINDOWS:  # the job's whole tree at once; the worker stays to write the exit code (killed later if not)
             if pid and (_alive(pid, rec.get("start_ticks")) or session_pids(pid)):
                 self._terminate_win(pid, rec.get("start_ticks"), worker=False)
@@ -1406,11 +1596,12 @@ class Manager:
             except OSError:
                 pass
             rec["log"] = None
-        if rec.get("rc_path"):
-            try:
-                os.unlink(rec["rc_path"])
-            except OSError:
-                pass
+        for f in (rec.get("rc_path"), rec.get("anf")):
+            if f:
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
         if WINDOWS:
             _WIN_JOBS.pop(rec.get("pid"), None)
         rt.pop("popen", None)
@@ -1443,7 +1634,9 @@ class Manager:
                     continue
                 if rec["type"] == "job":
                     rec["cancel_req"] = True
-                    if rec["state"] == "queued":
+                    if rec["state"] == "queued" and (self.rt.get(rec["id"]) or {}).get("launching"):
+                        pass  # being started: stopped as soon as it runs (_launched)
+                    elif rec["state"] == "queued":
                         self._finish(rec, None)
                     else:
                         self._kill(rec)

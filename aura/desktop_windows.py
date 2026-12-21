@@ -2504,13 +2504,26 @@ def _kill(p) -> None:
 # as it is printed, then a line with the session's own mark and the exit code. Each command runs in its own
 # scope from its folder; the environment variables it changes are put back. Stopping a command (_cancel or
 # timeout) kills the shell and what the command started (not what earlier commands opened); a new shell is
-# warmed for the next one. A command that arrives while another runs gets a short-lived PowerShell.
+# warmed for the next one. A command that arrives while another runs gets a shell of its own (started cold),
+# closed when it ends.
+#
+# Surviving an Aura restart (arrancar.py reiniciar = `taskkill /T /F` on her, a crash, an update): the shell is not
+# her child. SHELL_HOST (below; written to rutas.RUN) starts it: Aura runs the host through a launcher that exits at
+# once, so the host's parent no longer exists and `taskkill /T` (which follows parent pids) does not reach it; it
+# also breaks away from her Job Object when that job allows it. The host passes command lines in and output out as
+# they come (two pipe hops, well under a millisecond: the warm shell stays as fast). If Aura goes away while a
+# command runs (her ends of the pipes close), the host keeps it running, writes its output to the routine's log
+# and its exit code to the routine's .rc file (each command is a rutinas record: Manager.adopt, re-attached after
+# the restart like any job, «para» included), stops it at its time limit, then ends with its PowerShell. An idle
+# host whose Aura went away just ends: nothing is left behind.
 PS_HOST = r"""$ErrorActionPreference='Continue'
 __PRELUDE__
 $__aura_in = New-Object IO.Pipes.AnonymousPipeClientStream('In', '__HANDLE__')
 $__aura_in = New-Object IO.StreamReader($__aura_in, (New-Object Text.UTF8Encoding($false)))
 $__aura_nl = [Environment]::NewLine
 function __aura_text($b) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)) }
+[Console]::Out.Write('__MARK__-LISTA' + $__aura_nl)
+[Console]::Out.Flush()
 while ($true) {
   $__aura_l = $__aura_in.ReadLine()
   if ($null -eq $__aura_l) { break }
@@ -2547,25 +2560,555 @@ while ($true) {
 """
 
 
-class _Shell:
-    """The warm PowerShell of this Aura session (see PS_HOST). Thread-safe; one command at a time."""
+SHELL_HOST = r'''"""Aura's warm-shell host. Written by desktop_windows.py (SHELL_HOST), which explains it: edit there.
 
-    def __init__(self):
-        self.busy = threading.Lock()  # held while a command runs (another one meanwhile gets a short-lived
-        # PowerShell) or, for a moment, while warm() starts the shell
-        self.cond = threading.Condition()  # guards p, w, buf, live, eof
-        self.p = None
+    python -I -S aura_shell_host.py lanzar <aura dir> <mark> <PowerShell command line, base64 (with __HANDLE__)>
+
+lanzar (builtins only: every cold start pays for it) starts the PowerShell and the host at the same time (the host's
+Python starts while the PowerShell loads), hands them their pipes and exits: neither is anybody's child then.
+anfitrion says "@@AURA-W <its pid> <its start> <PowerShell pid> <its start>" and relays: each line from Aura
+("<folder b64> <command b64> <meta b64 JSON>") goes to the PowerShell, its output goes to Aura. meta: t (time
+limit, s), since (FILETIME the command began), log / rc (the routine's files, written only if Aura goes away).
+"""
+import os
+import sys
+
+NO_WINDOW, NEW_GROUP, BREAKAWAY = 0x08000000, 0x200, 0x01000000
+
+
+class _Startup:  # what _winapi.CreateProcess reads (subprocess.STARTUPINFO without importing subprocess)
+    dwFlags, wShowWindow = 0x100, 0  # STARTF_USESTDHANDLES
+
+    def __init__(self, std, inherit):
+        self.hStdInput, self.hStdOutput, self.hStdError = std
+        self.lpAttributeList = {"handle_list": sorted(set(inherit) | set(std))}  # these handles, no others
+
+
+def _cmdline(args) -> str:  # subprocess.list2cmdline
+    out = []
+    for a in args:
+        if a and not any(c in a for c in ' \t"'):
+            out.append(a)
+            continue
+        s, bs = '"', 0
+        for c in a:
+            if c == "\\":
+                bs += 1
+            elif c == '"':
+                s, bs = s + "\\" * (bs * 2 + 1) + '"', 0
+            else:
+                s, bs = s + "\\" * bs + c, 0
+        out.append(s + "\\" * (bs * 2) + '"')
+    return " ".join(out)
+
+
+def _create(app, line, si, flags):
+    """CreateProcess, out of Aura's Job Object when that job allows it. -> (process handle, pid)."""
+    import _winapi
+    err = None
+    for f in (flags | BREAKAWAY, flags):
+        try:
+            hp, ht, pid, _tid = _winapi.CreateProcess(app, line, None, None, True, f, None, None, si)
+            _winapi.CloseHandle(ht)
+            return hp, pid
+        except OSError as exc:
+            err = exc
+    raise err
+
+
+def lanzar() -> int:
+    import _winapi
+    import binascii
+    import msvcrt
+    try:
+        null = msvcrt.get_osfhandle(os.open(os.devnull, os.O_RDWR))
+        cmd_r, cmd_w = _winapi.CreatePipe(None, 0)  # command lines to the PowerShell
+        out_r, out_w = _winapi.CreatePipe(None, 0)  # its output
+        aura_in, aura_out = msvcrt.get_osfhandle(0), msvcrt.get_osfhandle(1)
+        for h in (null, cmd_r, cmd_w, out_r, out_w, aura_in, aura_out):
+            os.set_handle_inheritable(h, True)
+        line = binascii.a2b_base64(sys.argv[4]).decode("utf-8").replace("__HANDLE__", str(cmd_r))
+        hp, ps = _create(None, line, _Startup((null, out_w, out_w), [cmd_r]), NO_WINDOW)
+        os.set_handle_inheritable(hp, True)
+        host = [sys.executable, "-I", "-S", sys.argv[0], "anfitrion", *sys.argv[2:4], str(cmd_w), str(out_r),
+                str(hp), str(ps)]
+        try:
+            hh, _pid = _create(sys.executable, _cmdline(host),
+                               _Startup((aura_in, aura_out, null), [cmd_w, out_r, hp]), NO_WINDOW | NEW_GROUP)
+        except OSError:
+            _winapi.TerminateProcess(hp, 1)
+            raise
+        _winapi.CloseHandle(hh)
+        return 0
+    except OSError as exc:
+        os.write(1, f"@@AURA-W-ERROR {exc}\n".encode("utf-8", "replace"))
+        return 1
+
+
+def kill_tree(proc_win, root: int, since: int) -> None:
+    """The PowerShell and what the current command started (younger than `since`), through a Job Object; looked at
+    again until two looks in a row find nothing new (a child started between the snapshot and its parent's end)."""
+    import time
+    killed: set = set()
+    calm = 0
+    for _ in range(100):
+        kids: dict = {}
+        for pid, ppid, _exe in proc_win.processes():
+            kids.setdefault(ppid, []).append(pid)
+        tree, todo, born = [root], [root], {root: proc_win.start_time(root) or 0}
+        while todo:
+            cur = todo.pop()
+            for k in kids.get(cur, []):
+                kt = proc_win.start_time(k)
+                if k in born or kt is None or kt < since or (born[cur] and kt < born[cur]):
+                    continue
+                born[k] = kt
+                tree.append(k)
+                todo.append(k)
+        new = [q for q in tree if q not in killed]
+        if not new:
+            calm += 1
+            if calm >= 2:
+                return
+            time.sleep(0.03)
+            continue
+        calm = 0
+        job = proc_win.Job(below_normal=False)
+        try:
+            for pid in new:
+                h = proc_win.k32.OpenProcess(0x0101, False, pid)  # PROCESS_TERMINATE | PROCESS_SET_QUOTA
+                if not h:
+                    continue
+                try:
+                    job.assign(h)
+                except OSError:
+                    proc_win.k32.TerminateProcess(h, 1)
+                finally:
+                    proc_win.k32.CloseHandle(h)
+            job.terminate(1)
+        finally:
+            job.close()
+        killed.update(new)
+        time.sleep(0.03)
+
+
+def anfitrion() -> int:
+    import base64
+    import json
+    import msvcrt
+    import re
+    import threading
+    import time
+    import _winapi
+    sys.path.insert(0, sys.argv[2])
+    import proc_win
+    for fd in (0, 1):  # bytes as they are (a text-mode fd would turn \n into \r\n)
+        msvcrt.setmode(fd, os.O_BINARY)
+    mark = sys.argv[3].encode()
+    end = re.compile(rb"(?:\r?\n)?" + re.escape(mark) + rb" (-?\d+)\r?\n")
+    w = msvcrt.open_osfhandle(int(sys.argv[4]), os.O_WRONLY | os.O_BINARY)
+    ps_out = msvcrt.open_osfhandle(int(sys.argv[5]), os.O_RDONLY | os.O_BINARY)
+    hp, ps_pid = int(sys.argv[6]), int(sys.argv[7])
+    for h in (int(sys.argv[4]), int(sys.argv[5]), hp):  # ours only: not for the programs we might start
+        os.set_handle_inheritable(h, False)
+    me = os.getpid()
+    os.write(1, f"@@AURA-W {me} {proc_win.start_time(me)} {ps_pid} {proc_win.start_time(ps_pid)}\n".encode())
+    me_start, ps_start = proc_win.start_time(me), proc_win.start_time(ps_pid)
+    ready = mark + b"-LISTA"
+    lock = threading.Lock()
+    s = {"cur": None, "gone": False, "w": w, "ready": None, "pre": b""}
+
+    def close_cmd():  # the PowerShell reads end-of-file and ends (after the command it is running)
+        if s["w"] >= 0:
+            try:
+                os.close(s["w"])
+            except OSError:
+                pass
+            s["w"] = -1
+
+    def unlink(path):
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def record(c):
+        """The routine record of this command, on disk before Aura could need it: after a restart rutinas adopts
+        every record it finds (pid + start, log, .rc, what to stop). Removed when the command ends with Aura here."""
+        m = c["meta"]
+        if not m.get("rec") or c.get("done"):
+            return
+        rec = {"id": m.get("id"), "cmd": c["cmd"], "texto": c["cmd"][:200], "cwd": c["cwd"],
+               "timeout": float(m.get("t") or 30), "started": time.time(), "pid": me, "start_ticks": me_start,
+               "log": m.get("log"), "rc_path": m.get("rc"),
+               "shell": {"ps": ps_pid, "ps_start": ps_start, "since": int(m.get("since") or 0)}}
+        try:
+            tmp = m["rec"] + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as g:
+                json.dump(rec, g, ensure_ascii=False)
+            os.replace(tmp, m["rec"])
+        except OSError:
+            pass
+        with lock:
+            late = c.get("done")
+        if late:  # it ended (with Aura here) while this was being written
+            unlink(m["rec"])
+
+    def to_log(c, data: bytes):
+        if c["log"] is None:
+            if not c["meta"].get("log"):
+                return
+            try:
+                c["log"] = open(c["meta"]["log"], "ab")
+            except OSError:
+                c["meta"]["log"] = None
+                return
+        try:
+            c["log"].write(data)
+            c["log"].flush()
+        except OSError:
+            pass
+
+    def finish(c, rc: int, tail: int = 0):  # the command ended with Aura gone: its output and exit code on disk
+        to_log(c, b"" if c["log"] is not None else bytes(c["buf"]))
+        f, c["log"] = c["log"], None
+        if f is not None:
+            try:
+                if tail:  # the end mark is not output
+                    f.truncate(max(0, f.tell() - tail))
+                f.close()
+            except OSError:
+                pass
+        if c["meta"].get("rc"):
+            try:
+                tmp = c["meta"]["rc"] + ".tmp"
+                with open(tmp, "w") as g:
+                    g.write(f"{rc}\n")
+                os.replace(tmp, c["meta"]["rc"])
+            except OSError:
+                pass
+
+    def watchdog(c):  # the time limit holds without Aura too (Linux: timeout -k 5); it counts from when the
+        limit = float(c["meta"].get("t") or 30)  # PowerShell could start the command (loading it is not the command)
+        while True:
+            with lock:
+                if s["cur"] is not c:
+                    return
+                begun = max(c["t0"], s["ready"]) if s["ready"] is not None else None
+            left = (begun + limit - time.monotonic()) if begun is not None else 1.0
+            if left <= 0:
+                break
+            time.sleep(min(left, 1.0))
+        with lock:
+            if s["cur"] is not c:
+                return
+            c["rc"] = 124
+            to_log(c, f"\nTiempo agotado ({limit:g} s): lo paro.\n".encode())
+        kill_tree(proc_win, ps_pid, int(c["meta"].get("since") or 0))
+
+    def went_away():  # Aura closed or died: finish the running command on our own, or end now
+        with lock:
+            if s["gone"]:
+                return
+            s["gone"] = True
+            c = s["cur"]
+            if c is None:
+                close_cmd()
+                return
+            to_log(c, bytes(c["buf"]))
+        threading.Thread(target=watchdog, args=(c,), daemon=True).start()
+
+    def from_aura():
+        pend = b""
+        while True:
+            try:
+                chunk = os.read(0, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                break
+            pend += chunk
+            while b"\n" in pend:
+                line, pend = pend.split(b"\n", 1)
+                f = line.strip().split(b" ")
+                try:
+                    meta = json.loads(base64.b64decode(f[2])) if len(f) > 2 else {}
+                except ValueError:
+                    meta = {}
+                try:
+                    cwd, cmd = (base64.b64decode(x).decode("utf-8", "replace") for x in (f[0], f[1]))
+                except (ValueError, IndexError):
+                    cwd, cmd = "", ""
+                c = {"meta": meta, "buf": bytearray(), "t0": time.monotonic(), "log": None, "rc": None, "cmd": cmd,
+                     "cwd": cwd}
+                with lock:
+                    s["cur"] = c
+                    fd = s["w"]
+                try:
+                    os.write(fd, f[0] + b" " + (f[1] if len(f) > 1 else b"") + b"\n")
+                except OSError:
+                    pass  # the PowerShell is gone: its end of output tells Aura
+                record(c)  # after handing it over: the command does not wait for the disk
+        went_away()
+
+    def from_shell():
+        while True:
+            try:
+                chunk = os.read(ps_out, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                return
+            out, done = chunk, None
+            with lock:  # first our state (the command ended?), then Aura: once she has the end, it is ended here
+                if s["ready"] is None:  # the PowerShell's first line: it can run commands from now on
+                    s["pre"] += chunk
+                    i = s["pre"].find(ready)
+                    if i < 0:
+                        s["pre"] = s["pre"][-4096:]
+                        chunk = b""
+                    else:
+                        s["ready"] = time.monotonic()
+                        j = s["pre"].find(b"\n", i)
+                        chunk = s["pre"][j + 1:] if j >= 0 else b""
+                        s["pre"] = b""
+                c = s["cur"]
+                if c is not None and chunk:
+                    c["buf"] += chunk
+                    if s["gone"]:
+                        to_log(c, chunk)
+                    m = end.search(c["buf"], max(0, len(c["buf"]) - len(chunk) - len(mark) - 16))
+                    if m is not None:
+                        s["cur"] = None
+                        if s["gone"]:
+                            finish(c, int(m.group(1)), len(c["buf"]) - m.start())
+                            close_cmd()
+                        else:
+                            c["done"] = True
+                            done = (c, int(m.group(1)), m.start())
+                    elif len(c["buf"]) > 400_000:
+                        del c["buf"][:len(c["buf"]) - 200_000]
+                gone = s["gone"]
+            if not gone:
+                try:
+                    os.write(1, out)
+                except OSError:
+                    went_away()
+                    if done is not None:  # Aura went before she had its end: keep it for the next one
+                        c, rc, at = done
+                        with lock:
+                            c["buf"], c["done"] = c["buf"][:at], False
+                            finish(c, rc)
+                        record(c)
+                        done = None
+            if done is not None:  # Aura has its result: nothing to adopt after a restart
+                unlink(done[0]["meta"].get("rec"))
+
+    threading.Thread(target=from_aura, daemon=True).start()
+    pump = threading.Thread(target=from_shell, daemon=True)
+    pump.start()
+    _winapi.WaitForSingleObject(hp, _winapi.INFINITE)
+    code = _winapi.GetExitCodeProcess(hp)
+    pump.join(0.5)  # its last output; a program the command left running may keep the pipe open: not waited for
+    with lock:
+        c, s["cur"] = s["cur"], None
+        if c is not None and s["gone"]:  # the command ended the shell (exit N) or it was stopped
+            finish(c, c["rc"] if c["rc"] is not None else code)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(lanzar() if sys.argv[1] == "lanzar" else anfitrion())
+'''
+
+
+def _host_python() -> str:
+    """The interpreter itself (a venv's python.exe is a launcher that would put one more process in between), its
+    console build (no window: CREATE_NO_WINDOW)."""
+    from pathlib import Path
+    base = Path(getattr(sys, "_base_executable", "") or sys.executable)
+    exe = base.with_name("python.exe")
+    return str(exe if exe.exists() else base)
+
+
+def _host_file() -> str:
+    import hashlib
+    import rutas
+    rutas.RUN.mkdir(parents=True, exist_ok=True)
+    data = SHELL_HOST.encode("utf-8")
+    # named by its content: two Auras of different versions (an update, the tests) never start each other's host
+    path = rutas.RUN / f"aura_shell_host_{hashlib.sha256(data).hexdigest()[:12]}.py"
+    try:
+        same = path.read_bytes() == data
+    except OSError:
+        same = False
+    if not same:
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    return str(path)
+
+
+def _rutina_nueva() -> dict | None:
+    """A routine record for the next command, when the routines reactor runs (the app; not tests or the bench): its
+    id and the files the host writes if Aura goes away while it runs."""
+    rut = sys.modules.get("rutinas")
+    mgr = getattr(rut, "_MGR", None) if rut is not None else None
+    if mgr is None or not hasattr(mgr, "adopt_shells"):
+        return None
+    try:
+        rid = mgr.new_id("c")
+    except Exception:  # noqa: BLE001
+        return None
+    d = mgr.jobs_dir
+    return {"id": rid, "log": str(d / f"{rid}.log"), "rc": str(d / f"{rid}.rc"), "rec": str(d / f"{rid}{SHELL_REC}")}
+
+
+SHELL_REC = ".anfitrion.json"  # a command's record, written by its host (rutinas.Manager.adopt_shells reads them)
+
+
+def _kill_command_tree(root: int, since: int) -> None:
+    """Stop `root` (a shell) and what one command started (its descendants younger than `since`; not what earlier
+    commands opened), deterministically: a process may start a child between the snapshot and its own end, so the
+    tree is looked at again until two looks in a row find nothing new (already-stopped processes still dying on a
+    loaded machine are not waited for). Each round stops its processes at once through a Job Object."""
+    import proc_win
+    killed: set = set()
+    calm = 0
+    for _ in range(100):
+        kids: dict = {}
+        for q in st.process_table():
+            kids.setdefault(q["ppid"], []).append(q["pid"])
+        tree, todo, born = [root], [root], {root: (st.process_times(root) or (0, 0))[0]}
+        while todo:
+            cur = todo.pop()
+            for k in kids.get(cur, []):
+                kt = st.process_times(k)
+                if k in born or kt is None or kt[0] < since or (born[cur] and kt[0] < born[cur]):
+                    continue  # started before this command (not its doing), or a reused pid
+                born[k] = kt[0]
+                tree.append(k)
+                todo.append(k)
+        new = [q for q in tree if q not in killed]
+        if not new:
+            calm += 1
+            if calm >= 2:
+                return
+            time.sleep(0.03)
+            continue
+        calm = 0
+        job = proc_win.Job(below_normal=False)
+        try:
+            for q in new:
+                h = proc_win.k32.OpenProcess(proc_win.PROCESS_TERMINATE | proc_win.PROCESS_SET_QUOTA, False, q)
+                if not h:
+                    continue
+                try:
+                    job.assign(h)
+                except OSError:
+                    proc_win.k32.TerminateProcess(h, 1)
+                finally:
+                    proc_win.k32.CloseHandle(h)
+            job.terminate(1)
+        finally:
+            job.close()
+        killed.update(new)
+        time.sleep(0.03)
+
+
+def _rutina_fin(reg: dict | None) -> None:
+    """Aura stopped the command herself (or its shell ended): its files mean nothing after a restart."""
+    if not reg:
+        return
+    for k in ("rec", "log", "rc"):
+        try:
+            os.unlink(reg[k])
+        except (OSError, KeyError, TypeError):
+            pass
+
+
+class _Shell:
+    """A warm PowerShell (see PS_HOST, SHELL_HOST). Thread-safe; one command at a time."""
+
+    def __init__(self, keep_warm: bool = True):
+        self.busy = threading.Lock()  # held while a command runs (another one meanwhile gets a shell of its own)
+        # or, for a moment, while warm() starts the shell
+        self.cond = threading.Condition()  # guards p, w, buf, live, eof, host, hh
+        self.p = None  # the launcher (host mode; long gone, its pipes are ours) or the PowerShell itself (here)
         self.w = -1  # our end of the command pipe
         self.buf = bytearray()
         self.live = False  # a command is running: keep its output (between commands output is dropped)
         self.eof = False
+        self.host = None  # host mode: (host pid, its start, PowerShell pid, its start)
+        self.hh = None  # host mode: a handle to the host (alive?, exit code; its pid cannot be reused meanwhile)
+        self.here = False  # the host could not start: the PowerShell is our own child (does not survive a restart)
+        self.hello = bytearray()
+        self.ready = None  # monotonic() when its PowerShell said it can run commands (PS_HOST's first line)
+        self.pre = b""  # what came before that line
         self.last_end = 0  # filetime_now() when the last command ended
         self.starting = False  # warm() holds `busy` only while it starts the shell
         self.warmed = False  # warm() was called once (the first snapshot of the session does it)
+        self.keep_warm = keep_warm  # warm again after a stop (the session's shell; not a one-off extra one)
         self.mark = "AURA-FIN-" + os.urandom(6).hex()
         self.end = re.compile(rb"(?:\r?\n)?" + self.mark.encode() + rb" (-?\d+)\r?\n")
 
-    def _start(self) -> None:
+    @property
+    def ps_pid(self) -> int | None:
+        """The PowerShell's pid (for tests and diagnostics)."""
+        if self.host:
+            return self.host[2]
+        return self.p.pid if self.here and self.p is not None else None
+
+    def _start(self, wait: bool = True) -> None:
+        """wait=False (warm): the host's hello is awaited by the first command, not here (the shell is not held)."""
+        try:
+            self._start_host()
+            if wait:
+                self._ready()
+        except OSError:
+            self._start_here()
+
+    def _ready(self) -> None:
+        """Host mode: wait for the host's hello (it starts while its PowerShell loads). OSError if it does not come."""
+        if self.here or self.host is not None:
+            return
+        # no short limit: on a loaded machine starting Python and PowerShell can take tens of seconds, and giving up
+        # would run the command where it does not survive a restart. The pipe closes if the launcher or the host dies.
+        limit = time.monotonic() + 300
+        with self.cond:
+            while self.host is None and not self.eof and time.monotonic() < limit:
+                self.cond.wait(0.2)
+            ok = self.host is not None
+        if not ok:
+            self._stop(None)
+            raise OSError("el anfitrión de PowerShell no arrancó")
+
+    def _start_host(self) -> None:
+        import base64
+        import subprocess
+        from pathlib import Path
+        script = PS_HOST.replace("__PRELUDE__", PS_PRELUDE).replace("__MARK__", self.mark)  # __HANDLE__: lanzar's
+        args = base64.b64encode(subprocess.list2cmdline(PS_ARGS + ["-Command", script]).encode()).decode()
+        r, w = os.pipe()
+        try:
+            p = subprocess.Popen([_host_python(), "-I", "-S", _host_file(), "lanzar",
+                                  str(Path(__file__).resolve().parent), self.mark, args], cwd=os.path.expanduser("~"),
+                                 stdin=r, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                                 close_fds=True)
+        except OSError:
+            os.close(w)
+            raise
+        finally:
+            os.close(r)
+        with self.cond:
+            self.p, self.w, self.eof, self.host, self.hh, self.here = p, w, False, None, None, False
+            self.buf.clear()
+            self.hello.clear()
+            self.ready, self.pre = None, b""
+        threading.Thread(target=self._pump, args=(p,), daemon=True, name="aura-powershell").start()
+
+    def _start_here(self) -> None:
         import msvcrt
         import subprocess
         r, w = os.pipe()
@@ -2585,9 +3128,35 @@ class _Shell:
         finally:
             os.close(r)
         with self.cond:
-            self.p, self.w, self.eof = p, w, False
+            self.p, self.w, self.eof, self.host, self.hh, self.here = p, w, False, None, None, True
             self.buf.clear()
+            self.ready, self.pre = None, b""
         threading.Thread(target=self._pump, args=(p,), daemon=True, name="aura-powershell").start()
+
+    def _hello(self, chunk: bytes) -> bytes:
+        """Host mode, before its first line: read it (cond held). Returns what came after it."""
+        import proc_win
+        self.hello += chunk
+        i = self.hello.find(b"\n")
+        if i < 0:
+            if len(self.hello) > 4096:
+                self.eof = True
+            return b""
+        line, rest = bytes(self.hello[:i]).strip().split(), bytes(self.hello[i + 1:])
+        try:
+            wpid, wstart, ppid, pstart = (int(x) for x in line[1:5]) if line[:1] == [b"@@AURA-W"] else (0,) * 4
+        except ValueError:
+            wpid = 0
+        h = proc_win.k32.OpenProcess(proc_win.SYNCHRONIZE | proc_win.PROCESS_QUERY_LIMITED_INFORMATION |
+                                     proc_win.PROCESS_TERMINATE, False, wpid) if wpid else None
+        if h and proc_win.start_time(wpid) == wstart:
+            self.hh, self.host = h, (wpid, wstart, ppid, pstart)
+        else:
+            if h:
+                proc_win.k32.CloseHandle(h)
+            self.eof = True  # @@AURA-W-ERROR, or not the host: _start_host gives up
+        self.cond.notify_all()
+        return rest
 
     def _pump(self, p) -> None:
         while True:
@@ -2604,29 +3173,113 @@ class _Shell:
                     self.eof = True
                     self.cond.notify_all()
                     return
-                if self.live:
+                if self.host is None and not self.here:
+                    chunk = self._hello(chunk)
+                if self.ready is None and chunk:  # until its PowerShell says it is ready, nothing is output
+                    self.pre += chunk
+                    i = self.pre.find(self.mark.encode() + b"-LISTA")
+                    j = self.pre.find(b"\n", i) if i >= 0 else -1
+                    if j < 0:
+                        self.pre, chunk = self.pre[-4096:], b""
+                    else:
+                        self.ready, chunk, self.pre = time.monotonic(), self.pre[j + 1:], b""
+                        self.cond.notify_all()
+                if self.live and chunk:
                     self.buf.extend(chunk)
                     if len(self.buf) > 400_000:
                         del self.buf[:len(self.buf) - 200_000]
                     self.cond.notify_all()
 
-    def _stop(self, since: int | None) -> None:
-        """Kill the shell (and what the current command started), forget it."""
+    def _alive(self) -> bool:
+        if self.here:
+            return self.p is not None and self.p.poll() is None
+        if not self.hh:  # being started: alive until its hello says otherwise (or never comes: _ready)
+            return self.p is not None and self.host is None and not self.eof
+        import proc_win
+        return proc_win.k32.WaitForSingleObject(self.hh, 0) == proc_win.WAIT_TIMEOUT
+
+    def _code(self) -> int:
+        """The exit code of the shell that ended (a command that ran `exit N`)."""
+        if self.here:
+            try:
+                return self.p.wait(1)
+            except Exception:  # noqa: BLE001  (its output closed but it lingers)
+                return 1
+        import ctypes
+        import proc_win
+        code = ctypes.c_ulong(1)
+        if self.hh and proc_win.k32.WaitForSingleObject(self.hh, 1000) != proc_win.WAIT_TIMEOUT:
+            proc_win.k32.GetExitCodeProcess(self.hh, ctypes.byref(code))
+            return int(code.value)
+        return 1
+
+    def _stop(self, since: int | None, files: dict | None = None) -> None:
+        """Kill the shell and everything the current command started (younger than `since`), forget it. Host
+        mode: the host is told to die first (it must not take this for Aura gone and go on), the command's tree is
+        stopped and checked again until nothing new appears (_kill_command_tree), and then, off this thread, once
+        the host is really gone: our pipe end, its handle and the command's files (`files`, from _rutina_nueva).
+        The caller has its result at once: process teardown on a loaded machine can take seconds."""
         with self.cond:
-            p, w = self.p, self.w
-            self.p, self.w = None, -1
+            p, w, hh, host, here = self.p, self.w, self.hh, self.host, self.here
+            self.p, self.w, self.hh, self.host = None, -1, None, None
+        if here:
+            if p is not None and p.poll() is None:
+                if since is None:
+                    st.kill_tree(p.pid)
+                else:
+                    _kill_command_tree(p.pid, since)
+        else:
+            import proc_win
+            if hh:
+                proc_win.k32.TerminateProcess(hh, 1)
+            if host and proc_win.alive(host[2], host[3]):
+                if since is None:
+                    proc_win.terminate(host[2], host[3], 1)
+                else:
+                    _kill_command_tree(host[2], since)
+
+            def reap():
+                if hh:
+                    proc_win.k32.WaitForSingleObject(hh, 30000)  # gone for good: it writes no file after this
+                    proc_win.k32.CloseHandle(hh)
+                if w >= 0:
+                    try:
+                        os.close(w)
+                    except OSError:
+                        pass
+                _rutina_fin(files)
+            threading.Thread(target=reap, daemon=True, name="aura-powershell-fin").start()
+            return
         if w >= 0:
             try:
                 os.close(w)
             except OSError:
                 pass
-        if p is not None and p.poll() is None:
-            st.kill_tree(p.pid, since=since)
+        _rutina_fin(files)
         if p is not None:
             try:
                 p.wait(2)
             except Exception:  # noqa: BLE001
                 pass
+
+    def close(self) -> None:
+        """Let an idle shell go: the host reads end-of-file and ends with its PowerShell."""
+        with self.cond:
+            p, w, hh, here = self.p, self.w, self.hh, self.here
+            self.p, self.w, self.hh, self.host = None, -1, None, None
+        if w >= 0:
+            try:
+                os.close(w)
+            except OSError:
+                pass
+        if hh:
+            import proc_win
+            proc_win.k32.CloseHandle(hh)
+        if here and p is not None:
+            try:
+                p.wait(2)
+            except Exception:  # noqa: BLE001
+                st.kill_tree(p.pid)
 
     def warm(self) -> None:
         """Start the shell now (in the background) so the first command does not wait for it."""
@@ -2636,8 +3289,9 @@ class _Shell:
             if self.busy.acquire(blocking=False):
                 self.starting = True
                 try:
-                    if self.p is None or self.p.poll() is not None:
-                        self._start()
+                    if not self._alive():
+                        self._stop(None)
+                        self._start(wait=False)
                 except OSError:
                     pass
                 finally:
@@ -2646,15 +3300,18 @@ class _Shell:
         threading.Thread(target=go, daemon=True, name="aura-powershell-warm").start()
 
     def run(self, cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict | None:
-        """Run one command; None if the shell is busy with another (the caller then uses a short-lived one)."""
+        """Run one command; None if the shell is busy with another (the caller then uses another shell)."""
         import base64
         if not self.busy.acquire(blocking=False):
             if not self.starting or not self.busy.acquire(timeout=5):  # being started: a moment; else busy
                 return None
         restart = False
+        reg = None
+        why, code, raw = "", None, b""
+        ended = False  # its end mark came: the host removes its record itself
         try:
             folder = cwd if os.path.isdir(cwd) else os.path.expanduser("~")
-            line = (base64.b64encode(folder.encode()) + b" " + base64.b64encode(cmd.encode()) + b"\n")
+            line = base64.b64encode(folder.encode()) + b" " + base64.b64encode(cmd.encode())
             # what this command starts is born from `since` on; what the one before started, before it (the clock
             # ticks every ~16 ms: wait for a tick after the last command ended)
             since = st.filetime_now()
@@ -2662,60 +3319,75 @@ class _Shell:
                 time.sleep(0.004)
                 since = st.filetime_now()
             for attempt in (0, 1):
-                if self.p is None or self.p.poll() is not None:
+                if not self._alive():
                     self._stop(None)
                     self._start()
+                else:
+                    try:
+                        self._ready()  # warmed: its host's hello
+                    except OSError:
+                        self._start_here()
+                meta = b""
+                if not self.here:  # the host finishes it on its own if Aura goes away meanwhile, and writes its
+                    reg = reg or _rutina_nueva()  # record (rutinas adopts it after a restart)
+                    m = {"t": timeout, "since": since}
+                    if reg:
+                        m.update(reg)
+                    meta = b" " + base64.b64encode(json.dumps(m).encode())
                 with self.cond:
                     self.buf.clear()
                     self.live, self.eof = True, False
                 try:
-                    os.write(self.w, line)
+                    os.write(self.w, line + meta + b"\n")
                     break
                 except OSError:
                     self._stop(None)
                     if attempt:
                         raise
-            t0 = time.monotonic()
-            next_prog = t0 + 2.0
-            why, code, raw = "", None, b""
+            sent = time.monotonic()
+            # its time limit counts from when the shell can run it: a cold PowerShell still loading (seconds on a
+            # loaded machine) is not the command (without that line at all, after 120 s anyway)
+            t0 = None
+            next_prog = sent + 2.0
             while True:
+                if t0 is None:
+                    t0 = self.ready if self.ready is not None else (sent + 120 if time.monotonic() > sent + 120
+                                                                    else None)
                 with self.cond:
                     m = self.end.search(self.buf)
-                    if m is None and not self.eof and self.p.poll() is None:
+                    if m is None and not self.eof and self._alive():
                         self.cond.wait(0.15)
                         m = self.end.search(self.buf)
                     if m is not None:
-                        code, raw = int(m.group(1)), bytes(self.buf[:m.start()])
+                        code, raw, ended = int(m.group(1)), bytes(self.buf[:m.start()]), True
                         break
-                    gone = self.eof or self.p.poll() is not None
+                    gone = self.eof or not self._alive()
                     tail = bytes(self.buf[-4000:])
                 if gone:  # the command ended the shell itself (exit 5) or it died: its code is the shell's
-                    shell = self.p
-                    try:
-                        code = shell.wait(1)
-                    except Exception:  # noqa: BLE001  (its output closed but it lingers)
-                        code = 1
+                    code = self._code()
                     time.sleep(0.05)
                     with self.cond:
                         raw = bytes(self.buf)
-                    self._stop(since)
+                    self._stop(since, reg)
+                    reg = None  # _stop removes its files
                     restart = True
                     break
                 now = time.monotonic()
                 if cancel is not None and cancel():
                     why = "Lo paré porque me lo pediste."
-                elif now - t0 > timeout:
+                elif t0 is not None and now - max(t0, sent) > timeout:
                     why = f"Tardó más de {timeout} s y lo paré (si debe durar más, sube timeout)."
                 if why:
                     with self.cond:
                         raw = bytes(self.buf)
-                    self._stop(since)
+                    self._stop(since, reg)
+                    reg = None  # _stop removes its files
                     restart = True
                     break
                 if progress is not None and now >= next_prog:
                     next_prog = now + 2.0
                     try:
-                        progress(now - t0, comun.last_line(tail))
+                        progress(now - sent, comun.last_line(tail))
                     except Exception:  # noqa: BLE001
                         pass
             with self.cond:
@@ -2723,13 +3395,28 @@ class _Shell:
                 self.buf.clear()
             self.last_end = st.filetime_now()
         finally:
+            if reg and not ended:  # stopped here, or its shell ended: nothing to adopt after a restart
+                _rutina_fin(reg)
             self.busy.release()
-        if restart:
+        if restart and self.keep_warm:
             self.warm()
         return comun.shell_result(raw, code, why)
 
 
 _SHELL = _Shell()
+
+
+def _run_shell(cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict | None:
+    """The session's warm shell; while it is busy, a shell of its own (started now, closed after: it survives an
+    Aura restart like the warm one)."""
+    r = _SHELL.run(cmd, cwd, timeout, cancel, progress)
+    if r is not None:
+        return r
+    extra = _Shell(keep_warm=False)
+    try:
+        return extra.run(cmd, cwd, timeout, cancel, progress)
+    finally:
+        extra.close()
 
 
 def comando(a: dict, confirm=None) -> dict:
@@ -2750,12 +3437,12 @@ def comando(a: dict, confirm=None) -> dict:
         return _comando_admin(cmd, cwd, timeout, a.get("_cancel"), a.get("_progress"))
     # Streamed: _progress(seconds, last output line) every 2 s; _cancel() stops it and everything it started.
     try:
-        r = _SHELL.run(cmd, cwd, timeout, a.get("_cancel"), a.get("_progress"))
+        r = _run_shell(cmd, cwd, timeout, a.get("_cancel"), a.get("_progress"))
     except OSError:
         r = None
     if r is not None:
         return r
-    argv = PS_ARGS + ["-Command", PS_PRELUDE + cmd]  # the warm shell is busy: a short-lived one
+    argv = PS_ARGS + ["-Command", PS_PRELUDE + cmd]  # no shell could start: a short-lived PowerShell
     return comun.run_streamed(argv, cwd, timeout, a.get("_cancel"), a.get("_progress"), _kill,
                               creationflags=NO_WINDOW)
 

@@ -99,25 +99,34 @@ try:
     r, _ = run("Start-Process ping.exe -ArgumentList '-n','90','127.0.0.1' -WindowStyle Hidden -PassThru | "
                "Select-Object -ExpandProperty Id")
     old_child = int(r["text"].split()[-1])
-    host = desktop._SHELL.p.pid
+    host = desktop._SHELL.ps_pid  # the warm PowerShell (its host stands between Aura and it)
+    check("la consola caliente corre fuera del árbol de Aura (sobrevive a un reinicio)",
+          host and not any(p["pid"] == host for p in st.process_table() if p["ppid"] == os.getpid()),
+          f"{host} {desktop._SHELL.host}")
     stop = threading.Event()
+    seen = []
+    threading.Timer(0.8, lambda: seen.extend(p["pid"] for p in st.process_table() if p["exe"].lower() == "ping.exe"
+                                             and p["ppid"] == host and p["pid"] != old_child)).start()
     threading.Timer(1.0, stop.set).start()
     r, dt = run("ping -n 40 127.0.0.1 | Out-Null; 'nunca'", _cancel=stop.is_set)
     time.sleep(0.4)
     ours = [p for p in st.process_table() if p["exe"].lower() == "ping.exe" and p["pid"] != old_child
             and p["ppid"] == host]
+    check("(el ping de la orden era hijo de la consola: la comprobación no es vacía)", seen, seen)
     check("_cancel la para en < 3 s", not r["ok"] and "paré" in r["text"] and dt < 3, f"{dt:.1f} s {r['text'][:60]}")
     check("y para lo que ella empezó", not ours, ours)
     check("pero no lo que abrió una orden anterior", st.process_times(old_child) is not None)
+    run("'lista'")  # after the stop the shell is warmed again; the time limit counts from when it can run
     r, dt = run("Start-Sleep 5", timeout=1)
     check("timeout", not r["ok"] and "Tardó más de 1 s" in r["text"] and dt < 3, f"{dt:.1f} s")
 
     res = {}
+    run("'lista'")  # warm again after the timeout
 
     def bg(k, c):
         res[k] = run(c)
 
-    a = threading.Thread(target=bg, args=("a", "Start-Sleep -Milliseconds 2500; 'A'"))
+    a = threading.Thread(target=bg, args=("a", "Start-Sleep 20; 'A'"))
     a.start()
     time.sleep(0.8)
     b = threading.Thread(target=bg, args=("b", "'B'"))

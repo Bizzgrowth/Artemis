@@ -211,12 +211,16 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              ventanas 7,1 / 8,6 ms (antes 9 / 29 ms); vigía: 0 bloqueos > 100 ms. Arreglado de paso: en Linux la lista
              se quedaba sin las apps instaladas. Falta medirlo en su Mint (allí gdbus a Cinnamon sí tarda).
        - [~] Comandos de fondo como rutinas: un comando corre desde el principio como trabajo del reactor de rutinas
-             (tipo «fondo»; en Windows bajo rutinas_worker), así que pasado fondo_s sigue tal cual y un reinicio de Aura
-             lo retoma; «para» lo detiene y el aviso de fin/fallo es el de siempre (también si terminó con Aura cerrada).
-             En Windows solo los que piden timeout > 30 s (arrancar uno así cuesta ~2,5 s frente a 0,01–0,3 s del
-             PowerShell listo): los de 30 s siguen en el proceso (como mucho 10 s de fondo) y no sobreviven un reinicio.
-             test_comando_rutina (procesos reales, reinicio simulado como la app) en Windows y Linux; falta un reinicio
-             real de la app.
+             (tipo «fondo»), así que pasado fondo_s sigue tal cual y un reinicio de Aura lo retoma; «para» lo detiene y
+             el aviso de fin/fallo es el de siempre (también si terminó con Aura cerrada). Windows, todos los comandos
+             (20/12): el PowerShell caliente y su anfitrión ya no son hijos de Aura (un lanzador que sale al momento:
+             `taskkill /T` de arrancar.py no los alcanza; antes se llevaba hasta los de rutinas_worker), el anfitrión
+             escribe el registro de cada comando al entregarlo y, si Aura falta, su salida, su código y el tiempo
+             máximo (que cuenta desde que PowerShell puede ejecutarlo); al arrancar, rutinas adopta esos registros y el
+             motor los tiene antes de que init() vuelva. Órdenes cortas igual de rápidas (~8–10 ms en caliente).
+             test_comando_reinicio_windows (Aura hija real matada con taskkill /T como arrancar.py, comando con el
+             timeout normal: resultado «listo» tras reiniciar, «para» tras reiniciar y en la sesión, rutinas_worker)
+             5/5 seguidas con la CPU al 25–100 %; test_comando_rutina en Linux. Falta un reinicio real de la app.
 5. [~] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
        (comando admin=si; probado sin abrir el aviso real; falta una prueba real con su aprobación)
 6. [ ] Navegador y apps a fondo: más acciones directas por la extensión y por accesibilidad; captura solo como
