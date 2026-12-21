@@ -200,6 +200,13 @@ class Ajustes(QWidget):
         self.number("Si un comando tarda, avisarlo en voz a los (segundos)", 0, 120, 1, s.get("aviso_lento_s", 12),
                     lambda v: self._set("aviso_lento_s", v),
                     "Una sola vez por tarea; en pantalla ves el tiempo y su última línea. 0 = nunca.")
+        self.number("Pasos seguidos en una tarea que actúa", 5, 80, 5, s.get("pasos_max", 30),
+                    lambda v: self._set("pasos_max", v), "Luego para y te dice qué falta.")
+        self.number("Capturas de pantalla por tarea", 0, 100, 5, s.get("capturas_max", 20),
+                    lambda v: self._set("capturas_max", v),
+                    "Cuántas veces puede mirar la pantalla en una tarea. Cada captura es de pago. 0 = sin límite.")
+        self.number("Capturas de pantalla por día", 0, 1000, 10, s.get("capturas_dia", 200),
+                    lambda v: self._set("capturas_dia", v), "Tope diario entre todas las tareas. 0 = sin límite.")
         self.lay.addWidget(label("Aprobaciones guardadas («Siempre»)", "ff-body", wrap=True))
         self.rules_box, self.rules_lay = box(True, 4)
         self.lay.addWidget(self.rules_box)

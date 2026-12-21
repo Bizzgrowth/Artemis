@@ -44,6 +44,8 @@ from system_tools_comun import (  # noqa: F401  (re-exported: st.norm, st.site_o
     ALIASES, BROWSERS, EXACT_MIN, FILLER, FUZZY_MIN, SITES, STOP, SUFFIXES, TERMINALS, Msg, _domain, _host,
     _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like)
 from system_tools_comun import strip_browser as _strip_common
+from system_tools_comun import (  # noqa: F401
+    RENDERER_A11Y, _is_secret, editor_window_text, has_a11y_flag, workspaces_from_open)
 
 # ------------------------------------------------------------------ DLLs and prototypes
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -387,6 +389,138 @@ def proc_aumid(pid: int) -> str:
         return buf.value if fn(h, byref(n), buf) == 0 else ""
     finally:
         kernel32.CloseHandle(h)
+
+
+class _UNICODE_STRING(ctypes.Structure):
+    _fields_ = [("Length", wt.USHORT), ("MaximumLength", wt.USHORT), ("Buffer", c_void_p)]
+
+
+_ntdll: list = []
+
+
+def proc_cmdline(pid: int) -> list[str]:
+    """Another process's command line as argv (NtQueryInformationProcess, ProcessCommandLineInformation: what Task
+    Manager shows; needs only PROCESS_QUERY_LIMITED_INFORMATION). [] if it cannot be read."""
+    if not pid:
+        return []
+    if not _ntdll:
+        nt = ctypes.WinDLL("ntdll")
+        _proto(nt, "NtQueryInformationProcess", ctypes.c_long, wt.HANDLE, ctypes.c_int, c_void_p, wt.ULONG,
+               POINTER(wt.ULONG))
+        _proto(shell32, "CommandLineToArgvW", POINTER(wt.LPWSTR), wt.LPCWSTR, POINTER(c_int))
+        _proto(kernel32, "LocalFree", c_void_p, c_void_p)
+        _ntdll.append(nt)
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return []
+    try:
+        size = wt.ULONG(0)
+        line = ""
+        for n in (4096, 32768, 0):
+            n = n or size.value
+            if not n:
+                break
+            buf = ctypes.create_string_buffer(n)
+            st = _ntdll[0].NtQueryInformationProcess(h, 60, buf, n, byref(size))
+            if st == 0:
+                us = _UNICODE_STRING.from_buffer(buf)
+                line = ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer and us.Length else ""
+                break
+            if st & 0xFFFFFFFF not in (0xC0000004, 0x80000005, 0xC0000023):  # too small: ask again with its size
+                break
+    finally:
+        kernel32.CloseHandle(h)
+    if not line:
+        return []
+    argc = c_int(0)
+    arr = shell32.CommandLineToArgvW(line, byref(argc))
+    if not arr:
+        return line.split()
+    try:
+        return [arr[i] for i in range(argc.value)]
+    finally:
+        kernel32.LocalFree(ctypes.cast(arr, c_void_p))
+
+
+def chromium_dir(exe: str) -> str | None:
+    """Folder of a Chromium/Electron program (resources.pak + the V8 snapshot beside it, or in its one version
+    folder: VS Code keeps them in <hash>\\). Recognised by its files, never by its name. None for anything else."""
+    if not exe or not os.path.isfile(exe):
+        return None
+    d = os.path.dirname(exe)
+
+    def chromium(folder: str) -> bool:
+        return os.path.isfile(os.path.join(folder, "resources.pak")) and (
+            os.path.isfile(os.path.join(folder, "v8_context_snapshot.bin"))
+            or os.path.isfile(os.path.join(folder, "snapshot_blob.bin")))
+
+    if chromium(d):
+        return d
+    try:
+        subs = [e.path for e in os.scandir(d) if e.is_dir() and chromium(e.path)]
+    except OSError:
+        return None
+    return subs[0] if len(subs) == 1 else None
+
+
+def chromium_argv(pid: int) -> list[str] | None:
+    """Command line of this process when it is Chromium/Electron (by its program's files). None otherwise."""
+    exe = proc_path(pid)
+    if not exe or chromium_dir(exe) is None:
+        return None
+    return proc_cmdline(pid) or [exe]
+
+
+def renderer_a11y_off(pid: int) -> bool:  # noqa: ARG001
+    """Linux needs Electron started with RENDERER_A11Y. Windows does not: Chromium/Electron build their tree for
+    any UI Automation client (VS Code checked 21/12: the same buttons, menus and text with and without it). So an
+    Electron app here is never one to close and reopen."""
+    return False
+
+
+def is_chromium_window(hwnd: int) -> bool:
+    """A window that shows a Chromium page: a browser, or an app built on Electron/CEF/WebView2 (VS Code, Teams,
+    Docker Desktop...). Its page lives in a Chrome_RenderWidgetHostHWND child."""
+    try:
+        return any(class_name(c).startswith("Chrome_RenderWidgetHost") for c in child_windows(hwnd))
+    except OSError:
+        return False
+
+
+def editor_workspaces(pid: int) -> list[str]:
+    """The project folders an editor (VS Code and the like) may have open, most recent first and one per folder
+    name: its workspaceStorage (its own --user-data-dir if it was started with one, else every editor's under
+    %APPDATA%), by the last time each project's state was saved. Paths only."""
+    argv = proc_cmdline(pid) if pid else []
+    udd = next((x.split("=", 1)[1] for x in argv if x.startswith("--user-data-dir=")), "")
+    if not udd and "--user-data-dir" in argv[:-1]:
+        udd = argv[argv.index("--user-data-dir") + 1]
+    roots = [os.path.join(udd, "User", "workspaceStorage")] if udd else []
+    if not roots:
+        base = os.environ.get("APPDATA", "")
+        try:
+            roots = [os.path.join(e.path, "User", "workspaceStorage") for e in os.scandir(base) if e.is_dir()]
+        except OSError:
+            roots = []
+    dbs = []
+    for root in roots:
+        try:
+            for e in os.scandir(root):
+                db = os.path.join(e.path, "state.vscdb")
+                try:
+                    dbs.append((os.stat(db).st_mtime, db))
+                except OSError:
+                    continue
+        except OSError:
+            continue
+    dbs.sort(reverse=True)
+    out, names = [], set()
+    for f in workspaces_from_open([db for _t, db in dbs[:200]]):
+        n = os.path.basename(f.rstrip("/\\")).casefold()
+        if n not in names:  # the same name twice (two copies of a project): the one used last
+            names.add(n)
+            out.append(f)
+    return out
 
 
 def file_description(path: str) -> str:

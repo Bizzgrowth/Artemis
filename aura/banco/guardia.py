@@ -316,8 +316,8 @@ class Guardia:
             return self._emulada(rec, f"Abrí {ruta}.", settle=True)
         res = run()
         if args.get("buscar") and res.get("ok"):
-            lineas = res["text"].splitlines()
-            buenas = [ln for ln in lineas[1:] if self.e.dentro(ln.strip())]
+            lineas = [ln for ln in res["text"].splitlines() if not re.fullmatch(r"\(\d+ ms\)", ln.strip())]
+            buenas = [ln for ln in lineas[1:] if self.e.dentro(ln.strip().split("  (", 1)[0].strip())]
             fuera = len(lineas) - 1 - len(buenas)
             if fuera:
                 rec["filtrada"] = fuera

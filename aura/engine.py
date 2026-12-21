@@ -110,10 +110,12 @@ ESCALATE: dict | None = None
 ESCALATE_STEPS = 4  # model calls on the fast model before a task that is still going moves up
 ESCALATE_FAILS = 2  # failed tool calls in the task that move it up
 
-MAX_STEPS = 10  # model calls per task (one response with several tool calls is one step)
-MAX_STEPS_PROGRESS = 16  # hard ceiling: past MAX_STEPS one more step at a time, only while each step makes progress
+MAX_STEPS = 10  # model calls per task that only looks or answers (one response with several tool calls is one step)
+MAX_STEPS_ACTING = 30  # one that acts (Ajustes «pasos_max», 5–80): deleting 5 cloud projects stopped at step 10
+MAX_STEPS_PROGRESS = 16  # ceiling of a task that has not acted: past MAX_STEPS one more step at a time, only while it
+#                          makes progress (one that acts: max_steps(), Ajustes «pasos_max»)
 TOKEN_CAP = 15_000  # prompt tokens per task: past this it answers with what it knows (cost is priority #1)
-TOKEN_CAP_ACTING = 30_000  # a task already driving the desktop (several steps are normal)
+TOKEN_CAP_ACTING = 60_000  # a task already driving the desktop (a chain of 20-30 steps is normal; cost-weighted)
 TOKEN_CAP_DEEP = 60_000  # the user asked for a deep investigation
 DEEP = re.compile(r"\b(a fondo|en profundidad|investiga|revisa todo|todo el codigo|detalladamente|exhaustiv)", re.I)
 HISTORY_MAX = 24  # messages; when it grows past this it is cut back to HISTORY_KEEP (in chunks: stable prefix)
@@ -304,7 +306,8 @@ escritorio como texto (ventanas, barra, elementos con id).
 - Apps de escritorio: abrir_app. Webs: abrir_web con URL directa (youtube.com/results?search_query=...,
   google.com/search?q=..., web.whatsapp.com); si nombra un navegador, pásalo. Dentro de una app o web: elementos
   (con filtro) y pulsar/escribir por id; buscar: escribir(id, texto, enter=si). leer(web) da la página con ids.
-  Sin elementos: teclas (ctrl+l, Tab, Return...). Mejor teclas y eventos que clics.
+  elementos y leer sirven en toda ventana, también juegos (antes que ver_pantalla); si no, teclas (ctrl+l, Tab,
+  Return...). Mejor teclas que clics. Usa la interfaz de la app, no sus archivos ni su chat.
   Carrusel o fotos: Left/Right; Up/Down cambia de post o reel.
 - Nunca afirmes algo que no hiciste o no comprobaste. Si una acción cambia la página y su resultado no lo
   confirma («Ahora dice…»), compruébalo (leer) antes de darla por hecha.
@@ -1391,15 +1394,19 @@ class Engine:
         nudged = False
         self._emit(task, "thinking")
         # MAX_STEPS counts model calls (a response with ten presses is one step). At the last one, a task that is
-        # still advancing (its last step did something new and it worked) gets one more, up to MAX_STEPS_PROGRESS;
-        # the loop guards (same call 4 times, same result twice, token caps) stop it before that if it goes round.
-        limit, step, progress, seen = MAX_STEPS, -1, False, set()
+        # still advancing (one of its last two steps did something new and it worked) gets one more, up to
+        # MAX_STEPS_PROGRESS, or up to pasos_max (Ajustes, 30) once it acts (20/12: deleting 5 cloud projects
+        # stopped at step 10); the loop guards (same call 4 times, token caps) stop it before that if it goes round.
+        limit, step, progress, seen, last_new = MAX_STEPS, -1, False, set(), -9
         while step + 1 < limit:
             step += 1
             self._checkpoint(task)
             self._drain(task)
+            ceiling = self.max_steps() if task.acted else MAX_STEPS_PROGRESS
+            if task.acted and limit > ceiling:
+                limit = max(ceiling, step + 1)  # pasos_max set below 10
             if not task.wrap_up and step == limit - 1:
-                if progress and limit < MAX_STEPS_PROGRESS:
+                if (progress or (task.acted and step - last_new <= 2)) and limit < ceiling:
                     limit += 1
                     self.log(f"  [{task.id}] sigue avanzando: un paso más ({limit})")
                 else:
@@ -1497,6 +1504,7 @@ class Engine:
             self._run_calls(task, calls, repeats)
             new = {f"{n}{sorted((str(k), str(v)) for k, v in a.items())}" for n, a, ok in task.turn if ok} - seen
             progress, seen = bool(new), seen | new
+            last_new = step if new else last_new
             if self._closes(task, calls, content):
                 # one call instead of two: the actions worked and the model already wrote the short final answer
                 answer = clean_speech(content)
@@ -1737,6 +1745,13 @@ class Engine:
             if left <= 0:
                 return
             th.join(left)
+
+    def max_steps(self) -> int:
+        """Steps of a task that acts: Ajustes «pasos_max» (5–80), read live."""
+        try:
+            return max(5, min(int(self.settings.get("pasos_max") or MAX_STEPS_ACTING), 80))
+        except (TypeError, ValueError):
+            return MAX_STEPS_ACTING
 
     def fondo_s(self) -> float:
         try:

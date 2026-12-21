@@ -1,6 +1,6 @@
 [project]
 name = "aura"
-version = "1.5.0"
+version = "1.6.0"
 description = "Aura, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -18,6 +18,8 @@ dependencies = [
   "pyside6-essentials==6.12.1",
   # Windows: COM over UIAutomationCore.dll / Core Audio (the official APIs), from Python.
   "comtypes==1.5.0 ; sys_platform == 'win32'",
+  # Linux: reading the text of apps that publish nothing by accessibility (games), on this PC (ocr_worker.py).
+  "rapidocr==3.10.1 ; sys_platform == 'linux'",
 ]
 
 [tool.uv]

@@ -83,6 +83,7 @@ import bucle  # noqa: E402
 import rutas  # noqa: E402
 import theme  # noqa: E402
 import engine
+import desktop_comun  # noqa: E402  (its SETTINGS: the capture limits, read live)
 import router
 import tasks as tasks_mod
 try:  # MEMORIA: events in SQLite, memories by search, self-improvement (optional: Aura runs without them)
@@ -160,6 +161,9 @@ DEFAULTS = {
     "aviso_lento_s": 12,  # a command running this long: she says once that it takes a while (0 = never; Ajustes)
     "mejora_silencio_min": 15,  # no self-improvement starts or is proposed until he has not talked to her this
     #                             long (UI: Ajustes, 0–120 min)
+    "pasos_max": 30,  # model steps of a task that acts (engine.max_steps; Ajustes 5–80)
+    "capturas_max": 20,  # paid screenshots (ver_pantalla) per task; 0 = no limit (Ajustes, read live)
+    "capturas_dia": 200,  # and per day; 0 = no limit (Ajustes, read live)
     "arranque_sesion": False,  # start Aura when the user logs in (sistema.fijar_arranque_con_sesion; Ajustes)
     "sesion_s": 120,  # he talked to her this recently: a request without «Aura» is not dropped blind, the LLM router
     #                   decides (house talk stays silent). 0 = off (UI: 0–600 s)
@@ -234,10 +238,12 @@ def speech_blocks(text: str, one: int = ONE_BLOCK, first_min: int = FIRST_MIN) -
 
 # Why an utterance went to Aura (utterance event "why"). Only these open/extend the follow-up window when she
 # answers: a name-less match of this PC's vocabulary (a video saying its own title) never starts a conversation.
-# "conversation" is NOT here: an answer to something said inside the window must not reopen it, or background talk
-# chains forever (20/12 09:43–09:45: «a desayunar» -> «Que aproveches», «Ayer leí ese artículo» -> «¿Y qué te
-# pareció?»...). One follow-up after a named request, then her name again — like Alexa/Siri.
-FOLLOWUP_WHYS = {"named", "one_shot", "mic_closed", "confirm", "busy", "speaking", "command", "merge", "typed"}
+# «conversation» (a follow-up inside the window) re-opens it too: the chain goes on as long as he keeps answering in
+# time (20/12 22:33: «¿puedes abrirlo?» worked, her answer to it opened nothing, and «¿sabes manejar la app?» right
+# after was dropped). Background talk no longer feeds it: a voice much quieter than his is dropped before (the
+# acoustic check), the window is only followup_s after her voice, and the engine answers [ignorar] to a mere reaction.
+FOLLOWUP_WHYS = {"named", "conversation", "one_shot", "mic_closed", "confirm", "busy", "speaking", "command", "merge",
+                 "typed"}
 # Her answer says the speech was not for her (a video, the TV, people talking): dropped silently, no voice.
 NOT_FOR_ME = re.compile(
     r"\b(?:audio|di[aá]logo|sonido|voces?)\s+de\s+(?:un|una|la|el|algún|alguna)\s+(?:v[ií]deo|pel[ií]cula|serie|"
@@ -265,6 +271,45 @@ def vocab_guard(cloud: str, local: str, vocab: str) -> str:
                 tail = re.search(r"\W*$", cw[i1 + n]).group(0)
                 out[i1 + n] = re.sub(r"\W+$", "", lw[j1 + n]) + tail
     return " ".join(out)
+
+
+# Deleting commands, by their syntax (POSIX and PowerShell/cmd): what follows them is what goes away.
+_DELETERS = {"rm", "rmdir", "rd", "del", "erase", "shred", "unlink", "ri", "remove-item"}
+
+
+def spoken_target(summary: str) -> str:
+    """What an approval is about, short enough to say: «Borrar para siempre: ¿lo hago?» alone left him guessing
+    WHAT (20/12 22:37: a scratch folder in /tmp). A shell command is never read aloud: only the paths it deletes
+    («Borrar para siempre «/tmp/gb»: ¿lo hago?»); the card shows the whole command."""
+    s = (summary or "").strip()
+    if not s.startswith("Ejecutar:"):
+        return f" ({s[:60]})" if s else ""
+    import shlex
+    cmd = s.split(":", 1)[1]
+    for sep in ("&&", "||", ";", "|"):
+        cmd = cmd.replace(sep, " ; ")
+    try:
+        toks = [t.strip("'\"") for t in shlex.split(cmd, posix=False)]  # posix=False keeps C:\ paths whole
+    except ValueError:
+        toks = cmd.split()
+    cwd, gone, i = "", [], 0
+    while i < len(toks):
+        low = toks[i].lower()
+        if low in ("cd", "set-location", "sl", "pushd") and i + 1 < len(toks):
+            cwd = toks[i + 1]
+        if low in _DELETERS or os.path.basename(low) in _DELETERS:
+            j = i + 1
+            while j < len(toks) and toks[j] != ";":
+                t = toks[j]
+                switch = t.startswith("-") or (t.startswith("/") and len(t) <= 3 and "/" not in t[1:])  # /s /q
+                if not switch:
+                    absolute = t.startswith(("/", "~", "\\")) or re.match(r"^[A-Za-z]:", t) or t.startswith("$env:")
+                    base = cwd.rstrip("/\\")
+                    gone.append(t if absolute or not cwd else f"{base}/{t}")
+                j += 1
+            i = j
+        i += 1
+    return f" «{', '.join(gone)[:60]}»" if gone else ""
 
 
 def followup_ok(why: str) -> bool:
@@ -537,6 +582,7 @@ class App:
         self.stt = self.ear
         self_tools.SETTINGS = self.settings
         engine.desktop.ENV.update(self.env)  # MANOS: keys for ver_pantalla etc.
+        desktop_comun.SETTINGS = self.settings  # capturas_max / capturas_dia, read live by ver_pantalla
         self_tools.HOOKS["restart"] = self.quit
         self.engine = engine.Engine(self.env, self.settings, self._engine_event, self._engine_confirm)
         self.engine.log = log_task
@@ -610,9 +656,21 @@ class App:
         bucle.after(200, self._tick)
         # ORQUESTACIÓN: nothing may block the interface thread; any stall > vigia_ms is a store event with its stack
         self.vigia = bucle.vigilar(self._stall, umbral_ms=float(self.settings.get("vigia_ms", 100) or 100))
+        # ARCHIVOS: her own file index (buscar.py) is rebuilt in the background, low priority, every 30 min
+        bucle.after(20_000, lambda: self._index_tick() and False)
+        bucle.after(600_000, self._index_tick)
         self._route_q: queue.SimpleQueue = queue.SimpleQueue()  # stage 0 of the router, in order, off this thread
         threading.Thread(target=self._router_loop, daemon=True, name="aura-ruta").start()
         threading.Thread(target=self._start_services, daemon=True).start()
+
+    def _index_tick(self) -> bool:
+        """Her file index: refresh() only looks at its age here and, when due, builds it on its own thread."""
+        try:
+            import buscar
+            buscar.refresh()
+        except Exception as exc:  # noqa: BLE001
+            log_task(f"índice de archivos: {exc}")
+        return True
 
     def _stall(self, ms: float, stack: str) -> None:
         """The interface thread was stuck ms (called on the watchdog's thread): one store event with where it was
@@ -1129,8 +1187,8 @@ class App:
         the membership usage). start (auto) / propose (ask) / none."""
         if mejoras is None or getattr(self, "mejora_deciding", False):
             return
-        quiet = float(self.settings.get("mejora_silencio_min", 15)) * 60
-        if time.time() - float(getattr(self, "_last_for_aura", 0) or 0) < quiet:
+        if not mejoras.puede_empezar(float(getattr(self, "_last_for_aura", 0) or 0), time.time(),
+                                     self.settings.get("mejora_silencio_min", 15)):
             # he is with her (talking, recording): never start or ask about a self-improvement now (20/12 12:55
             # one started mid-recording); look again later
             self.mejora_check_at = time.monotonic() + 300
@@ -2028,6 +2086,8 @@ class App:
         if "aec" in m:
             self._aec_state(bool(m["aec"]), str(m.get("error") or ""))
         if "text" in m:
+            # when he STARTED talking (the follow-up window counts from there, not from when he finished)
+            self._utt_start = time.monotonic() - float(m.get("secs") or 0) - float(m.get("wait_ms") or 0) / 1000
             text = "" if m.get("empty") else (m["text"] or "")  # empty: noise with no words = rejected
             text = vocab_guard(text, m.get("local") or "", getattr(self, "vocab_names", ""))
             self._heard_wav = m.get("wav") or None  # every utterance event of this turn names its recording
@@ -2044,6 +2104,7 @@ class App:
             self._transcribed(text, None, complete=bool(m.get("complete")), part=bool(m.get("part")))
             self._heard_local = ""
             self._heard_wav = None
+            self._utt_start = float("inf")  # only for this sentence: never a stale start for a later check
         elif m.get("failed"):  # the transcription failed: nothing is pending any more
             self._transcribed("", None)
         if m.get("cloud_stats") is not None:
@@ -2168,8 +2229,9 @@ class App:
             return "mic_closed"
         if self.pending_parts:
             return "pending:" + (self.pending_why or "?")
-        if time.monotonic() < self.conversation_until:
-            return "conversation"
+        if time.monotonic() < self.conversation_until or \
+                getattr(self, "_utt_start", float("inf")) < self.conversation_until - 0.3:
+            return "conversation"  # he started inside the window (a long sentence may end after it)
         if self._real_busy():
             return "busy"
         lu = self.last_utt
@@ -2437,6 +2499,7 @@ class App:
             "recent_source": recent.source if recent else "",
             "paused": any(not t.resume.is_set() for t in act),
             "fondo": self._fondo(),
+            "mode": self.engine.mode(),
         }
 
     FONDO_TTL = 5.0
@@ -2680,6 +2743,10 @@ class App:
             if any(w in what for w in ("call", "silencio", "shh", "chis", "no hables")):
                 self.voice_out.hush()  # she goes quiet; the tasks go on
                 self.companion.set_state("idle", "Me callo")
+            elif not any(callable(getattr(self.voice_out, k, None)) for k in ("louder", "softer", "slower", "faster")):
+                # her voice has no such quick knob, and «baja un poco más» may be about what she just did (20/12 22:57,
+                # a page): the engine has the conversation and the settings
+                self._start_task(text, "parallel", source)
             else:
                 fn = None
                 if "alto" in what or "fuerte" in what or "sube" in what:
@@ -3365,7 +3432,7 @@ class App:
             secs = self.engine.approval_timeout()
             self.confirm_deadline = time.monotonic() + secs
             log_task(f"  [{tid}] aprobación pedida ({info.get('cat', '?')}): {summary[:100]}")
-            self._reply(f"{who}{risk[:1].upper()}{risk[1:]}: ¿lo hago?")
+            self._reply(f"{who}{risk[:1].upper()}{risk[1:]}{spoken_target(summary)}: ¿lo hago?")
             card = self._card()
             if card is not None:
                 card.show_for(f"{who}{summary}", risk, bool(info.get("always", True)), secs, self.companion)

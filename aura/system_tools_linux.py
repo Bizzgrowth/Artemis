@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -41,6 +42,8 @@ from gi.repository import Atspi, Gdk, GdkX11, Gio, GLib, Gtk, Wnck  # noqa: E402
 from system_tools_comun import (  # noqa: E402,F401
     ALIASES, BROWSERS, EXACT_MIN, FILLER, FUZZY_MIN, SITES, STOP, SUFFIXES, TERMINALS, Msg, _domain, _host,
     _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like, strip_browser)
+from system_tools_comun import (  # noqa: E402,F401
+    RENDERER_A11Y, _is_secret, editor_window_text, has_a11y_flag, workspaces_from_open)
 
 
 def proc_name(pid: int) -> str:
@@ -513,9 +516,18 @@ def _find_app_scored(q: str):
 
 def _argv(pid: int) -> list[str]:
     try:
-        return [x.decode(errors="ignore") for x in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0") if x]
+        argv = [x.decode(errors="ignore") for x in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0") if x]
     except OSError:
         return []
+    if len(argv) == 1 and " " in argv[0] and not os.path.exists(argv[0]):
+        # Electron rewrites its cmdline as ONE space-joined string («/opt/Grok Bot/grok-bot -- --flag»): the
+        # binary is the longest prefix that is a real file (its path may have spaces), the rest are the args
+        parts = argv[0].split(" ")
+        for i in range(len(parts), 0, -1):
+            exe = " ".join(parts[:i])
+            if os.path.isfile(exe):
+                return [exe, *[p for p in parts[i:] if p]]
+    return argv
 
 
 def app_identity(app: Gio.AppInfo) -> dict:
@@ -584,6 +596,181 @@ def Gdk_launch_context():
     return Gdk.Display.get_default().get_app_launch_context()
 
 
+def command_argv(commandline: str) -> list[str]:
+    """A desktop Exec line as argv. Field codes (%f, %F, %u…) and a leading `env VAR=` are dropped."""
+    if not commandline or not commandline.strip():
+        return []
+    try:
+        toks = shlex.split(commandline)
+    except ValueError:
+        toks = commandline.split()
+    out = []
+    for t in toks:
+        if not out and (t == "env" or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t)):
+            continue
+        if re.fullmatch(r"%[fFuUdDnNickvm]", t):
+            continue
+        out.append(t)
+    return out
+
+
+def chromium_dir(exe: str) -> str | None:
+    """Directory of a Chromium/Electron binary, recognised by chrome-sandbox beside it (not by app name).
+    A shell wrapper counts when it points at that directory. None for anything else."""
+    if not exe:
+        return None
+    real = shutil.which(exe) or exe
+    try:
+        real = os.path.realpath(real)
+    except OSError:
+        return None
+    if not os.path.isfile(real):
+        return None
+    dirs = [os.path.dirname(real)]
+    try:
+        with open(real, "rb") as fh:
+            head = fh.read(4000)
+        if head.startswith(b"#!"):
+            for m in re.findall(rb"(/[^\s\"']+)", head):
+                dirs.append(os.path.dirname(m.decode(errors="ignore")))
+    except OSError:
+        pass
+    for d in dirs:
+        if os.path.isfile(os.path.join(d, "chrome-sandbox")) or os.path.isfile(
+                os.path.join(d, "chrome_crashpad_handler")):
+            return d
+    return None
+
+
+def a11y_launch_argv(commandline: str) -> list[str] | None:
+    """Argv that adds the renderer-accessibility flag, or None to launch the app as the menu does.
+    None when it is not Chromium/Electron or the flag is already there."""
+    argv = command_argv(commandline)
+    if not argv or has_a11y_flag(argv):
+        return None
+    exe = argv[0]
+    # snap/flatpak launchers are not the real binary; adding the flag here would skip their sandbox.
+    if os.path.basename(exe) in ("snap", "flatpak") or "/snap/" in exe or "/flatpak/" in exe:
+        return None
+    if chromium_dir(exe) is None:
+        return None
+    # right after the binary: after a «--» (Exec=grok-bot -- %U) Chromium takes it as a file and ignores it
+    # (20/12 22:36: Grok Bot opened with an empty tree, she only had screenshots and typed into its chat)
+    return [exe, RENDERER_A11Y, *argv[1:]]
+
+
+def launch_app(app: Gio.AppInfo) -> None:
+    """GTK thread. Launch the way the menu does. A Chromium/Electron app also gets the renderer
+    accessibility flag, so leer can read the window; without it the accessibility tree is an empty frame."""
+    cmd = app.get_commandline() if isinstance(app, Gio.DesktopAppInfo) else ""
+    argv = a11y_launch_argv(cmd or "")
+    if argv:
+        line = "env ACCESSIBILITY_ENABLED=1 " + " ".join(shlex.quote(a) for a in argv)
+        try:
+            Gio.AppInfo.create_from_commandline(
+                line, app.get_name() or None, Gio.AppInfoCreateFlags.NONE).launch([], Gdk_launch_context())
+            return
+        except GLib.Error:
+            pass
+    app.launch([], Gdk_launch_context())
+
+
+def chromium_needs_a11y_flag(argv: list[str]) -> bool:
+    """True when this command is Chromium/Electron and was not started with the renderer flag."""
+    if not argv or has_a11y_flag(argv):
+        return False
+    return chromium_dir(argv[0]) is not None
+
+
+def chromium_argv(pid: int) -> list[str] | None:
+    """Command line of this process or its parent when it is Chromium/Electron. None otherwise.
+    A child that inherited no flag still counts as on when the parent was started with it."""
+    if pid <= 0:
+        return None
+    pids = [pid]
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        rest = stat[stat.rfind(")") + 2:].split()
+        if len(rest) > 1:
+            pids.append(int(rest[1]))
+    except (OSError, ValueError):
+        pass
+    found = None
+    for p in pids:
+        argv = _argv(p)
+        if not argv or chromium_dir(argv[0]) is None:
+            continue
+        if has_a11y_flag(argv):
+            return argv
+        found = argv
+    return found
+
+
+def renderer_a11y_off(pid: int) -> bool:
+    """Chromium/Electron started without the renderer-accessibility flag (its text tree stays empty)."""
+    argv = chromium_argv(pid)
+    return bool(argv) and not has_a11y_flag(argv)
+
+
+def _descendant_pids(pid: int, cap: int = 40) -> list[int]:
+    children: dict[int, list[int]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return [pid] if pid > 0 else []
+    for name in entries:
+        if not name.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{name}/stat").read_text()
+        except OSError:
+            continue
+        r = stat.rfind(")")
+        if r < 0:
+            continue
+        rest = stat[r + 2:].split()
+        if len(rest) < 2:
+            continue
+        try:
+            children.setdefault(int(rest[1]), []).append(int(name))
+        except ValueError:
+            continue
+    out, stack = [], [pid]
+    while stack and len(out) < cap:
+        cur = stack.pop()
+        if cur in out:
+            continue
+        out.append(cur)
+        stack.extend(children.get(cur, ()))
+    return out
+
+
+def open_state_dbs(pid: int) -> list[str]:
+    """Editor state databases this process tree has open (VS Code and the same layout). Paths only."""
+    if pid <= 0:
+        return []
+    found: list[str] = []
+    for p in _descendant_pids(pid):
+        fd_dir = f"/proc/{p}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds[:300]:
+            try:
+                target = os.readlink(f"{fd_dir}/{fd}")
+            except OSError:
+                continue
+            if target.endswith("state.vscdb") and "workspaceStorage" in target and target not in found:
+                found.append(target)
+    return found
+
+
+def editor_workspaces(pid: int) -> list[str]:
+    """The project folders an editor process (VS Code and the like) has open: from the state DBs it holds."""
+    return workspaces_from_open(open_state_dbs(pid))
+
+
 def abrir_app(a: dict) -> str:
     """Open (or bring to front) an installed DESKTOP app; verified by the window's class/process."""
     query = a.get("nombre", "")
@@ -612,7 +799,7 @@ def abrir_app(a: dict) -> str:
                        f"{running[0]:#x})." if ok else f"no pude ponerla delante (ventana «{running[1]}»)."), ok)
     before = set(on_main(lambda: [w.get_xid() for w in windows() if window_is_app(w, ident)]))
     try:
-        on_main(lambda: app.launch([], Gdk_launch_context()))
+        on_main(lambda: launch_app(app))
     except GLib.Error as exc:
         return fail(f"No pude abrir {name}: {exc.message}")
     t0 = time.monotonic()

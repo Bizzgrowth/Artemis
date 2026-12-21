@@ -9,6 +9,7 @@ and decides with context; nothing in the transcript is replaced blindly.
 
 from __future__ import annotations
 
+import functools
 import re
 import sys
 import threading
@@ -28,6 +29,7 @@ def _plain(s: str) -> str:
     return "".join(c for c in s if not unicodedata.combining(c))
 
 
+@functools.lru_cache(maxsize=16384)
 def key(s: str) -> str:
     """A rough sound key: spelling differences that sound alike collapse to one form."""
     s = re.sub(r"[^a-z0-9ñ]", "", _plain(s))
@@ -56,12 +58,46 @@ def _lev(a: str, b: str) -> int:
 
 
 def similarity(a: str, b: str) -> float:
-    ka, kb = key(a), key(b)
+    return _sim_keys(key(a), key(b))
+
+
+def _lev_within(a: str, b: str, k: int) -> int:
+    """Edit distance, or k+1 as soon as it must exceed k (a banded row: almost every pair stops at once)."""
+    if abs(len(a) - len(b)) > k:
+        return k + 1
+    if len(a) < len(b):
+        a, b = b, a
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        lo, hi = max(1, i - k), min(len(b), i + k)
+        if lo > 1:
+            cur[lo - 1] = k + 1
+        best = cur[0] if lo == 1 else k + 1
+        for j in range(lo, hi + 1):
+            v = min(prev[j] + 1 if j <= len(b) else k + 1, cur[j - 1] + 1, prev[j - 1] + (ca != b[j - 1]))
+            cur[j] = v
+            if v < best:
+                best = v
+        for j in range(hi + 1, len(b) + 1):
+            cur[j] = k + 1
+        if best > k:
+            return k + 1
+        prev = cur
+    return prev[-1] if prev[-1] <= k else k + 1
+
+
+def _sim_keys(ka: str, kb: str) -> float:
     if not ka or not kb:
         return 0.0
     if ka == kb:
         return 1.0
     return 1.0 - _lev(ka, kb) / max(len(ka), len(kb))
+
+
+@functools.lru_cache(maxsize=16384)
+def _plain_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9ñ]+", " ", _plain(name)).strip()
 
 
 def _windows_now() -> list[tuple[str, str]]:
@@ -226,18 +262,19 @@ def candidates(text: str, limit: int = 4, threshold: float = 0.78) -> list[tuple
         return []
     plain_text = re.sub(r"[^a-z0-9ñ]+", " ", _plain(text))
     best: dict[str, tuple] = {}
+    gkeys = [(g, key(g)) for g in grams]  # once per sentence, not once per name (Linux 20/12: 0.74 s per sentence)
     for name, kind in vocabulary():
-        if re.sub(r"[^a-z0-9ñ]+", " ", _plain(name)).strip() in plain_text:
+        if _plain_name(name) in plain_text:
             continue  # said literally: nothing to fix
         kn = key(name)
         if len(kn) < 4:
             continue
-        for g in grams:
-            kg = key(g)
+        for g, kg in gkeys:
             if abs(len(kg) - len(kn)) > max(2, len(kn) // 3):
                 continue
-            s = similarity(g, name)
             need = threshold if len(kn) > 5 else max(threshold, 0.9)  # short names need a closer sound
+            m = max(len(kg), len(kn))
+            s = 1.0 - _lev_within(kg, kn, int((1 - need) * m + 1e-9)) / m  # stops as soon as it cannot reach need
             if s >= need and s > best.get(name, (0,))[0]:
                 best[name] = (s, g, kind)
     ranked = sorted(((v[1], k, v[2], round(v[0], 2)) for k, v in best.items()), key=lambda x: -x[3])

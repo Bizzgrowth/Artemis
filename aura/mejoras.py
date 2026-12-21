@@ -3167,6 +3167,19 @@ def status(imp=None, job: str | None = None) -> dict:
     return r
 
 
+def puede_empezar(last_spoke: float, now: float, silencio_min: float) -> bool:
+    """A self-improvement may start or be offered only after `silencio_min` minutes without him talking to her
+    (0 = whenever; Ajustes «mejora_silencio_min»). last_spoke: unix time of his last utterance for her (0 = never).
+    20/12 12:55 one started on her own in the middle of a recording."""
+    try:
+        mins = float(silencio_min if silencio_min is not None else 15)
+    except (TypeError, ValueError):
+        mins = 15.0
+    if mins <= 0:
+        return True
+    return float(now) - float(last_spoke or 0) >= mins * 60
+
+
 def fondo_text(limit: int = 3) -> str:
     """Her background jobs for the router's context («Trabajos de fondo»): running (attempt), finished and applied,
     waiting to be applied, failed with the reason. Running ones, ones not yet applied, and the last day's."""

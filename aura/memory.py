@@ -790,8 +790,8 @@ def places_from_call(name: str, args: dict | None, text: str = "") -> list[tuple
             out.append(("folder" if os.path.isdir(p) else "file", p, "archivos", {"abrir": p}))
     elif name in ("archivos", "buscar_archivos") and (a.get("buscar") or a.get("nombre")):
         m = re.search(r"\b1 resultado\(s\):\s*\n([^\n]+)", text or "")  # found exactly one: that is the place
-        if m and _is_path(m.group(1).strip()):
-            p = m.group(1).strip()
+        p = m.group(1).strip().split("  (", 1)[0].strip() if m else ""  # «/ruta  (12 KB, mod …)» (buscar.py)
+        if p and _is_path(p):
             out.append(("folder" if os.path.isdir(p) else "file", p, "archivos", {"abrir": p}))
     elif name == "abrir_app" and a.get("nombre"):
         m = RX_APP_NAME.search(text or "")
