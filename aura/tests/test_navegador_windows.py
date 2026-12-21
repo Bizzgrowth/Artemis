@@ -231,9 +231,13 @@ class Browser:
             "download": {"default_directory": str(self.dl), "prompt_for_download": False, "directory_upgrade": True},
             "savefile": {"default_directory": str(self.dl)}, "extensions": {"ui": {"developer_mode": True}},
             "browser": {"has_seen_welcome_page": True}}), encoding="utf-8")
+        # as the benchmark's (banco/entorno.py): the extension's process never drops to Idle priority (a busy PC starves
+        # it for tens of seconds), and the throwaway profile never signs into the PC's work account by itself
         flags = [f"--user-data-dir={self.prof}", f"--load-extension={ext}", "--no-first-run",
                  "--no-default-browser-check", "--mute-audio", "--disable-sync", "--disable-features=msEdgeSidebarV2,"
-                 "msHubAppsGenerally,msUndersideButton,DisableLoadExtensionCommandLineSwitch",
+                 "msHubAppsGenerally,msUndersideButton,DisableLoadExtensionCommandLineSwitch,msImplicitSignin",
+                 "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
+                 "--disable-backgrounding-occluded-windows",
                  "--autoplay-policy=no-user-gesture-required", "--window-size=1280,900"]
         flags += ["--window-position=-32000,-32000"] if headed else ["--headless=new"]
         self.p = subprocess.Popen([edge_exe(), *flags, "about:blank"], stdout=subprocess.DEVNULL,
@@ -359,8 +363,13 @@ def s_popup():
     before = ok(accion="pestanas").count("\n")
     r = ok(accion="pulsar", en="Abrir ventana emergente", tab=S["home"])
     check("window.open bloqueado → abierto como pestaña y dicho", "ventana emergente" in r and "pestaña nueva tab" in r, r)
-    tabs = ok(accion="pestanas")
-    m = re.search(r"(?m)^(edge:\d+) .*Ventana emergente", tabs)
+    t0 = time.monotonic()  # the new tab may still be loading (no title yet): give it a moment
+    while True:
+        tabs = ok(accion="pestanas")
+        m = re.search(r"(?m)^(edge:\d+) .*Ventana emergente", tabs)
+        if m or time.monotonic() - t0 > 5:
+            break
+        time.sleep(0.2)
     check("la emergente existe de verdad", m and tabs.count("\n") == before + 1, tabs)
     if m:
         ok(accion="cerrar_pestana", tab=m.group(1))

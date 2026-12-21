@@ -413,14 +413,15 @@ class Banco:
                 return self._vacio(r)
             if ini.get("navegador"):
                 con_ext = self.ab is not None and not ini.get("sin_extension")
-                if not con_ext and not self._esperar_extension(False, 8):
+                # también con extensión: un host que siga ahí (navegador anterior) haría creer que ya conectó
+                if not self._esperar_extension(False, 8):
                     r.update(estado="error_montaje", exito=False, error="la extensión de la tarea anterior sigue "
                                                                         "conectada")
                     return self._vacio(r)
                 if not e.abrir_navegador(ini["navegador"], extension=con_ext):
                     r.update(estado="error_montaje", exito=False, error="no se pudo abrir el navegador de prueba")
                     return self._vacio(r)
-                if con_ext and not (e.con_extension and self._esperar_extension(True)):
+                if con_ext and not (e.con_extension and self._esperar_extension(True, 60)):
                     e.con_extension = False
                     r.update(estado="error_montaje", exito=False, error="la extensión de Aura no se conectó en el "
                                                                         "navegador de prueba")

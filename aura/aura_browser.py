@@ -30,6 +30,9 @@ import rutas  # noqa: E402
 WINDOWS = sys.platform == "win32"
 TIMEOUT = 3.0
 LONG = 10.0  # commands that wait for the page to be ready (status complete + quiet DOM, up to 7 s)
+CLICK = 24.0  # a click that starts a download: the extension waits up to 7 s for the page, then up to 15 s for the
+#               file (Windows scans it before the browser says «complete»: seconds on a busy PC). With LONG Aura gave up
+#               first and blamed the page («no respondió») while the file was still arriving (banco, 20/12).
 _AV_TTL = 2.0
 _av = [0.0, False]
 _labels: dict[int, str] = {}  # element number -> its name, from what the pages said (for the approvals)
@@ -551,7 +554,7 @@ def navegador(a: dict) -> dict:
         tgt = {"n": n, **_guard(n)} if n is not None else {"en": en}
         if acc == "pulsar":
             r = call("click", {**tgt, "doble": str(a.get("doble") or ""), "dialogo": str(a.get("dialogo") or ""), **base},
-                     timeout=LONG, sock=sock)
+                     timeout=CLICK, sock=sock)
         else:
             r = call("type", {**tgt, "text": str(a.get("texto") if a.get("texto") is not None else ""),
                               "enter": _is_true(a.get("enter")), "dialogo": str(a.get("dialogo") or ""), **base},

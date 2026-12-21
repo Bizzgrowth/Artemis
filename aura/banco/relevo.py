@@ -4,16 +4,20 @@ Aura conectada sin escribir las claves de registro (Windows) ni los manifiestos 
 viene después (host, socket o TCP + token, aura_browser, la extensión, la página) es el camino de producción.
 
 Lo usan el banco (entorno.py) y tests/test_navegador_windows.py. Solo biblioteca estándar.
+Diagnóstico: AURA_RELEVO_LOG=<archivo> anota, con su hora, cada conexión (#n), lo que va a la extensión (->), lo que
+ella contesta (<-) y cuándo el banco abre y cierra su navegador (#0).
 """
 from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import socket
 import struct
 import subprocess
 import sys
 import threading
+import time
 
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WINDOWS = sys.platform == "win32"
@@ -35,11 +39,18 @@ class Relay:
 
     def __init__(self, argv, env):
         self.argv, self.env, self.hosts, self.conns = argv, env, [], 0
+        self.vivas: dict[int, tuple] = {}  # conexión -> (socket, host) mientras sigue abierta
+        self.log = os.environ.get("AURA_RELEVO_LOG", "")  # diagnóstico: cada conexión y cada mensaje, con su hora
         self.s = socket.socket()
         self.s.bind(("127.0.0.1", 0))
         self.s.listen(4)
         self.url = f"ws://127.0.0.1:{self.s.getsockname()[1]}/"
         threading.Thread(target=self._accept, daemon=True, name="relevo-ws").start()
+
+    def nota(self, n, text) -> None:
+        if self.log:
+            with open(self.log, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} #{n} {text[:160]}\n")
 
     def _accept(self):
         while True:
@@ -94,10 +105,13 @@ class Relay:
             c.close()
             return
         self.conns += 1
+        n = self.conns
+        self.nota(n, "abierta")
         kw = {"creationflags": 0x08000000} if WINDOWS else {"start_new_session": True}  # sin consola
         h = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=self.env, **kw)
         self.hosts.append(h)
+        self.vivas[n] = (c, h)
         lock = threading.Lock()
 
         def out():
@@ -106,7 +120,9 @@ class Relay:
                     raw = h.stdout.read(4)
                     if len(raw) < 4:
                         break
-                    self._send(c, h.stdout.read(struct.unpack("<I", raw)[0]), lock)
+                    msg = h.stdout.read(struct.unpack("<I", raw)[0])
+                    self.nota(n, "-> " + msg.decode("utf-8", "replace"))
+                    self._send(c, msg, lock)
             except (OSError, ValueError):
                 pass
             try:
@@ -123,15 +139,41 @@ class Relay:
                     with lock:
                         c.sendall(bytes([0x8A, len(data)]) + data)
                 elif op == 1:
+                    self.nota(n, "<- " + data.decode("utf-8", "replace"))
                     h.stdin.write(struct.pack("<I", len(data)) + data)
                     h.stdin.flush()
-        except (OSError, ConnectionError, ValueError):
-            pass
+        except (OSError, ConnectionError, ValueError) as exc:
+            self.nota(n, f"cortada: {type(exc).__name__}")
         finally:
+            self.nota(n, "cerrada")
+            self.vivas.pop(n, None)
             try:
                 h.stdin.close()
             except OSError:
                 pass
+
+    def cortar(self) -> None:
+        """Corta ya cada conexión abierta y espera a que su host se vaya (borra su socket o .port): al cerrar el
+        navegador de prueba. Matarlo no basta: con el PC cargado sus procesos tardan hasta ~50 s en soltar el
+        WebSocket, y mientras tanto su host seguía «conectado» y la tarea siguiente le hablaba a un navegador muerto."""
+        for n, (c, h) in list(self.vivas.items()):
+            self.nota(n, "cortada por el banco")
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                c.close()
+            except OSError:
+                pass
+            try:
+                h.stdin.close()
+            except (OSError, ValueError):
+                pass
+            try:
+                h.wait(5)
+            except subprocess.TimeoutExpired:
+                h.kill()
 
     def close(self):
         try:

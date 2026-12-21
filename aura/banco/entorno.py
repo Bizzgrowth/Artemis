@@ -383,14 +383,22 @@ class Entorno:
                          "directory_upgrade": True}, "savefile": {"default_directory": str(self.descargas)},
             "extensions": {"ui": {"developer_mode": True}}, "browser": {"has_seen_welcome_page": True}}),
             encoding="utf-8")
+        # Sin «procesos en segundo plano»: el navegador baja a prioridad Inactiva (Idle) los procesos que no se ven, y el
+        # de la extensión (un service worker sin ventana) es uno de ellos; con el PC cargado se queda sin CPU decenas de
+        # segundos: conecta tarde, saluda y deja de contestar («no se conectó», «el navegador no respondió», 20/12).
         flags = [f"--user-data-dir={self.nav_dir}", "--no-first-run", "--no-default-browser-check", "--disable-sync",
-                 "--mute-audio", "--window-size=900,700", "--window-position=520,60"]
+                 "--mute-audio", "--window-size=900,700", "--window-position=520,60", "--disable-renderer-backgrounding",
+                 "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows"]
         if WINDOWS:
+            # msImplicitSignin: un perfil nuevo de Edge en un PC unido a Entra ID entra solo en la cuenta del trabajo
+            # («Trabajo»: tokens, MAM, directivas de la nube); el navegador de prueba no debe tocar esa cuenta
             flags += ["--new-window", "--disable-features=msEdgeSidebarV2,msHubAppsGenerally,msUndersideButton,"
-                                      "DisableLoadExtensionCommandLineSwitch"]
+                                      "DisableLoadExtensionCommandLineSwitch,msImplicitSignin"]
             if ext:
                 flags.append(f"--load-extension={ext}")
             self.nav = subprocess.Popen([exe, *flags, *[url + p for p in paginas]], env=self.env_navegador())
+            if self.relay is not None:
+                self.relay.nota(0, f"navegador de prueba abierto (pid {self.nav.pid})")
             return True
         flags += ["--no-sandbox", "--password-store=basic", "--disable-gpu"]
         env = self.env_navegador()
@@ -449,6 +457,8 @@ class Entorno:
     def cerrar_navegador(self) -> None:
         if self.nav is None:
             return
+        if self.relay is not None:
+            self.relay.nota(0, f"navegador de prueba cerrado (pid {self.nav.pid})")
         try:
             if WINDOWS:
                 import system_tools as st
@@ -473,6 +483,8 @@ class Entorno:
             except OSError:
                 pass
         self.nav_pipes = None
+        if self.relay is not None:
+            self.relay.cortar()  # su host se va ya, no cuando el navegador muerto suelte el WebSocket
         time.sleep(0.5)
         if self.nav_dir is not None:
             shutil.rmtree(self.nav_dir, ignore_errors=True)
