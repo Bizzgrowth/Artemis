@@ -125,7 +125,7 @@ def fijar_arranque_con_sesion(on: bool) -> bool:
                          HERE / "aura.ico")
         else:
             p.write_text("[Desktop Entry]\nType=Application\nName=Aura\nComment=Asistente de voz\n"
-                         f"Exec={HERE / 'restart_aura.sh'}\nIcon=aura\nTerminal=false\n"
+                         f'Exec="{HERE / "restart_aura.sh"}"\nIcon=aura\nTerminal=false\n'
                          "X-GNOME-Autostart-enabled=true\n", encoding="utf-8")
     except Exception:  # noqa: BLE001  (OSError, COM errors)
         pass

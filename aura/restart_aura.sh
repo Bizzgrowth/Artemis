@@ -1,7 +1,8 @@
 #!/bin/bash
-# Restart Aura (used by Aura herself and by Claude Code after changing her code).
+# Restart Aura (used by Aura herself and by Claude Code after changing her code). The supervisor picks her Python:
+# the interface venv (Qt) when install.sh made it, else the system one (GTK); AURA_UI=gtk forces GTK.
 cd "$(dirname "$0")/.." || exit 1
-/usr/bin/python3 -m py_compile aura/*.py || { echo "Hay errores de sintaxis: no reinicio."; exit 1; }
+/usr/bin/python3 -m py_compile aura/*.py aura/ui_qt/*.py || { echo "Hay errores de sintaxis: no reinicio."; exit 1; }
 pkill -TERM -f "aura/aura_supervisor.sh"
 pkill -TERM -f "aura/aura_app.py"
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "aura/aura_app.py" >/dev/null || break; sleep 0.3; done

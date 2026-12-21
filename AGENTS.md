@@ -23,7 +23,9 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
   A new batch opens `## X.Y.Z · AAAA-MM-DD` (Z fixes, Y features): her running vs on-disk version comes from it.
 
 ## Processes
-- GTK app: `aura/aura_app.py` on the **system** Python (`/usr/bin/python3`, has GTK/X11 bindings).
+- The app: `aura/aura_app.py` with the Qt interface on every system. Windows: the project venv (`.venv`). Linux: the
+  interface venv `~/.local/share/aura/ui-venv` (system Python + its GTK/Wnck/AT-SPI bindings + PySide6, made by
+  `install.sh`); `AURA_UI=gtk` (or no PySide6) falls back to the GTK interface for one release.
 - Workers in the project venv (`.venv/bin/python -I <worker>`, Python 3.13, uv-managed; no pip inside):
   `ear_worker.py` (mic: Silero VAD + Canary STT, models in `stt_models.py`) and `embed_worker.py` (local e5
   embeddings, ONNX). The venv comes from `pyproject.toml` (`uv sync`). `rutinas_worker.py` runs downloads/installs as
@@ -76,7 +78,8 @@ Targeted, fast, no real API calls, no desktop access. Run with the system Python
 - `aura/tests/`: one script per area, each runnable alone (`/usr/bin/python3 aura/tests/test_intent.py`),`n  `Path(__file__)`-relative paths. The browser bridge and GTK tests need a display: run them on Xvfb (`:91`), never on`n  the user's `:0`.`n- Every test must set `AURA_DB` to a temp file, never use the real DB or the real CLIs.
 
 ## Restart (only when the user asks)
-`aura/restart_aura.sh`: compiles everything first, refuses on syntax errors, stops and relaunches the GTK app.
+Linux `aura/restart_aura.sh` / Windows `aura/arrancar.py reiniciar`: compiles everything first, refuses on syntax errors,
+stops and relaunches the app under its supervisor.
 The menu launcher `~/.local/share/applications/aura.desktop` points at it (kept up to date by `self_locate()`).
 
 ## Delegation (mejoras.py) in one paragraph

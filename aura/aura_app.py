@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Aura: the desktop app (GTK 3 on X11).
+"""Aura: the desktop app (Qt on every system; GTK 3 on X11 stays as the Linux fallback: AURA_UI=gtk).
 
 - Tray icon and the command box (popover.py).
 - The Drop (companion.py): follows the pointer, flies to where Aura acts, shows the state, what you said and what
@@ -7,7 +7,9 @@
 - Hearing (ear_worker.py: Silero VAD + Canary on this computer, the cloud only for what is said to her), routing of
   each utterance (router.py), the LLM loop that acts through the OS APIs (engine.py, desktop.py), her voice (tts.py).
 
-Runs with the system Python (/usr/bin/python3), which has PyGObject.
+Linux: runs with the interface venv (the system Python with its PyGObject plus PySide6, made by aura/install.sh),
+or with the system Python alone (then GTK). Qt and GTK share one loop there: Qt's xcb event dispatcher is GLib's
+default main context, so Wnck, Gdk, Keybinder and the GLib sources of the Linux tools run inside it.
 """
 
 from __future__ import annotations
@@ -39,9 +41,24 @@ try:  # `kill -USR1 <pid>`: every thread's Python stack to gui.log (ptrace is of
 except (AttributeError, ValueError, RuntimeError):
     pass
 
-# The interface: Qt on Windows and macOS (and on Linux with AURA_UI=qt); GTK is still the Linux default until the
-# Qt one has been checked there.
-QT = sys.platform != "linux" or os.environ.get("AURA_UI") == "qt"
+
+
+def _qt_wanted() -> bool:
+    """The interface: Qt on every system. Linux keeps GTK for one release as the fallback: AURA_UI=gtk, or a Python
+    without PySide6 (the system one, before aura/install.sh made the interface venv)."""
+    if sys.platform != "linux":
+        return True
+    if (os.environ.get("AURA_UI") or "qt").strip().lower() == "gtk":
+        return False
+    import importlib.util
+    if importlib.util.find_spec("PySide6") is None:
+        print("Aura: este Python no tiene PySide6; uso la interfaz GTK (aura/install.sh prepara la de Qt).",
+              file=sys.stderr)
+        return False
+    return True
+
+
+QT = _qt_wanted()
 if QT:
     from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -873,6 +890,8 @@ class App:
         try:
             import conectores  # online services by their official APIs (Gmail, GitHub, Notion…)
             conectores.register(engine.desktop)
+            if QT:  # Ajustes' Conectores section, imported here: opening Ajustes never waits for the disk
+                import conectores.ajustes_qt  # noqa: F401
         except Exception as exc:  # noqa: BLE001
             log_task(f"conectores: no se registró: {exc}")
         try:
@@ -2815,7 +2834,8 @@ class App:
         ("navegador", "pestanas"): "Mirando pestañas", ("navegador", "ir_pestana"): "Cambiando de pestaña",
         ("navegador", "abrir"): "Abriendo", ("navegador", "cerrar_pestana"): "Cerrando la pestaña",
         ("navegador", "leer"): "Leyendo la página", ("navegador", "pulsar"): "Pulsando",
-        ("navegador", "escribir"): "Escribiendo", ("navegador", "tecla"): "Tecla",
+        ("navegador", "escribir"): "Escribiendo", ("navegador", "rellenar"): "Rellenando",
+        ("navegador", "subir"): "Subiendo", ("navegador", "tecla"): "Tecla",
         ("navegador", "desplazar"): "Desplazando", ("navegador", "avisos"): "Mirando avisos",
         ("navegador", "imagenes"): "Mirando imágenes", ("navegador", "descargar"): "Descargando",
         ("navegador", "red"): "Mirando la red", ("navegador", "media"): "Vídeo",
@@ -2834,6 +2854,18 @@ class App:
         what = next((str(v) for k, v in args.items() if k not in skip and v), "")
         if name == "navegador" and act == "media":
             what = str(args.get("op") or "")
+        elif name == "navegador" and act == "rellenar":  # the fields' labels, never their values (may be private)
+            campos = args.get("campos")
+            if isinstance(campos, str):
+                try:
+                    campos = json.loads(campos)
+                except ValueError:
+                    campos = [p.split("=", 1)[0].split(":", 1)[0] for p in re.split(r"[;\n]", campos)]
+            names = list(campos) if isinstance(campos, dict) else [
+                str(c[0] if isinstance(c, (list, tuple)) and c else c) for c in (campos or [])]
+            what = ", ".join(str(n).strip() for n in names if str(n).strip())[:60]
+        elif name == "navegador" and act == "subir":
+            what = Path(str(args.get("archivo") or "")).name
         out = f"{word or self.TOOL_WORDS.get(name, name)} {what}".strip()
         # internal names are ASCII (tool APIs); what he reads is Spanish: «pestana» → «pestaña», «_» → space
         return re.sub(r"(?i)\b(pesta)n(as?)\b", r"\1ñ\2", out.replace("_", " "))
@@ -3521,41 +3553,120 @@ class App:
             Gtk.main_quit()
 
 
+def _una_sola() -> tuple | None:
+    """Linux: one Aura at a time, whatever her interface (GTK or Qt hold the same abstract socket, so neither starts
+    next to the other). None: another one runs (it was asked to open its box). Else (lock, opener): keep both open;
+    a datagram on `opener` means «a second launch: open your box»."""
+    lock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        lock.bind("\0aura-ui")
+    except OSError:
+        try:
+            lock.sendto(b"open", "\0aura-ui-open")
+        except OSError:
+            pass
+        return None
+    opener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        opener.bind("\0aura-ui-open")
+        opener.setblocking(False)
+    except OSError:
+        opener.close()
+        opener = None
+    return lock, opener
+
+
+def _glib_en_qt():
+    """Linux: the desktop tools live on GLib's default main context (Wnck and Gdk events, Keybinder, st.on_main's
+    GLib.idle_add). Qt's xcb loop IS that context (QXcbGlibEventDispatcher) unless Qt was built or started without
+    GLib (QT_NO_GLIB): then a 10 ms timer turns the GLib context. Returns that timer (keep it) or None."""
+    from PySide6.QtCore import QAbstractEventDispatcher, QTimer
+    disp = QAbstractEventDispatcher.instance()
+    name = disp.metaObject().className() if disp is not None else ""
+    if "Glib" in name:
+        return None
+    from gi.repository import GLib as _GLib
+    ctx = _GLib.MainContext.default()
+    log_task(f"interfaz: el bucle de Qt ({name or '?'}) no es el de GLib; lo hago girar cada 10 ms")
+
+    def turn():
+        for _ in range(50):
+            if not ctx.iteration(False):
+                break
+    t = QTimer()
+    t.timeout.connect(turn)
+    t.start(10)
+    return t
+
+
 def main_qt() -> int:
-    """Windows / macOS (and Linux with AURA_UI=qt): the Qt interface; one Aura at a time through a local socket
-    (a second launch opens the first one's box)."""
-    from PySide6.QtCore import QTimer
+    """The Qt interface (every system; Linux unless AURA_UI=gtk). One Aura at a time: a second launch opens the
+    first one's box (Linux: the abstract socket GTK used too; elsewhere a QLocalServer)."""
+    from PySide6.QtCore import QSocketNotifier, QTimer
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-    if not VENV_PY.exists():
-        print(f"Falta {VENV_PY}. Ejecuta aura/install.ps1", file=sys.stderr)
+    linux = sys.platform == "linux"
+    argv = list(sys.argv)
+    if linux:
+        if not os.environ.get("DISPLAY") and not os.environ.get("QT_QPA_PLATFORM"):
+            print("Aura necesita una sesión gráfica X11 (DISPLAY).", file=sys.stderr)
+            return 1
+        if not os.environ.get("QT_QPA_PLATFORM"):
+            argv[1:1] = ["-platform", "xcb"]  # the tools are X11 (Wnck, XTest): her windows too, even on XWayland
+    if not VENV_PY.exists() and not os.environ.get("AURA_SIN_MICRO"):
+        print(f"Falta {VENV_PY}. Ejecuta aura/{'install.sh' if linux else 'install.ps1'}", file=sys.stderr)
         return 1
-    qapp = QApplication(sys.argv)
+    held = None
+    if linux:
+        held = _una_sola()
+        if held is None:
+            print("Aura ya está abierta.", file=sys.stderr)
+            return 0
+    if linux:  # her own AT-SPI reader asks every app for a direct bus, Qt's bridge answers «not implemented»: noise
+        from PySide6.QtCore import QLoggingCategory
+        QLoggingCategory.setFilterRules("qt.accessibility.atspi.warning=false")
+    qapp = QApplication(argv)
     qapp.setQuitOnLastWindowClosed(False)  # she lives in the tray
     qapp.setApplicationName("Aura")
-    name = "aura-ui-" + os.environ.get("USERNAME", os.environ.get("USER", ""))
-    probe = QLocalSocket()
-    probe.connectToServer(name)
-    if probe.waitForConnected(300):
-        probe.write(b"open")
-        probe.flush()
-        probe.waitForBytesWritten(300)
-        print("Aura ya está abierta.", file=sys.stderr)
-        return 0
-    QLocalServer.removeServer(name)  # a socket left by a crash
-    server = QLocalServer()
-    server.listen(name)
+    qapp.setDesktopFileName("aura")  # the menu entry install.sh writes: her icon and name in the panel
+    server = None
+    if not linux:
+        name = "aura-ui-" + os.environ.get("USERNAME", os.environ.get("USER", ""))
+        probe = QLocalSocket()
+        probe.connectToServer(name)
+        if probe.waitForConnected(300):
+            probe.write(b"open")
+            probe.flush()
+            probe.waitForBytesWritten(300)
+            print("Aura ya está abierta.", file=sys.stderr)
+            return 0
+        QLocalServer.removeServer(name)  # a socket left by a crash
+        server = QLocalServer()
+        server.listen(name)
     bucle.usar_qt()
+    qapp.aura_glib = _glib_en_qt() if linux else None  # kept alive while Qt runs
     app = App()
 
-    def on_open():
-        c = server.nextPendingConnection()
-        if c is not None:
-            c.readAll()
-            c.disconnectFromServer()
+    def on_open(*_a):
+        if server is not None:
+            c = server.nextPendingConnection()
+            if c is not None:
+                c.readAll()
+                c.disconnectFromServer()
+        elif held and held[1] is not None:
+            try:
+                while held[1].recv(16):
+                    pass
+            except OSError:
+                pass
         app.pop.present_near_tray()
 
-    server.newConnection.connect(on_open)
+    notifier = None
+    if server is not None:
+        server.newConnection.connect(on_open)
+    elif held and held[1] is not None:
+        notifier = QSocketNotifier(held[1].fileno(), QSocketNotifier.Type.Read)
+        notifier.activated.connect(on_open)
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             signal.signal(sig, lambda *_: bucle.post(app.quit))
@@ -3565,7 +3676,7 @@ def main_qt() -> int:
     tick.start(500)
     tick.timeout.connect(lambda: None)
     app.pop.present_near_tray()
-    return qapp.exec()
+    return qapp.exec()  # (server, held, notifier: alive until here)
 
 
 def main() -> int:
@@ -3574,26 +3685,16 @@ def main() -> int:
     if not os.environ.get("DISPLAY"):
         print("Aura necesita una sesión gráfica X11 (DISPLAY).", file=sys.stderr)
         return 1
-    if not VENV_PY.exists():
+    if not VENV_PY.exists() and not os.environ.get("AURA_SIN_MICRO"):
         print(f"Falta {VENV_PY}. Ejecuta aura/install.sh", file=sys.stderr)
         return 1
-    # One Aura at a time: a second launch opens the first one's box.
-    lock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-    try:
-        lock.bind("\0aura-ui")
-    except OSError:
-        try:
-            lock.sendto(b"open", "\0aura-ui-open")
-        except OSError:
-            pass
+    held = _una_sola()  # one Aura at a time: a second launch opens the first one's box
+    if held is None:
         print("Aura ya está abierta.", file=sys.stderr)
         return 0
     app = App()
-    opener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-    try:
-        opener.bind("\0aura-ui-open")
-        opener.setblocking(False)
-
+    opener = held[1]
+    if opener is not None:
         def on_open(_fd, _cond):
             try:
                 opener.recv(16)
@@ -3603,8 +3704,6 @@ def main() -> int:
             return True
 
         GLib.io_add_watch(opener.fileno(), GLib.IO_IN, on_open)
-    except OSError:
-        pass
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda *_: app.quit() or False)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: app.quit() or False)
     app.pop.present_near_tray()

@@ -2086,6 +2086,13 @@ SHAPES = ("circulo", "rect", "resaltar", "flecha", "etiqueta", "paso", "nota", "
 
 
 def _overlay():
+    """The drawing layer of the running interface: Qt's (ui_qt/dibujo.py) or GTK's (overlay.py)."""
+    import bucle  # noqa: PLC0415
+
+    if bucle.nombre() == "qt":
+        from ui_qt import dibujo  # noqa: PLC0415  (transparent, click-through)
+
+        return dibujo.get()
     import overlay  # noqa: PLC0415  (DIBUJO's module; may not exist yet)
 
     return overlay.get()

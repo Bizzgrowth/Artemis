@@ -7,7 +7,7 @@
     aprobacion.ApprovalCard(on_answer)                                         (aura_app.ApprovalCard)
     ajustes.abrir(app) / Ajustes(app)   the Ajustes window                     (aura_app.open_settings)
     bandeja.Bandeja(app)            tray icon + menu with the modes            (aura_app._build_tray)
-    atajo.registrar(fn)             global Ctrl+Space (Windows)                (Keybinder)
+    atajo.registrar(fn)             global Ctrl+Space (Windows; X11: Keybinder)  (Keybinder)
     interfaz                        her own menu/Ajustes as a tool             (aura_ui.py)
 
 Everything here runs on the interface thread; other threads hop with bucle.post(fn) (call bucle.usar_qt() right

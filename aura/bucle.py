@@ -1,9 +1,12 @@
-"""The app's main loop, whatever draws the interface (GTK on Linux today, Qt on every system).
+"""The app's main loop, whatever draws the interface (Qt on every system; GTK as the Linux fallback, AURA_UI=gtk).
 
 Work done on other threads (the engine, tools, the ear, the store) hops onto the interface thread with post(fn);
 after(ms, fn) runs fn later on that thread (return True from fn to run it again, like GLib). The app picks the
 backend once at start: usar_gtk() or usar_qt(). Without one (tests, scripts), the first call picks GTK if it can
 be imported, else runs fn at once on the calling thread.
+
+Linux with Qt: Qt's xcb loop is GLib's default main context, so GLib.idle_add (system_tools.on_main), Gdk/Wnck
+events and Keybinder run on this same thread inside it; post()/after() go through Qt.
 """
 
 from __future__ import annotations

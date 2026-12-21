@@ -20,13 +20,15 @@ Cost: the window is hidden when nothing is drawn (no timer). While something dra
 from __future__ import annotations
 
 import math
+import os
+import sys
 import threading
 import time
 import unicodedata
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import (QColor, QFontMetricsF, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath,
-                           QPen)
+from PySide6.QtGui import (QBitmap, QColor, QFontMetricsF, QGuiApplication, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QRegion)
 from PySide6.QtWidgets import QWidget
 
 from . import piezas, tema
@@ -987,6 +989,25 @@ def _is_main_thread() -> bool:
     return threading.current_thread() is threading.main_thread()
 
 
+def composited() -> bool:
+    """False on X11 without a compositing manager (a bare X server, some Xfce/MATE setups): there, translucent
+    pixels show black, so the layer is cut to the drawn pixels instead and draws without animation (GTK's
+    overlay.py did the same). Windows, macOS, Wayland and composited X11 (Cinnamon): True.
+    AURA_OVERLAY_FORCE_ALPHA=1: True (tests)."""
+    if not sys.platform.startswith("linux") or QGuiApplication.platformName() != "xcb":
+        return True
+    if os.environ.get("AURA_OVERLAY_FORCE_ALPHA") == "1":
+        return True
+    try:  # GDK tracks the compositor (_NET_WM_CM_S0) on its own X connection; its events run in Qt's GLib loop
+        import gi
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk
+        scr = Gdk.Screen.get_default()
+        return bool(scr is None or scr.is_composited())
+    except (ImportError, ValueError):
+        return True
+
+
 class Overlay:
     """Thread-safe front: draw()/clear() may be called from any thread; the work runs on the interface thread."""
 
@@ -1068,7 +1089,8 @@ class Overlay:
         mons, natives = self._monitors()
         if not mons:
             return False
-        self.scene = Scene(mons, 1, natives=natives)
+        self.composited = composited()
+        self.scene = Scene(mons, 1, static=not self.composited, natives=natives)
         self.win = _Window(self)
         self._timer = QTimer(self.win)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -1142,6 +1164,8 @@ class Overlay:
     def _kick(self):
         """Something changed: show, redraw and (re)start the frame clock."""
         self._wake.stop()
+        if not self.composited:
+            self._reshape()
         if not self.win.isVisible():
             self.win.show()
             piezas.click_through(self.win, True)
@@ -1151,6 +1175,19 @@ class Overlay:
                 self._damage(o)
         if not self._timer.isActive():
             self._timer.start()
+
+    def _reshape(self) -> None:
+        """No compositor: the window keeps only the drawn pixels (its mask), so nothing around them turns black."""
+        w, h = (max(1, int(v)) for v in self.scene.size)
+        img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        now = time.monotonic() + 0.001
+        with self._lock:
+            items = [o for o in self.scene.items if not o.gone(now)]
+        render(p, items, now, cache=False)
+        p.end()
+        self.win.setMask(QRegion(QBitmap.fromImage(img.createAlphaMask())))
 
     def _tick(self) -> None:
         now = time.monotonic()
@@ -1166,6 +1203,8 @@ class Overlay:
             self._timer.stop()
             self.win.hide()
             return
+        if dead and not self.composited:
+            self._reshape()
         if moving:
             return
         self._timer.stop()  # static until the next fade-out: no frame clock, one wake-up
