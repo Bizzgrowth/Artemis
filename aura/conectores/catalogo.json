@@ -737,8 +737,8 @@
     "tienda shopify"
    ],
    "puede": "datos de tu tienda (pedidos, productos, clientes) por su API GraphQL de administración, temas",
-   "bizzgrowth": "Nada más: el documento de cliente de Aura (CIMD) ya está publicado en https://bizzgrowth.github.io/Aura/cliente.json (sin registro: su servidor anuncia client_id_metadata_document_supported y clientes públicos). Shopify MCP está en acceso anticipado: si su página de permiso rechaza a Aura, pedir acceso de socio en https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform.",
-   "estado": "implementado (MCP + CIMD publicado); pendiente de cuenta real",
+   "bizzgrowth": "El documento de cliente de Aura (CIMD) ya está publicado en https://bizzgrowth.github.io/Aura/cliente.json (su servidor anuncia client_id_metadata_document_supported y clientes públicos). Shopify MCP está en acceso anticipado y su autorización responde unauthorized_client a ese client_id (igual que a uno inexistente, 20/12): pedir acceso de socio en https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform.",
+   "estado": "implementado (MCP + CIMD publicado); pendiente del acceso de socio de Shopify y de cuenta real",
    "notas": "MCP oficial de Shopify en acceso anticipado: sus herramientas pueden cambiar. https://mcp.shopify.com solo crea tiendas nuevas. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
    "fuente": "https://shopify.dev/docs/api/shopify-mcp",
    "fuentes": [

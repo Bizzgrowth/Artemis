@@ -55,7 +55,7 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 | Intercom | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | conversaciones y contactos | implementado; pendiente de cuenta real |
 | Stripe | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | clientes, pagos, facturas, reembolsos (lo que cobra pasa siempre por tu aprobación) | implementado; pendiente de cuenta real |
 | PayPal | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | facturas, pedidos, transacciones | implementado; pendiente de cuenta real |
-| Shopify | MCP remoto (CIMD, sin registro) | 2 | Nada más: el documento de cliente de Aura (CIMD) ya está publicado (ver abajo). Su MCP está en acceso anticipado: si rechaza a Aura, pedir acceso de socio. | datos de tu tienda (pedidos, productos, clientes) por GraphQL de administración, temas | implementado (MCP + CIMD publicado); pendiente de cuenta real |
+| Shopify | MCP remoto (CIMD, sin registro) | 2 | CIMD de Aura ya publicado (ver abajo). Su MCP está en acceso anticipado y hoy responde `unauthorized_client` a Aura: pedir acceso de socio. | datos de tu tienda (pedidos, productos, clientes) por GraphQL de administración, temas | implementado (MCP + CIMD publicado); pendiente del acceso de socio y de cuenta real |
 | Hostinger | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | dominios, DNS, VPS, hosting | implementado; pendiente de cuenta real |
 | Supabase | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | proyectos, tablas, SQL, funciones | implementado; pendiente de cuenta real |
 | Cloudflare | MCP remoto (registro dinámico) | 2 | Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba. | toda la API de Cloudflare (DNS, Workers…) | implementado; pendiente de cuenta real |
@@ -142,8 +142,9 @@ usuarios) ([fuente](https://developer.spotify.com/personal/documentation/web-api
 
 **Shopify: solo el CIMD (ya publicado).** Su MCP de administración `https://setup.shopify.com/mcp` anuncia
 `client_id_metadata_document_supported` y clientes públicos (sin registro dinámico): con `cimd_url` publicado, 2 clics.
-Está en acceso anticipado ([fuente](https://shopify.dev/docs/api/shopify-mcp)); si su página de permiso rechaza a Aura,
-pedir acceso de socio en su [formulario](https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform).
+Está en acceso anticipado ([fuente](https://shopify.dev/docs/api/shopify-mcp)): el 20/12, con el CIMD ya publicado, su
+`/oauth/authorize` responde `{"error":"unauthorized_client"}` (400) a Aura, igual que a un client_id inexistente;
+falta pedir acceso de socio en su [formulario](https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform).
 `https://mcp.shopify.com` (sin permiso) solo crea tiendas nuevas.
 
 **Más adelante, si se quieren** (necesitan además que `nucleo` admita un `client_id` fijo en un MCP; hoy solo registro

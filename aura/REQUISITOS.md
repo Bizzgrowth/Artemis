@@ -277,10 +277,14 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       reenvía. Probado a mano el 20/12 con Vercel (2 códigos leídos con el conector de Gmail; Vercel conectado y
       validado: proyectos y despliegues). Falta: acción propia «codigo» en Gmail/Outlook y que el motor la use sola.
 - [x] Notion con cuenta real (20/12): MCP oficial; Aura entró con el código de correo que leyó de Gmail; búsqueda OK.
-- [~] Los 9 sin vía (20/12): Asana, HubSpot y Figma con clave (hechos, sin cuenta real); Shopify espera publicar el
-      documento CIMD de BizzGrowth; Spotify espera registrar su app (client_id); Slack y Zoom piden app revisada
+- [~] Los 9 sin vía (20/12): Asana, HubSpot y Figma con clave (hechos, sin cuenta real); Shopify tiene el CIMD
+      publicado y espera acceso de socio de Shopify; Spotify espera registrar su app (client_id); Slack y Zoom piden app revisada
       (Marketplace / App Review); Box sin vía sin secreto; Keep sin API para cuentas personales.
 - [x] Vercel con cuenta real (20/12): clave «Aura» de 1 año, todos los proyectos; proyectos y despliegues leídos.
+- [x] Web pública en GitHub Pages (20/12, rama main /docs): https://bizzgrowth.github.io/Aura/ (inicio), privacidad.html
+      (Uso Limitado de Google), terminos.html y el CIMD cliente.json (application/json) = cimd_url; todo HTTP 200.
+      Falta: verificar bizzgrowth.github.io en Search Console para la marca de Google; Shopify responde
+      unauthorized_client al CIMD (acceso anticipado: pedir acceso de socio).
 - [ ] Microsoft: SoloPvPPro@hotmail.com no tiene directorio; Entra dice «La capacidad de crear aplicaciones fuera de
       un directorio está en desuso. Para obtener su propio directorio, puede unirse al programa para desarrolladores
       de M365 o registrarse en Azure.» Falta un directorio (Microsoft 365 de BizzGrowth o cuenta gratis de Azure).
