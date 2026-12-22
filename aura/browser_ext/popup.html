@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Aura navegador</title>
+<style>
+  body { margin: 0; width: 250px; font: 13px/1.4 system-ui, sans-serif; color: #12324d; background: linear-gradient(#f8fcff, #d3ebfd); }
+  main { padding: 12px 14px; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: #9aa7b2; flex: none; }
+  #dot.on { background: #3aa8f5; box-shadow: 0 0 6px #8fd3ff; }
+  small { color: #4d6c86; }
+</style></head>
+<body><main>
+  <h1>Aura navegador</h1>
+  <div class="row"><span id="dot"></span><b id="state">...</b></div>
+  <div class="row"><small>Navegador:</small> <span id="br">-</span></div>
+  <div class="row"><small>Último comando:</small> <span id="last">-</span></div>
+</main><script src="popup.js"></script></body></html>

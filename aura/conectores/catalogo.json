@@ -1,0 +1,948 @@
+{
+ "version": 1,
+ "actualizado": "2026-12-20",
+ "cimd_url": "https://bizzgrowth.github.io/Aura/cliente.json",
+ "cimd_nota": "Documento de cliente de Aura (docs/cliente.json del repo, publicado en GitHub Pages; su client_id es su propia URL); los servidores MCP que lo admiten (Vercel, ClickUp, Notion, Linear…) aceptan a Aura sin registro.",
+ "proveedores": {
+  "google": {
+   "nombre": "Google",
+   "registrada": true,
+   "autorizacion": "https://accounts.google.com/o/oauth2/v2/auth",
+   "token": "https://oauth2.googleapis.com/token",
+   "revocar": "https://oauth2.googleapis.com/revoke",
+   "perfil": "https://openidconnect.googleapis.com/v1/userinfo",
+   "perfil_campo": "email",
+   "scopes_base": [
+    "openid",
+    "email"
+   ],
+   "loopback": "127.0.0.1",
+   "extra_auth": {
+    "access_type": "offline",
+    "prompt": "consent",
+    "include_granted_scopes": "true"
+   },
+   "client_id": "",
+   "revocar_manual": "https://myaccount.google.com/connections",
+   "registro": "Google Auth Platform (https://console.cloud.google.com/auth/overview): proyecto «Aura», Branding (dominio bizzgrowth.com verificado en Search Console, página de inicio y política de privacidad), Audience=External, Clients → Create client → «Desktop app», Data Access → los scopes de abajo. El client_id va en catalogo.json (es público). Google llama «secreto» al de las apps de escritorio pero dice que no es confidencial: si su endpoint lo exige, va en conectores_clientes.json que escribe el instalador, nunca en el repo."
+  },
+  "microsoft": {
+   "nombre": "Microsoft",
+   "autorizacion": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+   "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+   "revocar": "",
+   "revocar_manual": "https://account.live.com/consent/Manage (cuenta personal) o https://myapplications.microsoft.com (trabajo)",
+   "perfil": "https://graph.microsoft.com/v1.0/me",
+   "perfil_campo": "userPrincipalName",
+   "scopes_base": [
+    "offline_access",
+    "User.Read"
+   ],
+   "loopback": "localhost",
+   "client_id": "",
+   "registro": "Microsoft Entra (https://entra.microsoft.com) → App registrations → New registration: «Aura», cuentas «Any Entra ID tenant + Personal Microsoft accounts», plataforma «Mobile and desktop applications» con redirect http://localhost, «Allow public client flows» = Sí. Sin secreto (cliente público con PKCE). Gratis. Recomendado: verificación de editor (Publisher verification, gratis, con el ID de Microsoft AI Cloud Partner Program) para que las cuentas de trabajo no bloqueen el consentimiento."
+  },
+  "azure": {
+   "nombre": "Azure",
+   "cliente_de": "microsoft",
+   "autorizacion": "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+   "token": "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
+   "revocar": "",
+   "revocar_manual": "https://myapplications.microsoft.com",
+   "scopes_base": [
+    "offline_access"
+   ],
+   "loopback": "localhost",
+   "client_id": "",
+   "registro": "La misma app de Microsoft Entra, añadiendo el permiso delegado «Azure Service Management → user_impersonation»."
+  },
+  "github": {
+   "nombre": "GitHub",
+   "flujo": "dispositivo",
+   "dispositivo": "https://github.com/login/device/code",
+   "token": "https://github.com/login/oauth/access_token",
+   "revocar": "",
+   "revocar_manual": "https://github.com/settings/applications",
+   "perfil": "https://api.github.com/user",
+   "perfil_campo": "login",
+   "client_id": "Ov23liR6eyFYGZw4bzN8",
+   "registro": "GitHub → Settings de la organización BizzGrowth → Developer settings → OAuth Apps → New OAuth App («Aura», homepage bizzgrowth.com, callback http://127.0.0.1/callback) → marcar «Enable Device Flow». Solo el client_id (público); el flujo de dispositivo no usa secreto."
+  },
+  "spotify": {
+   "nombre": "Spotify",
+   "autorizacion": "https://accounts.spotify.com/authorize",
+   "token": "https://accounts.spotify.com/api/token",
+   "revocar": "",
+   "revocar_manual": "https://www.spotify.com/account/apps/",
+   "perfil": "https://api.spotify.com/v1/me",
+   "perfil_campo": "display_name",
+   "scopes_base": [],
+   "loopback": "127.0.0.1",
+   "client_id": "f36207e4c6854d088163659b86ed85c1",
+   "registro": "https://developer.spotify.com/dashboard → Create app: «Aura», API «Web API», redirect http://127.0.0.1:8000/callback (Spotify exige un puerto al registrarla; con PKCE acepta otro puerto en 127.0.0.1 con la misma ruta). Sin secreto (Authorization Code + PKCE). Luego pedir el nivel Business (empresa registrada, verificación KYB, aprobación de la integración); mientras tanto, nivel Personal: el dueño (con Premium) y 5 usuarios añadidos en User Management. El client_id va aquí (es público)."
+  }
+ },
+ "servicios": [
+  {
+   "id": "gmail",
+   "nombre": "Gmail",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/gmail.modify"
+   ],
+   "adaptador": "gmail",
+   "clics": 2,
+   "alias": [
+    "correo de google",
+    "google mail",
+    "correo gmail"
+   ],
+   "puede": "buscar, contar (sin leer exacto), leer, borrador, enviar, responder, papelera, marcar leído",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Scope restringido: hasta pasar la verificación restringida + evaluación CASA, solo para usuarios de prueba (máx. 100) y el permiso caduca cada 7 días."
+  },
+  {
+   "id": "gcalendar",
+   "nombre": "Google Calendar",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/calendar.events"
+   ],
+   "adaptador": "gcalendar",
+   "clics": 2,
+   "alias": [
+    "calendario de google",
+    "google calendario",
+    "calendar"
+   ],
+   "puede": "próximos eventos, crear (con invitados los avisa), borrar",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "gdrive",
+   "nombre": "Google Drive",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/drive.readonly"
+   ],
+   "adaptador": "gdrive",
+   "clics": 2,
+   "alias": [
+    "drive",
+    "google drive"
+   ],
+   "puede": "buscar, leer texto (Docs/Sheets/txt), descargar",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Scope restringido: hasta pasar la verificación restringida + evaluación CASA, solo para usuarios de prueba (máx. 100) y el permiso caduca cada 7 días."
+  },
+  {
+   "id": "gdocs",
+   "nombre": "Google Docs",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/documents",
+    "https://www.googleapis.com/auth/drive.file"
+   ],
+   "adaptador": "gdocs",
+   "clics": 2,
+   "alias": [
+    "documentos de google",
+    "docs"
+   ],
+   "puede": "leer un documento, crear documentos",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "gsheets",
+   "nombre": "Google Sheets",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/spreadsheets"
+   ],
+   "adaptador": "gsheets",
+   "clics": 2,
+   "alias": [
+    "hojas de cálculo de google",
+    "sheets",
+    "hojas de google"
+   ],
+   "puede": "leer celdas, añadir filas",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "gcontactos",
+   "nombre": "Google Contactos",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/contacts.readonly"
+   ],
+   "adaptador": "gcontactos",
+   "clics": 2,
+   "alias": [
+    "contactos de google",
+    "google contacts",
+    "contactos"
+   ],
+   "puede": "buscar contactos (correo, teléfono)",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "gtasks",
+   "nombre": "Google Tasks",
+   "grupo": "Google",
+   "via": "oauth",
+   "proveedor": "google",
+   "scopes": [
+    "https://www.googleapis.com/auth/tasks"
+   ],
+   "adaptador": "gtasks",
+   "clics": 2,
+   "alias": [
+    "tareas de google",
+    "google tareas"
+   ],
+   "puede": "listas, tareas, crear, completar",
+   "bizzgrowth": "La app de Google de BizzGrowth (una sola para todos los servicios de Google).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "gkeep",
+   "nombre": "Google Keep",
+   "grupo": "Google",
+   "via": "no",
+   "motivo": "Google no ofrece la API de Keep a cuentas personales: es solo para administradores de Google Workspace (cuenta de servicio con delegación de dominio), y sus servidores MCP oficiales de Workspace (Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, Tasks) no incluyen Keep.",
+   "clics": 0,
+   "puede": "",
+   "bizzgrowth": "Nada que hacer: no hay vía oficial para cuentas personales (revisado el 20/12/2026; la última novedad de su API es de 2021).",
+   "estado": "pendiente",
+   "fuente": "https://developers.google.com/workspace/keep/api/guides",
+   "fuentes": [
+    "https://developers.google.com/workspace/keep/release-notes",
+    "https://developers.google.com/workspace/tools-safety"
+   ]
+  },
+  {
+   "id": "outlook",
+   "nombre": "Outlook (correo)",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "microsoft",
+   "scopes": [
+    "Mail.ReadWrite",
+    "Mail.Send"
+   ],
+   "adaptador": "outlook",
+   "clics": 2,
+   "alias": [
+    "correo de outlook",
+    "hotmail",
+    "correo de microsoft",
+    "outlook"
+   ],
+   "puede": "buscar, leer, borrador, enviar, responder, papelera",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "outlook_calendario",
+   "nombre": "Outlook Calendario",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "microsoft",
+   "scopes": [
+    "Calendars.ReadWrite"
+   ],
+   "adaptador": "outlook_calendario",
+   "clics": 2,
+   "alias": [
+    "calendario de outlook",
+    "calendario de microsoft"
+   ],
+   "puede": "próximos eventos, crear",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "onedrive",
+   "nombre": "OneDrive",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "microsoft",
+   "scopes": [
+    "Files.Read"
+   ],
+   "adaptador": "onedrive",
+   "clics": 2,
+   "alias": [],
+   "puede": "buscar, leer texto, descargar",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "todo",
+   "nombre": "Microsoft To Do",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "microsoft",
+   "scopes": [
+    "Tasks.ReadWrite"
+   ],
+   "adaptador": "todo",
+   "clics": 2,
+   "alias": [
+    "to do",
+    "tareas de microsoft"
+   ],
+   "puede": "listas, tareas, crear, completar",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "onenote",
+   "nombre": "OneNote",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "microsoft",
+   "scopes": [
+    "Notes.ReadWrite"
+   ],
+   "adaptador": "onenote",
+   "clics": 2,
+   "alias": [],
+   "puede": "buscar páginas, leer, crear",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": ""
+  },
+  {
+   "id": "teams",
+   "nombre": "Microsoft Teams",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "microsoft",
+   "scopes": [
+    "Chat.ReadWrite"
+   ],
+   "adaptador": "teams",
+   "clics": 2,
+   "alias": [
+    "teams"
+   ],
+   "puede": "chats, leer, escribir en un chat",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Solo cuentas de trabajo o escuela; en muchas empresas el administrador debe aprobar la app."
+  },
+  {
+   "id": "azure",
+   "nombre": "Azure",
+   "grupo": "Microsoft 365",
+   "via": "oauth",
+   "proveedor": "azure",
+   "scopes": [
+    "https://management.azure.com/user_impersonation"
+   ],
+   "adaptador": "azure",
+   "clics": 2,
+   "alias": [],
+   "puede": "suscripciones y recursos (solo lectura)",
+   "bizzgrowth": "La app de Microsoft Entra de BizzGrowth (una para todo Microsoft 365).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Cuentas de trabajo (inquilino de Azure). Conexión aparte de Microsoft 365 (otro recurso)."
+  },
+  {
+   "id": "github",
+   "nombre": "GitHub",
+   "grupo": "Desarrollo",
+   "via": "oauth",
+   "proveedor": "github",
+   "scopes": [
+    "repo",
+    "read:user",
+    "notifications"
+   ],
+   "adaptador": "github",
+   "clics": 3,
+   "alias": [],
+   "clave_url": "https://github.com/settings/personal-access-tokens/new",
+   "prueba": "repos",
+   "puede": "repos, issues, PRs, leer con comentarios, crear issue, comentar, notificaciones",
+   "bizzgrowth": "Una OAuth App con «Device Flow» activado (solo client_id). Mientras tanto: token personal (3 clics).",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Flujo de dispositivo: Aura muestra un código, el usuario lo pega en github.com/login/device y pulsa Autorizar. Alternativa también oficial: servidor MCP https://api.githubcopilot.com/mcp/ con el mismo token.",
+   "fuente": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow"
+  },
+  {
+   "id": "render",
+   "nombre": "Render",
+   "grupo": "Desarrollo",
+   "via": "clave",
+   "adaptador": "render",
+   "clics": 3,
+   "clave_url": "https://dashboard.render.com/u/settings?add-api-key",
+   "prueba": "servicios",
+   "alias": [],
+   "puede": "servicios, despliegues, lanzar un despliegue",
+   "bizzgrowth": "Nada. (Render solo da OAuth a Claude Code, Codex y Cursor.)",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Clave «rnd_…». Su servidor MCP oficial https://mcp.render.com/mcp acepta la misma clave si hace falta más.",
+   "fuente": "https://render.com/docs/mcp-server"
+  },
+  {
+   "id": "vercel",
+   "nombre": "Vercel",
+   "grupo": "Desarrollo",
+   "via": "clave",
+   "adaptador": "vercel",
+   "clics": 3,
+   "clave_url": "https://vercel.com/account/tokens",
+   "prueba": "proyectos",
+   "alias": [],
+   "puede": "proyectos, despliegues",
+   "bizzgrowth": "Nada para la clave. Para OAuth sin clave: publicar el documento de cliente (CIMD) de Aura; Vercel lo admite sin revisión.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Su MCP https://mcp.vercel.com solo registra clientes aprobados o con CIMD.",
+   "fuente": "https://vercel.com/docs/agent-resources/vercel-mcp"
+  },
+  {
+   "id": "notion",
+   "nombre": "Notion",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.notion.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "buscar, leer y crear páginas y bases de datos",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://developers.notion.com/guides/mcp/build-mcp-client"
+  },
+  {
+   "id": "linear",
+   "nombre": "Linear",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.linear.app/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "issues, proyectos, comentarios",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://linear.app/docs/mcp"
+  },
+  {
+   "id": "atlassian",
+   "nombre": "Jira y Confluence",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.atlassian.com/v1/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [
+    "jira",
+    "confluence",
+    "atlassian"
+   ],
+   "puede": "Jira (issues) y Confluence (páginas)",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Los administradores de la organización pueden limitar los dominios permitidos.",
+   "fuente": "https://support.atlassian.com/security-and-access-policies/docs/control-atlassian-mcp-server-settings/"
+  },
+  {
+   "id": "trello",
+   "nombre": "Trello",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.trello.com/v1",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "tableros, listas, tarjetas",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/"
+  },
+  {
+   "id": "asana",
+   "nombre": "Asana",
+   "grupo": "Trabajo",
+   "via": "clave",
+   "adaptador": "asana",
+   "clics": 4,
+   "clave_url": "https://app.asana.com/0/my-apps",
+   "clave_pasos": "Create new token → nombre y aceptar los términos → Create token → copiar",
+   "prueba": "espacios",
+   "alias": [],
+   "puede": "tus tareas, buscar, leer con comentarios, proyectos, crear, completar, comentar",
+   "bizzgrowth": "Nada para la clave. Su MCP (https://mcp.asana.com/v2/mcp) no admite registro dinámico y su servidor de autorización solo acepta clientes con secreto: una «MCP app» registrada por BizzGrowth obligaría a repartir su secreto, así que hoy no es una vía válida para una app de escritorio.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Clave personal (Personal Access Token) de la API REST oficial; no caduca hasta que la borras. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.asana.com/docs/personal-access-token",
+   "fuentes": [
+    "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+    "https://app.asana.com/.well-known/oauth-authorization-server"
+   ]
+  },
+  {
+   "id": "todoist",
+   "nombre": "Todoist",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://ai.todoist.net/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "tareas y proyectos",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://www.todoist.com/help/todoist/todoist-and-ai/connect-todoist-to-an-ai-assistant-xMSzFfHng"
+  },
+  {
+   "id": "clickup",
+   "nombre": "ClickUp",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.clickup.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "tareas, listas, documentos",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Sin el complemento de IA: 100 llamadas MCP al día en Free (300 Unlimited, 1000 Business).",
+   "fuente": "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"
+  },
+  {
+   "id": "airtable",
+   "nombre": "Airtable",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.airtable.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "bases, tablas, registros",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://airtable.com/developers/agents/mcp/getting-started"
+  },
+  {
+   "id": "monday",
+   "nombre": "monday.com",
+   "grupo": "Trabajo",
+   "via": "mcp",
+   "url": "https://mcp.monday.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "tableros, elementos, actualizaciones",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "El administrador de la cuenta debe aprobar los conectores dinámicos.",
+   "fuente": "https://developer.monday.com/api-reference/docs/mcp-dynamic-connectors"
+  },
+  {
+   "id": "miro",
+   "nombre": "Miro",
+   "grupo": "Diseño",
+   "via": "mcp",
+   "url": "https://mcp.miro.com/",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "leer y crear en pizarras",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "En Enterprise el administrador debe activarlo.",
+   "fuente": "https://developers.miro.com/docs/miro-mcp"
+  },
+  {
+   "id": "lucid",
+   "nombre": "Lucid",
+   "grupo": "Diseño",
+   "via": "mcp",
+   "url": "https://mcp.lucid.app/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [
+    "lucidchart"
+   ],
+   "puede": "buscar y crear diagramas",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://help.lucid.co/hc/en-us/articles/42578801807508"
+  },
+  {
+   "id": "canva",
+   "nombre": "Canva",
+   "grupo": "Diseño",
+   "via": "mcp",
+   "url": "https://mcp.canva.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "buscar y crear diseños",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Anuncia registro dinámico, pero puede exigir lista de espera para clientes nuevos.",
+   "fuente": "https://www.canva.dev/docs/apps/mcp/access/"
+  },
+  {
+   "id": "figma",
+   "nombre": "Figma",
+   "grupo": "Diseño",
+   "via": "clave",
+   "adaptador": "figma",
+   "clics": 6,
+   "clave_url": "https://www.figma.com/settings",
+   "clave_pasos": "pestaña Security → Generate new token → nombre, caducidad y permisos current_user:read, file_content:read, file_comments:read, file_comments:write, folders:read → Generate token → copiar",
+   "prueba": "yo",
+   "alias": [],
+   "puede": "leer archivos (páginas y marcos), comentarios, comentar, exportar imágenes, proyectos y archivos",
+   "bizzgrowth": "Nada para la clave. Para su MCP (2 clics, sin clave): apuntarse a la lista de espera de clientes MCP de Figma (https://form.asana.com/?k=kBG-ejRQTdY8x_H6a4vM3Q&d=10497086658021) y esperar a que «Aura» entre en su catálogo.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Su MCP remoto (https://mcp.figma.com/mcp) anuncia registro dinámico, pero solo admite clientes de su catálogo MCP. Su OAuth de API REST exige secreto en el canje y revisión de Figma para apps públicas. La clave personal caduca según la fecha que elijas al crearla. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.figma.com/docs/rest-api/personal-access-tokens/",
+   "fuentes": [
+    "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation",
+    "https://developers.figma.com/docs/rest-api/scopes/",
+    "https://developers.figma.com/docs/rest-api/oauth-apps/"
+   ]
+  },
+  {
+   "id": "typeform",
+   "nombre": "Typeform",
+   "grupo": "Negocio",
+   "via": "mcp",
+   "url": "https://api.typeform.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "formularios y respuestas",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://www.typeform.com/developers/mcp/"
+  },
+  {
+   "id": "hubspot",
+   "nombre": "HubSpot",
+   "grupo": "Negocio",
+   "via": "clave",
+   "adaptador": "hubspot",
+   "clics": 10,
+   "clave_url": "https://app.hubspot.com/",
+   "clave_pasos": "Development → Keys → Service keys → Create service key → nombre y permisos crm.objects.contacts.read, crm.objects.contacts.write, crm.objects.companies.read, crm.objects.deals.read → Create → copiar la clave",
+   "prueba": "buscar",
+   "alias": [],
+   "puede": "buscar contactos, empresas y negocios, leer una ficha, crear contactos, añadir notas",
+   "bizzgrowth": "Nada para la clave. Su MCP (https://mcp.hubspot.com) no admite registro dinámico y exige que cada cuenta cree su «MCP connector» con secreto; sus apps públicas también canjean con secreto. Sin vía de 1–3 clics hoy.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Clave de servicio (service key) de la API REST oficial: solo la crean superadministradores o usuarios con acceso a herramientas de desarrollo; unos 10 clics. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys",
+   "fuentes": [
+    "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector",
+    "https://mcp.hubspot.com/.well-known/oauth-authorization-server"
+   ]
+  },
+  {
+   "id": "intercom",
+   "nombre": "Intercom",
+   "grupo": "Negocio",
+   "via": "mcp",
+   "url": "https://mcp.intercom.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "conversaciones y contactos",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Espacios de EE. UU. y UE (UE: https://mcp.eu.intercom.com/mcp).",
+   "fuente": "https://developers.intercom.com/docs/guides/mcp"
+  },
+  {
+   "id": "stripe",
+   "nombre": "Stripe",
+   "grupo": "Pagos",
+   "via": "mcp",
+   "url": "https://mcp.stripe.com",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "clientes, pagos, facturas, reembolsos (lo que cobra pasa siempre por tu aprobación)",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://docs.stripe.com/mcp"
+  },
+  {
+   "id": "paypal",
+   "nombre": "PayPal",
+   "grupo": "Pagos",
+   "via": "mcp",
+   "url": "https://mcp.paypal.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "facturas, pedidos, transacciones",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://developer.paypal.com/tools/mcp-server/"
+  },
+  {
+   "id": "shopify",
+   "nombre": "Shopify",
+   "grupo": "Negocio",
+   "via": "mcp",
+   "url": "https://setup.shopify.com/mcp",
+   "auth": "cimd",
+   "clics": 2,
+   "alias": [
+    "tienda shopify"
+   ],
+   "puede": "datos de tu tienda (pedidos, productos, clientes) por su API GraphQL de administración, temas",
+   "bizzgrowth": "El documento de cliente de Aura (CIMD) ya está publicado en https://bizzgrowth.github.io/Aura/cliente.json (su servidor anuncia client_id_metadata_document_supported y clientes públicos). Shopify MCP está en acceso anticipado y su autorización responde unauthorized_client a ese client_id (igual que a uno inexistente, 20/12): pedir acceso de socio en https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform.",
+   "estado": "implementado (MCP + CIMD publicado); pendiente del acceso de socio de Shopify y de cuenta real",
+   "notas": "MCP oficial de Shopify en acceso anticipado: sus herramientas pueden cambiar. https://mcp.shopify.com solo crea tiendas nuevas. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://shopify.dev/docs/api/shopify-mcp",
+   "fuentes": [
+    "https://setup.shopify.com/.well-known/oauth-protected-resource",
+    "https://setup.shopify.com/.well-known/oauth-authorization-server/auth"
+   ]
+  },
+  {
+   "id": "hostinger",
+   "nombre": "Hostinger",
+   "grupo": "Desarrollo",
+   "via": "mcp",
+   "url": "https://mcp.hostinger.com",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "dominios, DNS, VPS, hosting",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://www.hostinger.com/support/11079316-hostinger-api-mcp-server/"
+  },
+  {
+   "id": "supabase",
+   "nombre": "Supabase",
+   "grupo": "Desarrollo",
+   "via": "mcp",
+   "url": "https://mcp.supabase.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "proyectos, tablas, SQL, funciones",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://supabase.com/docs/guides/ai-tools/mcp"
+  },
+  {
+   "id": "cloudflare",
+   "nombre": "Cloudflare",
+   "grupo": "Desarrollo",
+   "via": "mcp",
+   "url": "https://mcp.cloudflare.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "toda la API de Cloudflare (DNS, Workers…)",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/"
+  },
+  {
+   "id": "netlify",
+   "nombre": "Netlify",
+   "grupo": "Desarrollo",
+   "via": "mcp",
+   "url": "https://netlify-mcp.netlify.app/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "sitios y despliegues",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://netlify.com/auth.md"
+  },
+  {
+   "id": "sentry",
+   "nombre": "Sentry",
+   "grupo": "Desarrollo",
+   "via": "mcp",
+   "url": "https://mcp.sentry.dev/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "errores, issues, proyectos",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://docs.sentry.io/ai/mcp/"
+  },
+  {
+   "id": "slack",
+   "nombre": "Slack",
+   "grupo": "Mensajería",
+   "via": "no",
+   "motivo": "Su MCP (https://mcp.slack.com/mcp) no admite registro dinámico y solo acepta apps publicadas en el Slack Marketplace o internas del espacio; falta la app de BizzGrowth.",
+   "clics": 0,
+   "puede": "",
+   "bizzgrowth": "Crear la app «Aura» en https://api.slack.com/apps (From scratch), OAuth & Permissions: activar PKCE (cliente público, sin secreto, irreversible), redirect http://127.0.0.1/callback, solo user scopes (search:read.public, channels:history, channels:read, chat:write, users:read…), Manage Distribution → distribución pública, y enviarla al Slack Marketplace (revisión de Slack, gratis). Después: 2 clics (Conectar → Permitir; algunos espacios piden aprobación del administrador).",
+   "estado": "pendiente",
+   "notas": "Con PKCE los refresh tokens caducan a los 30 días. Sin Marketplace la API web funciona con una app de distribución pública, pero leer historial queda limitado a 1 petición/min y 15 mensajes. Falta además que nucleo admita un client_id fijo en un MCP (hoy solo registro dinámico o CIMD). Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://docs.slack.dev/ai/slack-mcp-server/",
+   "fuentes": [
+    "https://docs.slack.dev/authentication/using-pkce",
+    "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+    "https://mcp.slack.com/.well-known/oauth-authorization-server"
+   ]
+  },
+  {
+   "id": "whatsapp",
+   "nombre": "WhatsApp Business",
+   "grupo": "Mensajería",
+   "via": "mcp",
+   "url": "https://mcp.facebook.com/whatsapp_business_tools",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "configurar y enviar mensajes (ventana de 24 h o plantillas)",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "Beta de Meta. Necesitas tu propia cuenta de WhatsApp Business (número registrado); mensajes con coste según Meta.",
+   "fuente": "https://developers.facebook.com/documentation/mcp/whatsapp-business-tools-mcp"
+  },
+  {
+   "id": "zoom",
+   "nombre": "Zoom",
+   "grupo": "Mensajería",
+   "via": "no",
+   "motivo": "Su MCP (https://mcp.zoom.us/mcp/zoom/streamable) solo admite clientes registrados a mano como app del Zoom Marketplace (sin registro dinámico ni CIMD); falta la app de BizzGrowth.",
+   "clics": 0,
+   "puede": "",
+   "bizzgrowth": "En https://marketplace.zoom.us → Develop → Build App → «General App» (user-managed): activar el cliente público (Public Client OAuth: client_id sin secreto, PKCE), redirect http://127.0.0.1/callback, los scopes del MCP (meeting:read:search, meeting:write:meeting, cloud_recording:read:list_user_recordings, my_notes:read:content, agentic_search:read:search…), y publicarla (App Review de Zoom, gratis) para que la usen otras cuentas. Después: 2 clics.",
+   "estado": "pendiente",
+   "notas": "Falta además que nucleo admita un client_id fijo en un MCP (hoy solo registro dinámico o CIMD). Sus metadatos aún anuncian solo clientes con secreto en el canje: comprobar el cliente público con la app real. Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developers.zoom.us/docs/mcp/servers/connect-to-zoom-mcp-servers/",
+   "fuentes": [
+    "https://developers.zoom.us/blog/public-pkce/",
+    "https://zoom.us/.well-known/oauth-protected-resource/mcp/zoom/streamable"
+   ]
+  },
+  {
+   "id": "dropbox",
+   "nombre": "Dropbox",
+   "grupo": "Archivos",
+   "via": "mcp",
+   "url": "https://mcp.dropbox.com/mcp",
+   "auth": "dcr",
+   "clics": 2,
+   "alias": [],
+   "puede": "buscar y leer archivos",
+   "bizzgrowth": "Nada: Aura se registra sola en su servidor MCP (registro dinámico) y el usuario solo aprueba.",
+   "estado": "implementado; pendiente de cuenta real",
+   "notas": "",
+   "fuente": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server"
+  },
+  {
+   "id": "box",
+   "nombre": "Box",
+   "grupo": "Archivos",
+   "via": "no",
+   "motivo": "Su MCP (https://mcp.box.com) necesita una integración que crea un administrador de Box con su client_id y secreto, y su OAuth solo acepta clientes con secreto; los tokens de desarrollador duran 60 minutos.",
+   "clics": 0,
+   "puede": "",
+   "bizzgrowth": "Nada viable hoy sin repartir un secreto: revisar cuando Box admita clientes públicos (PKCE sin secreto) o registro dinámico.",
+   "estado": "pendiente",
+   "notas": "Metadatos OAuth/MCP comprobados con sondas HTTP sin cuenta el 20/12/2026.",
+   "fuente": "https://developer.box.com/guides/box-mcp/remote/",
+   "fuentes": [
+    "https://mcp.box.com/.well-known/oauth-protected-resource",
+    "https://api.box.com/.well-known/oauth-authorization-server"
+   ]
+  },
+  {
+   "id": "spotify",
+   "nombre": "Spotify",
+   "grupo": "Ocio",
+   "via": "oauth",
+   "proveedor": "spotify",
+   "scopes": [
+    "user-read-playback-state",
+    "user-modify-playback-state",
+    "user-read-currently-playing",
+    "playlist-read-private"
+   ],
+   "adaptador": "spotify",
+   "clics": 2,
+   "alias": [],
+   "puede": "qué suena, buscar, reproducir, pausar, siguiente/anterior, tus listas (controlar necesita Premium)",
+   "bizzgrowth": "La app de Spotify de BizzGrowth (PKCE, sin secreto) con el nivel Business (empresa registrada + verificación KYB + aprobación de la integración). Hasta entonces, nivel Personal: el dueño de la app (con Premium) y 5 usuarios.",
+   "estado": "implementado; pendiente de la app de BizzGrowth y de cuenta real",
+   "notas": "Sin MCP oficial. Aura ya controla la música del equipo sin conector; esto añade buscar y reproducir en cualquier dispositivo de la cuenta.",
+   "fuente": "https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers",
+   "fuentes": [
+    "https://developer.spotify.com/documentation/web-api/references/changes/december-2026",
+    "https://developer.spotify.com/documentation/web-api/concepts/redirect_uri"
+   ]
+  },
+  {
+   "id": "obsidian",
+   "nombre": "Obsidian",
+   "grupo": "Notas",
+   "via": "local",
+   "adaptador": "obsidian",
+   "clics": 1,
+   "alias": [
+    "obsidiana"
+   ],
+   "puede": "buscar, leer, crear notas, añadir al final",
+   "bizzgrowth": "Nada: es una carpeta de Markdown en tu equipo.",
+   "estado": "implementado y probado (carpeta local)",
+   "notas": "Aura encuentra sola tus bóvedas (obsidian.json); si no, eliges la carpeta."
+  }
+ ]
+}

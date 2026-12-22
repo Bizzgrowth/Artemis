@@ -1,0 +1,29 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Claves y datos de cada equipo
+.env
+.env.*
+!.env.example
+conectores_clientes.json
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+.scratch/
+runs/
+.DS_Store
+
+# Aura
+aura/icons/
+aura/.aura-edit.lock
+aura/browser_ext/dist/
+*.aura-restore
+.claude/

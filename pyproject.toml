@@ -1,0 +1,22 @@
+[project]
+name = "aura"
+version = "2.1.0"
+description = "Aura, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.14"
+authors = [{ name = "BizzGrowth" }]
+# Los modelos que corren en este equipo (oído, memoria, lectura de pantalla). La interfaz usa el Python del sistema.
+# Versiones exactas a propósito: se suben a conciencia, con sus pruebas.
+dependencies = [
+  "numpy==2.5.5",
+  # 1.23.2 is the last ONNX Runtime with wheels for older x86-64 CPUs.
+  "onnxruntime==1.23.2",
+  # Canary / Parakeet preprocessing and decoding (the ear's on-device speech-to-text).
+  "onnx-asr==0.13.0",
+  # Reading the text of windows that publish nothing by accessibility (ocr_worker.py).
+  "rapidocr==3.10.1",
+]
+
+[tool.uv]
+package = false
