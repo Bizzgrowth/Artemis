@@ -192,6 +192,19 @@ r = mejoras.encargo_tool({"accion": "iniciar", "pedido": "crea también el logo"
 check("same folder: joined to who is there", f"e{e}" in r["text"] and "misma sesión" in r["text"] and len(llamadas()) == 1, r)
 fin(e)
 
+# a file changed within the same second and with the same size is seen by the next check (Python kept the old .pyc)
+import types  # noqa: E402
+rep = TMP / "rep"
+(rep / ".git").mkdir(parents=True)
+(rep / ".git/aura-pruebas").write_text(f"{sys.executable} -c \"import sys; sys.path.insert(0, '.'); import dep; assert dep.x == 1\"")
+r0 = types.SimpleNamespace(cwd=rep, copia=True, provider="claude", tests=[], task="")
+visto = []
+for v in (1, 5):
+    (rep / "dep.py").write_text(f"x = {v}\n")
+    os.utime(rep / "dep.py", (1_700_000_000, 1_700_000_000))
+    visto.append([t["ok"] for t in mejoras._run_tests(r0)])
+check("a check never uses what was compiled before", visto == [[True], [False]], visto)
+
 # 4. good alone, bad with what another put in place meanwhile: found before touching her code, and given back
 A.write_text(BASE)
 PRUEBA = f"{sys.executable} -c \"import sys; sys.path.insert(0, 'aura'); import a, b; assert a.x == b.x\""

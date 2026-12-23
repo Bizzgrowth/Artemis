@@ -18,6 +18,7 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [navegador] Veo lo que la página me contesta (errores, avisos, la respuesta de una consola) sin tener que volver a leerla entera.
 - [navegador] Puedo escribir en una página el contenido de un archivo, entero o línea a línea con Enter (`navegador escribir`, `archivo=`). Claves y secretos, nunca.
 - [guías] Aprendo a usar una app concreta con una guía: un texto en `~/.local/share/aura/guias/` cuya primera línea dice `cuando: Nombre de la app`. La leo solo cuando trabajo en esa app.
+- [mejoras] Al juntar dos mejoras, la segunda comprobación ya no puede dar por bueno el código anterior.
 - [privacidad] El menú dice la verdad de tu voz: a Google con el dictado en vivo, a Gemini, o solo en este ordenador.
 - [mejoras] Si comentas algo de mis automejoras («me parece increíble verlas») ya no lo tomo por un pedido ni gasto una mejora en ello; solo si me lo pides («automejórate», «haz una automejora de…»), y una sola vez.
 - [conversación] Si me comentas algo sin pedirme nada, te contesto en vez de quedarme callada, también si no dices mi nombre y sigues la charla. En una llamada sigo en silencio.

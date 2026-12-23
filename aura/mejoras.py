@@ -2269,8 +2269,12 @@ def _run_tests(run: Run) -> list[dict]:
     for cmd in _pruebas(run):
         t0 = time.monotonic()
         try:
-            p = subprocess.run(["nice", "-n", "10", "bash", "-c", cmd], cwd=run.cwd, env=clean_env(),
-                               capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+            # compiled from scratch: a file joined within the same second and with the same size kept its old .pyc, and
+            # the check passed without seeing what the other had changed
+            with tempfile.TemporaryDirectory(prefix="aura-pyc-", ignore_cleanup_errors=True) as pyc:
+                p = subprocess.run(["nice", "-n", "10", "bash", "-c", cmd], cwd=run.cwd,
+                                   env={**clean_env(), "PYTHONPYCACHEPREFIX": pyc}, capture_output=True, text=True,
+                                   timeout=300, stdin=subprocess.DEVNULL)
             rc, txt = p.returncode, (p.stdout + p.stderr)[-1500:]
         except subprocess.TimeoutExpired:
             rc, txt = -9, "timeout 300 s"
