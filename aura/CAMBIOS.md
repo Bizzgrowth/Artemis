@@ -5,6 +5,9 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.5 · 2026-12-23
+- [voz] Si se acaba el saldo de Gemini y lo recargas, vuelvo a hablar en menos de un minuto (antes lo volvía a probar cada 10 minutos y seguía muda aunque ya hubieras pagado). Lo mismo el oído en la nube (antes 5 minutos).
+
 ## 2.5.4 · 2026-12-23
 - [manos] Ahora sí uso pulsar/escribir por nombre: antes, aunque podía, seguía listando los elementos primero (un turno más en cada clic).
 - [manos] «Pulsa Nuevo chat en Chrome» con tres ventanas de Chrome: lo busco en las que encajan, de delante hacia atrás, y pulso en la que lo tiene (antes te pedía cuál). Si la ventana está minimizada la traigo antes de buscar. Si el nombre no está escrito igual («el buscador» por «Buscar un chat») lo busco por el principio de las palabras; si encajan varios, no pulso y digo cuáles hay.

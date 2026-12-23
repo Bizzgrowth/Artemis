@@ -450,6 +450,8 @@ class Speaker:
             if now >= self._quota["until"].get(model, 0):
                 return True
             every = float((self.settings.get("voice") or {}).get("reprobar_min", 10)) * 60
+            if self._quota.get("sin"):  # no credit: a refused request costs nothing, and he may have just paid
+                every = min(every, 60) if every > 0 else 60  # (23/12: recargó y siguió muda hasta 10 min)
             probe = self._quota.setdefault("probe", {})
             if every > 0 and now - probe.get(model, 0) >= every:
                 probe[model] = now

@@ -364,7 +364,7 @@ class CloudSTT:
     def ok(self) -> bool:
         return self.on and time.monotonic() >= self.down_until
 
-    DOWN = {"saldo": 300, "clave": 600, "cuota": 60, "red": 30}  # s until it is tried again
+    DOWN = {"saldo": 60, "clave": 600, "cuota": 60, "red": 30}  # s until it is tried again (saldo: refused = free)
 
     def _down(self, why: str) -> None:
         """It cannot answer now (no credit, bad key, quota, network): the local model works alone and at once,
