@@ -423,7 +423,7 @@ def _clic_real(n: int, a: dict, base: dict, sock: str, h: dict, hs: list[dict]) 
     fh = _front_host(hs)
     if not fh or fh.get("sock") != h.get("sock"):
         return no(f"delante está otra ventana ({fh and fh.get('browser')})")  # behind: a real click would bring it forward (never steal the front)
-    r = call("aim", {"n": n, **_esp(n), **base}, sock=sock)
+    r = call("aim", {"n": n, **_esp(n), "dialogo": str(a.get("dialogo") or ""), **base}, sock=sock)
     d = r.get("data") or {}
     if not r.get("ok") or not d.get("visible"):
         return no(f"aim: {r.get('error') or d}")
@@ -455,7 +455,7 @@ def _clic_real(n: int, a: dict, base: dict, sock: str, h: dict, hs: list[dict]) 
             _x("xdotool", "click", "--repeat", "2", "--delay", "80", "1")
         else:
             _x("xdotool", "click", "1")
-        r = call("landed", {"n": n, "doble": str(a.get("doble") or ""), "modo": modo, "since": since,
+        r = call("landed", {"n": n, "doble": str(a.get("doble") or ""), "modo": modo, "since": since, "dialogo": str(a.get("dialogo") or ""),
                             "vista": str(a.get("vista") or ""), **base}, timeout=LONG, sock=sock)
         _clic_real_no[0] = ""
         if r.get("ok") and isinstance(r.get("data"), dict):
@@ -767,9 +767,14 @@ def _por_nombre(q: str, acc: str) -> int | None:
     return hit[0] if len(hit) == 1 else None
 
 
-def _esp(n: int) -> dict:
-    """What element n was when it was read: the page checks it is still that one."""
-    return {"esp": _labels[n]} if _labels.get(n) else {}
+def _esp(n: int | None) -> dict:
+    """What element n was when it was read (the page checks it is still that one) and the facts Aura knew of it: a
+    password, card or login element is only touched when she knew it (its approval depended on it)."""
+    if n is None:
+        return {}
+    out = {"esp": _labels[n]} if _labels.get(n) else {}
+    out["_known"] = ",".join(sorted(_facts.get(n, ("", set()))[1]))
+    return out
 
 
 def _lista_pasos(a: dict) -> tuple[list[dict], str]:
@@ -854,20 +859,6 @@ def _campos(v) -> list:
         if str(k).strip():
             out.append([str(k).strip(), x])
     return out
-
-
-def _rellenar(a: dict) -> dict:
-    """rellenar campos={etiqueta: valor}: one escribir per field, found by its visible name (enter=si: the last one
-    sends). Its approval covers writing (and sending, with enter): a field that needs more (a password, a card) stops."""
-    campos = _campos(a.get("campos"))
-    if not campos:
-        return _fail("Falta campos: {etiqueta: valor, ...}.")
-    ps = [{"accion": "escribir", "n": k, "texto": v} for k, v in campos]
-    if _is_true(a.get("enter")):
-        ps[-1]["enter"] = "si"
-    dada = categoria(a)
-    return _pasos({**{k: v for k, v in a.items() if k not in ("campos", "enter")}, "accion": "pasos", "pasos": ps},
-                  {dada, "escribir"})
 
 
 def _upload(a: dict, base: dict, n, sock: str) -> dict:
@@ -1188,12 +1179,9 @@ def navegador(a: dict) -> dict:
     acc = str(a.get("accion") or "").strip().lower().replace("ñ", "n")  # «pestañas» or «pestanas»
     if acc == "pasos":
         return _pasos(a)
-    if acc == "rellenar":
-        return _rellenar(a)
     _volviendo()
     tab = a.get("tab")
-    if a.get("n") in (None, "") and str(a.get("en") or "").strip() and acc != "leer":
-        a = {**a, "n": str(a["en"]).strip()}  # en= (by its visible text or label): the same as n=text
+    en = str(a.get("en") or "").strip()  # en=: by its visible text or label, found by the page itself (anywhere in it)
     n, nombre = _numero(a.get("n")), ""
     if n is None and a.get("n") not in (None, ""):  # he or the model named it by what it says on screen
         nombre = str(a["n"]).strip()
@@ -1240,7 +1228,7 @@ def navegador(a: dict) -> dict:
     if WINDOWS and acc == "abrir" and _quien(a.get("privada")):  # no browser_map yet: the browser's own option
         return _abrir_privada(h, url)
     if WINDOWS and tab in (None, "") and not a.get("navegador") and acc in (
-            "leer", "avisos", "pulsar", "escribir", "subir", "tecla", "desplazar", "imagenes") and privada():
+            "leer", "avisos", "pulsar", "escribir", "rellenar", "subir", "tecla", "desplazar", "imagenes") and privada():
         # he had the private window in front and she read the normal one: «you are already logged in»
         return _fail("La ventana de delante es privada (incógnito): navegador no entra en ella. Usa elementos, pulsar, "
                      "escribir, leer y boveda, sin tab. Si hablas de otra pestaña, da su tab.")
@@ -1306,28 +1294,32 @@ def navegador(a: dict) -> dict:
         if tab in (None, ""):
             return _fail("Falta tab: el id de la pestaña a cerrar.")
         r = call("close", {"tab": tab}, sock=sock)
-    elif acc == "leer":
-        en = str(a.get("en") or a.get("buscar") or "").strip()
-        if en:  # en=: that text has to be on the page (it waits up to 8 s for it), then the page is read
-            got = call("seen", {"q": en, "espera": 8000, **base}, timeout=13.0, sock=sock)
-            if got.get("ok") and not (got.get("data") or {}).get("yes"):
-                return _fail(f"«{en}» no aparece en la página (esperé 8 s): desplaza o mira otra pestaña.")
-        r = call("read", base, timeout=LONG if en else TIMEOUT, sock=sock)
+    elif acc == "leer":  # en=: find it anywhere on the page, waiting up to 8 s for it to appear
+        en = en or str(a.get("buscar") or "").strip()
+        r = call("read", {"en": en, **base} if en else base, timeout=LONG if en else TIMEOUT, sock=sock)
     elif acc == "avisos":
         r = call("avisos", base, sock=sock)
     elif acc in ("pulsar", "escribir"):
-        if n is None:
-            return _fail("Falta n: el número del elemento (de leer) o su texto visible.")
+        if n is None and not en:
+            return _fail("Falta n (número de leer, o su texto visible) o en (texto visible o etiqueta).")
+        tgt = {"n": n, **_esp(n)} if n is not None else {"en": en}
+        dlg = {"dialogo": str(a.get("dialogo") or "")}
         if acc == "pulsar":
-            r = _clic_real(n, a, base, sock, h, hs) or \
-                call("click", {"n": n, **_esp(n), "doble": str(a.get("doble") or ""), "modo": str(a.get("modo") or ""), **vista, **base},
+            r = (_clic_real(n, {**a, **dlg}, base, sock, h, hs) if n is not None else None) or \
+                call("click", {**tgt, "doble": str(a.get("doble") or ""), "modo": str(a.get("modo") or ""), **dlg, **vista, **base},
                      timeout=CLICK, sock=sock)
         else:
-            if "pw" in _facts.get(n, ("", set()))[1]:  # a password he dictated: out of the log, before and after
+            if n is not None and "pw" in _facts.get(n, ("", set()))[1]:  # a password he dictated: out of the log, before and after
                 import store
                 store.olvidar(str(a.get("texto") or ""))
-            r = call("type", {"n": n, **_esp(n), "text": str(a.get("texto") or ""), "enter": _is_true(a.get("enter")),
-                              "agregar": str(a.get("agregar") or ""), **vista, **base}, timeout=LONG, sock=sock)
+            r = call("type", {**tgt, "text": str(a.get("texto") if a.get("texto") is not None else ""), "enter": _is_true(a.get("enter")),
+                              "agregar": str(a.get("agregar") or ""), **dlg, **vista, **base}, timeout=LONG, sock=sock)
+    elif acc == "rellenar":  # several fields by their label in one go, each one written and read back
+        campos = _campos(a.get("campos"))
+        if not campos:
+            return _fail("Falta campos: {etiqueta: valor, ...}.")
+        r = call("fill", {"campos": campos, "enter": _is_true(a.get("enter")), "dialogo": str(a.get("dialogo") or ""),
+                          **vista, **base}, timeout=LONG + 2 * len(campos), sock=sock)
     elif acc == "subir":
         r = _upload(a, base, n, sock)
         if "comando desconocido" in str(r.get("error") or ""):
@@ -1336,7 +1328,11 @@ def navegador(a: dict) -> dict:
     elif acc == "tecla":
         if why := _atajo(a):
             return _fail(why)
-        r = call("key", {"key": str(a.get("tecla")), **vista, **base}, timeout=LONG, sock=sock)
+        if not a.get("tecla"):
+            return _fail("Falta tecla (Enter, Escape, ArrowRight, ctrl+a…).")
+        tgt = {"n": n, **_esp(n)} if n is not None else {"en": en} if en else {}
+        r = call("key", {"key": str(a.get("tecla")), "dialogo": str(a.get("dialogo") or ""), **tgt, **vista, **base},
+                 timeout=LONG, sock=sock)
     elif acc in ("atras", "adelante", "recargar"):
         r = call("hist", {"op": acc, **vista, **base}, timeout=LONG, sock=sock)
     elif acc == "esperar":
@@ -1377,15 +1373,18 @@ def navegador(a: dict) -> dict:
             return _fail("esta copia de la extensión no sabe recargarse: hay que pulsar recargar en la página de "
                          "extensiones del navegador una vez")
     elif acc == "desplazar":
-        r = call("scroll", {"dir": str(a.get("dir") or "abajo").lower(), **vista, **base}, timeout=LONG, sock=sock)
+        tgt = {"n": n} if n is not None else {"en": en} if en else {}  # to an element: it ends up in the middle
+        r = call("scroll", {"dir": str(a.get("dir") or "abajo").lower(), **tgt, **vista, **base}, timeout=LONG, sock=sock)
     else:
-        return _fail("accion: pestanas|ir_pestana|abrir|atras|adelante|recargar|cerrar_pestana|leer|pulsar|escribir|tecla|desplazar|esperar|pasos|avisos|imagenes|descargar|red|media|recargar_extension")
+        return _fail("accion: pestanas|ir_pestana|abrir|atras|adelante|recargar|cerrar_pestana|leer|pulsar|escribir|rellenar|subir|tecla|desplazar|esperar|pasos|avisos|imagenes|descargar|red|media|recargar_extension")
     if not r.get("ok"):
         err = _bare(r.get("error"))
         head, sep, ahora = err.partition("La página ahora:\n")
         if sep:
             _learn(ahora)
             _leido[0] = "ext"
+        else:
+            _learn(err, False)  # a refusal or an ambiguity (en=) lists the elements, and their facts, by number
         if err == "el navegador no respondió" and acc not in ("descargar", "subir"):
             err += (" (la página no contesta: puede tener abierto un aviso propio que espera respuesta, o estar colgada;"
                     " mira pestanas y, si sigue, ventana o ver_pantalla)")
@@ -1517,6 +1516,8 @@ def _respuesta(acc: str, d, tag: str, h: dict) -> dict:
             return {"text": tag + d["text"], "ok": True}
         if acc in ("imagenes", "red", "media"):
             return {"text": tag + d["text"], "ok": True}
+        if acc == "rellenar":  # ✓ 12 input "Nombre" = Ana: the numbers of the fields it wrote
+            _learn(str(d["text"]), False)
         if d.get("path"):  # a click that downloaded: the file must really be there
             p = Path(str(d["path"]))
             if not (p.is_file() and p.stat().st_size > 0):
@@ -1535,14 +1536,14 @@ def _respuesta(acc: str, d, tag: str, h: dict) -> dict:
 
 TOOLS = {
     "navegador": (navegador,
-                  "Los navegadores del usuario (Edge, Chrome, Brave, Firefox…), ventanas normales y privadas. leer da elementos numerados; "
-                  "n = ese número o el texto visible del elemento. Cada acción ya devuelve cómo queda la página: no vuelvas a leer. "
-                  "pasos: varias acciones seguidas en una llamada (lista de {accion,n,texto,enter,tecla,url…}), úsalo cuando ya sabes lo que sigue. "
-                  "Actúa en la ventana de delante; otra: navegador=, privada=si|no, ventana=. abrir: "
-                  "nueva=si pestaña nueva ahí mismo; ventana=nueva otra ventana; privada=si incógnito (usa la privada ya abierta); "
-                  "navegador=X lo abre si está cerrado. atras/adelante/recargar la pestaña. esperar texto= hasta que aparezca. "
-                  "Con un diálogo abierto, el fondo no se puede pulsar. imagenes: imágenes/vídeos de la página (mayor primero); "
-                  "media op=… controla el sonido de esa pestaña sin ir a ella (qué suena en todo el PC: herramienta media); descargar n=|url=, n=3,5,8|todas, o tipo=video|imagen (lo principal) guarda en Descargas lo que sea, también Drive y streaming; red: tráfico multimedia/json visto.",
+                  "Navegadores del usuario (Edge, Chrome, Brave, Firefox…), normales y privados. leer: elementos "
+                  "numerados (en=: busca en toda la página). n = ese número o su texto visible; en = texto visible o "
+                  "etiqueta. Cada acción ya dice cómo queda la página: no vuelvas a leer. pasos: varias acciones en una "
+                  "llamada. rellenar campos={etiqueta: valor}. subir archivo=ruta. dialogo= responde a la página "
+                  "(aceptar|cancelar|texto). Actúa en la ventana de delante; otra: navegador=, privada=, ventana=. abrir: "
+                  "nueva=si pestaña, ventana=nueva, privada=si incógnito. esperar texto= hasta que aparezca. "
+                  "media op= el sonido de esa pestaña; descargar n=|url=|tipo= a "
+                  "Descargas (n=3,5,8|todas); imagenes/red: medios y tráfico.",
                   None),
 }
 
@@ -1553,11 +1554,16 @@ def register(desktop) -> None:
     The tool is listed only while the extension is connected (a watcher adds/removes it), so the model never
     sees a spec it cannot use and keeps the AT-SPI tools otherwise."""
     P = getattr(desktop, "P", None)
-    params = P(accion="pestañas|ir_pestaña|abrir|atras|adelante|recargar|cerrar_pestaña|leer|pulsar|escribir|tecla|desplazar|esperar|pasos|avisos|imagenes|descargar|red|media|recargar_extension",
-               tab="?id de pestaña (navegador:id de pestanas)", nueva="?si: pestaña nueva|no: en esta", privada="?si: la de incógnito|no: la normal", ventana="?nueva|otra|xid", op="?estado|play|pause|seek|volumen|silencio|pantalla_completa (media)", valor="?segundos/+-s/0-100/si|no (media)", doble="?si: doble clic (abre filas/archivos)", al_frente="?si: traer la ventana al frente (si él lo va a ver: «vamos a ver», una serie, un vídeo)", nombre="?nombre del archivo (descargar)", carpeta="?subcarpeta de Descargas (solo si el usuario la pide)", via="?menu: usar el Descargar del propio menú de la página (carpetas de Drive)", tipo="?imagen|video|json (red, descargar)", navegador="?brave|chrome|firefox|edge…|otro", url="?", n="?número o texto visible (descargar: varios 3,5,8 o todas)", texto="?", enter="?si", agregar="?si: añadir sin borrar lo escrito", modo="?derecho|encima (clic derecho, solo pasar el puntero)", pasos="?lista JSON",
-               tecla="?Enter|Escape|ArrowRight|…", dir="?abajo|arriba|inicio|fin") if P else None
+    params = P(accion="pestañas|ir_pestaña|abrir|atras|adelante|recargar|cerrar_pestaña|leer|pulsar|escribir|rellenar|"
+                       "subir|tecla|desplazar|esperar|pasos|avisos|imagenes|descargar|red|media|recargar_extension",
+               tab="?navegador:id", n="?", en="?", texto="?", campos="?", enter="?si", archivo="?", dialogo="?", url="?",
+               nueva="?si|no|otra", privada="?si|no", ventana="?nueva|otra|xid", al_frente="?si", doble="?si",
+               modo="?derecho|encima", agregar="?si: sin borrar", tecla="?Enter|Escape|ctrl+a…", dir="?abajo|arriba|inicio|fin",
+               op="?estado|play|pause|seek|volumen|silencio|pantalla_completa", valor="?s|+-s|0-100|si|no",
+               nombre="?", carpeta="?solo si la pide", via="?menu", tipo="?imagen|video|json",
+               navegador="?", pasos="?") if P else None
     if params:
-        params["properties"]["pasos"] = {"type": "array", "items": {"type": "object"}, "description": "[{accion,n,texto,enter,tecla,url}] (accion=pasos)"}
+        params["properties"]["pasos"] = {"type": "array", "items": {"type": "object"}, "description": "[{accion,n,texto…}]"}
     entry = (navegador, TOOLS["navegador"][1], params)
     getattr(desktop, "TOOL_CLASS", {})["navegador"] = "read"
     ts = getattr(desktop, "THREAD_SAFE", None)

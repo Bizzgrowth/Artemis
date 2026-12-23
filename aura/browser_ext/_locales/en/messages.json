@@ -1,10 +1,14 @@
 {
   "extName": {
-    "message": "Aura browser bridge",
+    "message": "Aura browser bridge · BizzGrowth",
     "description": "Extension name (stores and toolbar)."
   },
+  "extShortName": {
+    "message": "Aura browser bridge",
+    "description": "Short name (where the long one does not fit)."
+  },
   "extDescription": {
-    "message": "Connects your browser to Aura, the desktop voice assistant, so it can read and use your tabs. Requires the Aura desktop app.",
+    "message": "Connects your browser to Aura, BizzGrowth's desktop voice assistant. Everything stays on your PC: no data goes to servers.",
     "description": "Short manifest description (132 characters at most)."
   }
 }
