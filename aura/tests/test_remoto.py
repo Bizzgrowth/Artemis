@@ -2,6 +2,10 @@
 
 Run: .venv/bin/python aura/tests/test_remoto.py
 """
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (PipeWire de Chrome Remote Desktop): se salta en Windows")
+    _sys.exit(0)
 import ctypes
 import os
 import queue

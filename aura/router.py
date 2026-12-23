@@ -1,4 +1,4 @@
-﻿"""Aura's router: what an utterance means while Aura is busy (or idle).
+"""Aura's router: what an utterance means while Aura is busy (or idle).
 
 Two stages:
 - `rules(text, ctx)`: deterministic, < 5 ms. Confirm yes/no, a bare stop word, status, repeat, speech

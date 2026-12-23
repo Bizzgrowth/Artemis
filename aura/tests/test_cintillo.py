@@ -2,6 +2,10 @@
 """Her written answers pass from right to left under the wave, only when her voice will not sound (or always / never, as
 he chose), whole, in order, and without the box next to the pointer. Private display; no API, no sound.
 With a folder as argument it also leaves pictures there."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (GTK): se salta en Windows")
+    _sys.exit(0)
 import os
 import resource
 import sys

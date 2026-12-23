@@ -363,8 +363,8 @@ def test_google_oauth_pkce_refresh_revoke():
     S["auth_mode"] = "ok"
     reg = types.SimpleNamespace(TOOLS={}, TOOL_CLASS={}, THREAD_SAFE=set())
     conectores.register(reg)
-    check("description: nothing connected = the bare compact base",
-          reg.TOOLS["conector"][1] == conectores.DESCRIPCION)
+    check("description: nothing connected = the base, and it says none is linked",
+          reg.TOOLS["conector"][1] == conectores.DESCRIPCION + conectores.NINGUNO)
     msg = nucleo.conectar("gmail", abrir=navegador, timeout=20)
     check("google: Gmail connects through PKCE + loopback", nucleo.conectado("gmail") and "ana@example.com" in msg, msg)
     check("google: the loopback page says «Conectado, ya puedes cerrar esta pestaña»",
@@ -430,7 +430,7 @@ def test_google_oauth_pkce_refresh_revoke():
           rt in S["revoked"] and boveda.leer_json("google") is None and "retiró" in m2, m2)
     r = conectores.herramienta({"servicio": "gmail", "accion": "buscar"})
     check("after disconnect: a call says it is not connected", not r["ok"] and "no está conectado" in r["text"])
-    check("description: back to the base after disconnecting", reg.TOOLS["conector"][1] == conectores.DESCRIPCION)
+    check("description: back to the base after disconnecting", reg.TOOLS["conector"][1] == conectores.DESCRIPCION + conectores.NINGUNO)
 
 
 def test_oauth_rechazos():
@@ -631,8 +631,8 @@ def test_categorias_aprobacion():
     cal = {"servicio": "gcalendar", "accion": "crear"}
     check("approval: event with guests = enviar", nc({**cal, "args": '{"invitados": "a@b.c"}'}, "normal") == "enviar")
     check("approval: event alone does not ask in normal", nc({**cal, "args": '{"titulo": "x"}'}, "normal") is None)
-    check("approval: connecting asks even in auto (credenciales)",
-          nc({"servicio": "notion", "accion": "conectar"}, "auto") == "credenciales")
+    check("approval: connecting only opens the page where he accepts (never an extra question outside manual)",
+          nc({"servicio": "notion", "accion": "conectar"}, "normal") is None)
     f = {"servicio": "falso_mcp"}
     check("approval: MCP refund = dinero, asks in auto", nc({**f, "accion": "create_refund"}, "auto") == "dinero")
     check("approval: MCP send_message = enviar", nc({**f, "accion": "send_message"}, "normal") == "enviar")

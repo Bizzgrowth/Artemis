@@ -770,11 +770,6 @@ def aura_mejorar(a: dict) -> dict:
 
 
 def aura_reiniciar(_a: dict) -> dict:
-    import sistema
-    if sistema.WINDOWS:  # the deferred restart (reinicio.py) waits on the GTK app's tick: Windows restarts at once
-        if not sistema.reiniciar():
-            return R("No pude reiniciarme.", False)
-        return R("Me reinicio en un segundo.")
     import reinicio  # noqa: PLC0415
     reinicio.pedir("usuario", "Listo, ya me reinicié.", pronto=True)
     return R("Reinicio pedido: ocurre solo cuando termines de hablar. No digas que ya está hecho; al volver lo "

@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """Escape twice stops her, one does not; her own Escapes do not count; she waits for his hand. Needs a private display.
 Run: aura/tests/aislado.sh 5 /usr/bin/python3 aura/tests/test_manos.py"""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (Xvfb y evdev): se salta en Windows")
+    _sys.exit(0)
 import os
 import subprocess
 import sys

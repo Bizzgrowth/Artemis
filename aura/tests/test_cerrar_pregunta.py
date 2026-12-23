@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """Closing an app with something not saved: she says what it asks, with its buttons, and never that it is closed.
     aura/tests/aislado.sh 1 /usr/bin/python3 aura/tests/test_cerrar_pregunta.py"""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (aislado.sh (X, Wnck)): se salta en Windows")
+    _sys.exit(0)
 import os, re, subprocess, sys, threading, time
 from pathlib import Path
 

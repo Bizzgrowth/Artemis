@@ -5,6 +5,10 @@ progress; E the old plan stops at once. A fake model and a fake desktop: no netw
 
 Run: aislado.sh <N> /usr/bin/python3 aura/tests/test_correccion.py
 """
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (sustituye las herramientas de desktop_linux): se salta en Windows")
+    _sys.exit(0)
 import json
 import os
 import re

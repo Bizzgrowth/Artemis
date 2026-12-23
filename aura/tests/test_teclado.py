@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """The keyboard in real GTK windows on a private Xvfb: exact characters in es/latam/us, the clipboard handed back whole,
 secrets, editing a document without erasing it, key names, what a key changed, refusing to type into nothing."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (xdotool; en Windows: test_manos_windows.py): se salta en Windows")
+    _sys.exit(0)
 import os
 import subprocess
 import sys

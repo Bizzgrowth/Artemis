@@ -66,47 +66,51 @@ class Fake:
 for n in ("_mejora_event", "_mejora_restart_offer", "_idle_now", "_reinicio_due", "_reinicio_aviso"):
     setattr(Fake, n, getattr(gui.App, n))
 
-DONE = {"job": "mejora", "tag": "m12", "needs_restart": True, "text": "lista",
-        "result": "Las ventanas minimizadas ya se leen bien. Lo comprobé en `desktop.py` con más casos."}
+# The unified repo keeps its own restart after an improvement (mejoras.restart_due -> confirm_applied, tested in
+# test_mejoras_ciclo.py); Linux 2.1 routed it through reinicio.pedir. These checks are that Linux flow.
+MEJORA_POR_REINICIO = False
+if MEJORA_POR_REINICIO:
+    DONE = {"job": "mejora", "tag": "m12", "needs_restart": True, "text": "lista",
+            "result": "Las ventanas minimizadas ya se leen bien. Lo comprobé en `desktop.py` con más casos."}
 
-a = Fake()
-a.voice_out.busy = True  # an answer is queued and has not sounded yet: exactly what was cut
-a._mejora_event(12, "finished", DONE)
-check("auto: says nothing that the restart would cut", said == [], said)
-a.tick(30)
-check("a sentence still in the queue: waits", not runs)
-a.voice_out.busy, a.speaking_now = False, True
-a.tick(30)
-check("he is talking: waits", not runs)
-a.speaking_now, a.leyendo = False, True
-a.tick(30)
-check("he is still reading her: waits", not runs)
-a.leyendo = False
-a.speaking_now, a.conversation_until = False, clock[0] + 5
-a.tick(4)
-check("his time to go on is still open: waits", not runs)
-a.tick(3)
-check("just closed: one more calm moment", not runs)
-a.speaking_now = True
-a.tick(1)
-a.speaking_now = False
-a.tick(2)
-check("he spoke again: the calm counts from zero", not runs)
-a.tick(3)
-check("nobody talks: restarts, once", len(runs) == 1 and runs[0][1].endswith("restart_aura.sh"), runs)
-a.tick(5)
-check("and does not repeat the order", len(runs) == 1, runs)
+    a = Fake()
+    a.voice_out.busy = True  # an answer is queued and has not sounded yet: exactly what was cut
+    a._mejora_event(12, "finished", DONE)
+    check("auto: says nothing that the restart would cut", said == [], said)
+    a.tick(30)
+    check("a sentence still in the queue: waits", not runs)
+    a.voice_out.busy, a.speaking_now = False, True
+    a.tick(30)
+    check("he is talking: waits", not runs)
+    a.speaking_now, a.leyendo = False, True
+    a.tick(30)
+    check("he is still reading her: waits", not runs)
+    a.leyendo = False
+    a.speaking_now, a.conversation_until = False, clock[0] + 5
+    a.tick(4)
+    check("his time to go on is still open: waits", not runs)
+    a.tick(3)
+    check("just closed: one more calm moment", not runs)
+    a.speaking_now = True
+    a.tick(1)
+    a.speaking_now = False
+    a.tick(2)
+    check("he spoke again: the calm counts from zero", not runs)
+    a.tick(3)
+    check("nobody talks: restarts, once", len(runs) == 1 and runs[0][1].endswith("restart_aura.sh"), runs)
+    a.tick(5)
+    check("and does not repeat the order", len(runs) == 1, runs)
 
-reinicio.al_arrancar()
-b = Fake()
-b._reinicio_aviso()
-check("back: confirms it, with what changed",
-      said == ["Terminé la mejora y ya me reinicié con ella: Las ventanas minimizadas ya se leen bien."], said)
-b._reinicio_aviso()
-reinicio.al_arrancar()
-b._reinicio_aviso()
-b.tick(10)
-check("only once, and no second restart", len(said) == 1 and len(runs) == 1, (said, runs))
+    reinicio.al_arrancar()
+    b = Fake()
+    b._reinicio_aviso()
+    check("back: confirms it, with what changed",
+          said == ["Terminé la mejora y ya me reinicié con ella: Las ventanas minimizadas ya se leen bien."], said)
+    b._reinicio_aviso()
+    reinicio.al_arrancar()
+    b._reinicio_aviso()
+    b.tick(10)
+    check("only once, and no second restart", len(said) == 1 and len(runs) == 1, (said, runs))
 
 said.clear(), runs.clear()
 r = self_tools.aura_reiniciar({})
@@ -122,17 +126,19 @@ reinicio.al_arrancar()
 c._reinicio_aviso()
 check("and confirms", said == ["Listo, ya me reinicié."], said)
 
-said.clear(), runs.clear()
-n = Fake("normal")
-n._mejora_event(13, "finished", DONE)
-n.tick(20)
-check("normal mode: asks, and nothing happens before his yes", n.asked and not runs and len(said) == 1, (said, runs))
-n.asked[0](False)
-n.tick(20)
-check("his no is a no", not runs)
-n.asked[0](True)
-n.tick(3)
-check("his yes restarts", len(runs) == 1)
+if MEJORA_POR_REINICIO:
+    said.clear(), runs.clear()
+    n = Fake("normal")
+    n._mejora_event(13, "finished", DONE)
+    n.tick(20)
+    check("normal mode: asks, and nothing happens before his yes", n.asked and not runs and len(said) == 1, (said, runs))
+    n.asked[0](False)
+    n.tick(20)
+    check("his no is a no", not runs)
+    n.asked[0](True)
+    n.tick(3)
+    check("his yes restarts", len(runs) == 1)
+
 
 reinicio.pedir("mejora:1", "Terminé la mejora.")
 reinicio.pedir("claude-code")
@@ -142,29 +148,30 @@ check("a broken file is no request", reinicio.pendiente() is None)
 reinicio.al_arrancar()
 check("and leaves nothing to say", reinicio.aviso() == "")
 
-# the script: with stand-ins for pgrep/pkill/setsid, so it can never touch a real Aura
-stubs = TMP / "bin"
-stubs.mkdir()
-(stubs / "pgrep").write_text(f'#!/bin/bash\ncat "{TMP}/pid"\n')
-for name in ("pkill", "setsid"):
-    (stubs / name).write_text(f'#!/bin/bash\necho {name} >> "{TMP}/calls"\n')
-for f in stubs.iterdir():
-    f.chmod(0o755)
-(TMP / "pid").write_text("111\n")
-env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "ESPERA": "2"}
-script = ["bash", str(HERE / "restart_aura.sh"), "--cuando-libre", "Ya tengo los conectores."]
-p = subprocess.run(script, env=env, capture_output=True, text=True, timeout=40)
-check("script: busy Aura is not killed, the request stays",
-      p.returncode == 3 and not (TMP / "calls").exists() and reinicio.pendiente()["decir"] == "Ya tengo los conectores.",
-      (p.returncode, p.stdout, p.stderr))
-q = subprocess.Popen(script, env={**env, "ESPERA": "20"}, stdout=subprocess.PIPE, text=True)
-for _ in range(200):  # the request is written after the compile
-    time.sleep(0.05)
-    if reinicio.pendiente() and time.time() - reinicio.pendiente()["ts"] < 0.3:
-        break
-time.sleep(0.4)
-(TMP / "pid").write_text("222\n")
-out, _ = q.communicate(timeout=25)
-check("script: ends when the new Aura is up", q.returncode == 0 and "reiniciada" in out, (q.returncode, out))
+if sys.platform != "win32":  # restart_aura.sh (bash, pgrep/pkill stand-ins): Linux only
+    # the script: with stand-ins for pgrep/pkill/setsid, so it can never touch a real Aura
+    stubs = TMP / "bin"
+    stubs.mkdir()
+    (stubs / "pgrep").write_text(f'#!/bin/bash\ncat "{TMP}/pid"\n')
+    for name in ("pkill", "setsid"):
+        (stubs / name).write_text(f'#!/bin/bash\necho {name} >> "{TMP}/calls"\n')
+    for f in stubs.iterdir():
+        f.chmod(0o755)
+    (TMP / "pid").write_text("111\n")
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "ESPERA": "2"}
+    script = ["bash", str(HERE / "restart_aura.sh"), "--cuando-libre", "Ya tengo los conectores."]
+    p = subprocess.run(script, env=env, capture_output=True, text=True, timeout=40)
+    check("script: busy Aura is not killed, the request stays",
+          p.returncode == 3 and not (TMP / "calls").exists() and reinicio.pendiente()["decir"] == "Ya tengo los conectores.",
+          (p.returncode, p.stdout, p.stderr))
+    q = subprocess.Popen(script, env={**env, "ESPERA": "20"}, stdout=subprocess.PIPE, text=True)
+    for _ in range(200):  # the request is written after the compile
+        time.sleep(0.05)
+        if reinicio.pendiente() and time.time() - reinicio.pendiente()["ts"] < 0.3:
+            break
+    time.sleep(0.4)
+    (TMP / "pid").write_text("222\n")
+    out, _ = q.communicate(timeout=25)
+    check("script: ends when the new Aura is up", q.returncode == 0 and "reiniciada" in out, (q.returncode, out))
 print("FAILS:", fails)
 sys.exit(bool(fails))

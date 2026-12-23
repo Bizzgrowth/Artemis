@@ -6,6 +6,10 @@ the right one. Real browsers, throwaway profiles, local pages, private display.
 AURA_TEST_ONLY: brave | chrome | firefox (with Aura's extension), brave-inco... (and he allowed it in private windows), brave-solo | firefox-solo | chrome-solo (without it),
 cerrado (none open: she opens one by name, then another).
 """
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (aislado.sh (X, Wnck)): se salta en Windows")
+    _sys.exit(0)
 import os
 import re
 import subprocess

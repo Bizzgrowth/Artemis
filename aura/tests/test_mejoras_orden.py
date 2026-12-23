@@ -2,6 +2,10 @@
 """Who improves her: Claude Code, then Codex with the ChatGPT account, and the others only if neither can, saying so. And
 Codex as an agent: its events, session, limits, and never with a paid key. The fake Codex speaks the format of
 codex-rs/exec/src/exec_events.rs (0.179.0); the real one is not installed here. Temp DB and project, no network."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (CLIs falsos con shebang): se salta en Windows")
+    _sys.exit(0)
 import json
 import os
 import stat

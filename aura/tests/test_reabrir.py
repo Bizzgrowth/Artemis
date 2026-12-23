@@ -4,6 +4,10 @@ whole browser window, a private tab. Real apps and a real browser, throwaway pro
 
     aura/tests/aislado.sh 1 env AURA_TEST_ONLY=brave /usr/bin/python3 aura/tests/test_reabrir.py
 AURA_TEST_ONLY: apps | brave | chrome | firefox (with the extension) | brave-solo | firefox-solo (without it)."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (aislado.sh (X, Wnck); en Windows: test_reabrir_windows.py): se salta en Windows")
+    _sys.exit(0)
 import os
 import re as re_
 import stat

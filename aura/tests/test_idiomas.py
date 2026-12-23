@@ -108,7 +108,7 @@ speak("es")
 check("ui spanish", textos.ui("Abrir bóveda"), "Abrir bóveda")
 import router  # noqa: E402
 speak("de")
-check("router line", router.textos.t("self_manual").startswith("Nicht"))
+check("router line", __import__("textos").t("self_manual").startswith("Nicht"))
 # the model is told the language only when it is not the one of her own instructions (English asked, Spanish answered)
 import idioma  # noqa: E402
 import engine as motor  # noqa: E402

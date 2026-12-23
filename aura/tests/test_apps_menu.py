@@ -1,6 +1,10 @@
 """Real apps on a private display: a file manager's right click (its icons give no position) lists the menu and extracts
 an archive; the local reader remembers lines; a box with suggestions is written in its field, not in the suggestion.
 Run inside a private X display (never his desktop). Apps that are not installed are skipped and said."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (pantalla X privada): se salta en Windows")
+    _sys.exit(0)
 import os
 import re
 import shutil

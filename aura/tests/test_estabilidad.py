@@ -5,6 +5,10 @@ crash reports that blamed the wrong thread. Needs a private display (never :0).
 
 Run: aura/tests/aislado.sh 5 /usr/bin/python3 aura/tests/test_estabilidad.py
 """
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (Xvfb): se salta en Windows")
+    _sys.exit(0)
 import os
 import subprocess
 import sys

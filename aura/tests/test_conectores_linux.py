@@ -5,6 +5,10 @@ that the channel with Claude cannot use the accounts. Fake server of test_conect
     aislado.sh <N> tests/con_llavero.sh /usr/bin/python3 tests/test_conectores_linux.py   (own display, bus, keyring)"""
 
 from __future__ import annotations
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (pantalla X y llavero de Linux): se salta en Windows")
+    _sys.exit(0)
 
 import http.server
 import json

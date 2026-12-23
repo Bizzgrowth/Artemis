@@ -4,6 +4,10 @@ The real ear loop with the real voice detector, on a synthetic voice; the two tr
 
 Run: .venv/bin/python aura/tests/test_oido_rescate.py [case]      (all cases at once, in parallel, without one)
 """
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (espeak y ffmpeg): se salta en Windows")
+    _sys.exit(0)
 import json
 import os
 import subprocess

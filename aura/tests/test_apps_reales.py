@@ -2,6 +2,10 @@
 """Everyday tasks in real apps of several toolkits (GTK, Qt, Tk) on a private Xvfb, through the same tools she uses:
 calculate, write and save a document, change a preference, choose from a drop-down and a context menu, drag, hover.
 Every result must say what really changed. An app that is not installed is skipped."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (pantalla X y AT-SPI): se salta en Windows")
+    _sys.exit(0)
 import os
 import re
 import shutil

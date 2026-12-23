@@ -2,6 +2,10 @@
 """One conversation per matter: what he adds goes to the session that has the context, working or finished; pieces and
 subagents are told; each improvement knows its base and is tested again once joined with what others did; what failed is
 said in plain words, and what passes by itself is waited for. Fake agents, temp DB and project."""
+import sys as _sys  # noqa: E402
+if _sys.platform == "win32":
+    print("solo Linux (CLIs falsos con shebang): se salta en Windows")
+    _sys.exit(0)
 import json
 import os
 import stat
