@@ -1,5 +1,7 @@
-"""The command box (Qt): header with state, ask field with the mic, the always-open mic row, the mic test and its
-filters, the answer, the Now card with its steps, and the conversation. Same public API as popover.py (GTK)."""
+"""The command box (Qt): header with state, what leaves this computer, ask field with the mic, the always-open mic
+row, and folded under «Ajustar el micrófono» the mic test, its filters and knobs (the menu is for what he asks and what
+she is doing: the conversation comes first), then the answer, the Now card with its steps, and the conversation.
+Same public API as popover.py (GTK)."""
 
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLineEdit, QPushButton, QScr
                                QToolButton, QVBoxLayout, QWidget)
 
 from . import piezas, tema
-from .piezas import Etiqueta, Interruptor, Pintura, box, divider, label, link, opt_label, set_cls
+from .piezas import Etiqueta, Interruptor, Pintura, box, divider, label, link, opt_label, set_cls, tr
 from .tema import C
 
 WIDTH = 360
@@ -139,8 +141,8 @@ class _Mic(Pintura):
         super().__init__(28, 28, pop._draw_mic)
         self.pop = pop
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Te escucho siempre (o pulsa aquí para hablar ya)")
-        self.setAccessibleName("Hablar ya")
+        self.setToolTip(tr("Te escucho siempre (o pulsa aquí para hablar ya)"))
+        self.setAccessibleName(tr("Hablar ya"))
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         if ev.button() == Qt.MouseButton.LeftButton:
@@ -196,13 +198,23 @@ class Popover(QWidget):
         set_cls(gear, "ff-icon-btn")
         gear.setIcon(gear_icon())
         gear.setIconSize(QSize(16, 16))
-        gear.setToolTip("Ajustes")
-        gear.setAccessibleName("Ajustes")
+        gear.setToolTip(tr("Ajustes"))
+        gear.setAccessibleName(tr("Ajustes"))
         gear.setCursor(Qt.CursorShape.PointingHandCursor)
         gear.clicked.connect(lambda *_: self.app.open_settings())
         self.gear = gear
         hl.addWidget(gear)
         root.addWidget(hdr)
+
+        # 2. what leaves this computer (app._update_sending), only while it has text
+        srow, srl = box(False, 6, (14, 0, 14, 10))
+        bullet = Pintura(6, 6, lambda p: tema.dot(p, C["ink3"]))
+        srl.addWidget(bullet, 0, Qt.AlignmentFlag.AlignTop)
+        self.sending = opt_label("", ("ff-callout", "ff-ink2"), wrap=True, lines=3)
+        self.sending.also = [bullet, srow]
+        srl.addWidget(self.sending, 1)
+        root.addWidget(srow)
+        self.sending.set_text("")
 
         # 5. ask field
         fwrap, fwl = box(False, 0, (14, 0, 14, 0))
@@ -215,7 +227,8 @@ class Popover(QWidget):
         self.field = field
         self.mic = _Mic(self)
         self.entry = QLineEdit()
-        self.entry.setPlaceholderText("Pídele algo a Aura")
+        self.entry.setObjectName("aura-pide")  # what he asks her: never one of her settings (interfaz)
+        self.entry.setPlaceholderText(tr("Pídele algo a Aura"))
         self.entry.setFrame(False)
         self.entry.returnPressed.connect(self._submit)
         self.entry.installEventFilter(self)
@@ -246,6 +259,15 @@ class Popover(QWidget):
         ll.addWidget(lt, 1)
         ll.addWidget(self.live_switch, 0, Qt.AlignmentFlag.AlignVCenter)
         bl.addWidget(live)
+        # folded: the microphone is set once; the menu is for what he asks and what she is doing
+        self.mic_mas = link("", lambda: self._mic_plegado(not self.mic_panel.isVisibleTo(self)))
+        self.mic_mas.setAccessibleName(tr("Ajustar el micrófono"))
+        mrow, mrl = box(False, 0)
+        mrl.addWidget(self.mic_mas)
+        mrl.addStretch(1)
+        bl.addWidget(mrow)
+        self.mic_panel, pl = box(True, 7)
+        bl.addWidget(self.mic_panel)
         mon, ml = box(False, 8)
         mt, mtl = box(True, 0)
         mtl.addWidget(label("Escucharme en tiempo real", "ff-label"))
@@ -257,7 +279,7 @@ class Popover(QWidget):
                                             and self.app._mic_monitor(bool(on)))
         ml.addWidget(mt, 1)
         ml.addWidget(self.monitor_switch, 0, Qt.AlignmentFlag.AlignVCenter)
-        bl.addWidget(mon)
+        pl.addWidget(mon)
         filt = QFrame()
         set_cls(filt, "ff-track")
         fil = QHBoxLayout(filt)
@@ -266,7 +288,7 @@ class Popover(QWidget):
         self.filters: dict[str, QPushButton] = {}
         for key, name in (("mic.ruido", "Supresor"), ("mic.puerta", "Puerta"), ("mic.eco", "Cancelar eco"),
                           ("mic.mejora", "Mejora de voz")):
-            tb = QPushButton(name)
+            tb = QPushButton(tr(name))
             set_cls(tb, ("ff-seg", "ff-filter"))
             tb.setCheckable(True)
             tb.setChecked(bool(self.app.settings.get(key, True)))
@@ -275,10 +297,11 @@ class Popover(QWidget):
             tb.toggled.connect(lambda on, k=key: self.app.mic_toggle(k, bool(on)))
             fil.addWidget(tb, 1)
             self.filters[key] = tb
-        bl.addWidget(filt)
+        pl.addWidget(filt)
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
-            self.mic_scales[key] = mic_knob(bl, self.app, key, name, lo, hi, step, unit)
+            self.mic_scales[key] = mic_knob(pl, self.app, key, name, lo, hi, step, unit)
+        self._mic_plegado(bool(self.app.settings.get("ui.mic_abierto", False)), guarda=False)
         self.engine_note = opt_label("", ("ff-callout", "ff-ink2"), wrap=True, lines=3)
         bl.addWidget(self.engine_note)
         root.addWidget(block)
@@ -374,6 +397,17 @@ class Popover(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self._tick)
+
+    def _mic_plegado(self, abierto: bool, guarda: bool = True) -> None:
+        """«Ajustar el micrófono»: the mic test, filters and knobs shown or folded (remembered: ui.mic_abierto)."""
+        self.mic_panel.setVisible(abierto)
+        self.mic_mas.setText(("▾ " if abierto else "▸ ") + tr("Ajustar el micrófono"))
+        if guarda:
+            self.app.settings["ui.mic_abierto"] = abierto
+            save = getattr(self.app, "save", None)
+            if callable(save):
+                save()
+            self._queue_refit()
 
     # ---------------------------------------------------------------- drawing
     def _draw_mark(self, p: QPainter) -> None:
@@ -549,15 +583,20 @@ class Popover(QWidget):
 
     def set_connection(self, connected: bool, text: str | None = None) -> None:
         self.connected = connected
-        self.status_text.set_text(text or ("Listo" if connected else "Conectando"))
+        self.status_text.set_text(text or tr("Listo" if connected else "Conectando"))
         self.status_dot.update()
 
     def set_state(self, state: str) -> None:
         self.state = state
         if self.connected:
-            self.status_text.set_text(tema.WORDS.get(state) or "Listo")
+            self.status_text.set_text(tr(tema.WORDS.get(state) or "Listo"))
         self.status_dot.update()
         self.mic.update()
+
+    def set_sending(self, text: str) -> None:
+        """What leaves this computer, said as it is (app._update_sending)."""
+        self.sending.set_text(text)
+        self._queue_refit()
 
     def set_live(self, on: bool, sub: str) -> None:
         if self.live_switch.get_active() != on:
@@ -567,7 +606,7 @@ class Popover(QWidget):
         self._queue_refit()
 
     def show_answer(self, text: str, problem: bool = False, action=None) -> None:
-        self.answer_title.set_text("Qué pasó" if problem else "Respuesta")
+        self.answer_title.set_text(tr("Qué pasó" if problem else "Respuesta"))
         self.answer_text.set_text(text)
         self.answer_box.setVisible(True)
         if action:
@@ -645,7 +684,7 @@ class Popover(QWidget):
         self._clear_rows()
         self.recent_box.setVisible(bool(items))
         now = time.time()
-        tags = {"tu": "Tú", "aura": "Aura", "omit": "Omitido"}
+        tags = {"tu": tr("Tú"), "aura": "Aura", "omit": tr("Omitido")}
         for it in items[:8]:
             who = it.get("who", "tu")
             row, rl = box(False, 8)

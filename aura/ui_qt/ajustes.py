@@ -15,10 +15,10 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from . import piezas, tema
-from .piezas import Etiqueta, Interruptor, Lista, Numero, box, label, opt_label, set_cls
+from .piezas import Etiqueta, Interruptor, Lista, Numero, box, label, opt_label, set_cls, tr
 from .popover import MIC_KNOBS, mic_knob
 
 import bucle
@@ -26,6 +26,9 @@ import sistema  # noqa: E402
 
 DEFAULT_MODES = ("manual", "normal", "auto")
 DEFAULT_MODE_ES = {"manual": "manual", "normal": "normal", "auto": "automático"}
+CINTILLO_CUANDO = (("sin_voz", "Cuando no tengo voz"), ("siempre", "Siempre"), ("nunca", "Nunca"))
+CINTILLO_EJEMPLO = "Así pasan mis respuestas por escrito, de derecha a izquierda."
+OIDO = "El oído: Canary en este equipo, y la nube solo para lo que le dices a Aura."
 
 
 def _app_globals(app) -> dict:
@@ -153,6 +156,7 @@ class Ajustes(QWidget):
     # ---------------------------------------------------------------- content
     def _build(self) -> None:
         app = self.app
+        self._idioma()
         self.section("COMPORTAMIENTO")
         self.switch("Mostrar la gota", "show_buddy", lambda v: setattr(app.companion, "enabled", v))
         self.switch("Mostrar la gota también cuando está libre", "follow",
@@ -160,6 +164,7 @@ class Ajustes(QWidget):
         app.settings["arranque_sesion"] = sistema.arranque_con_sesion()  # the real state, not a remembered one
         self.switch("Abrir Aura al iniciar sesión", "arranque_sesion",
                     lambda v: sistema.fijar_arranque_con_sesion(v) == v, "Arranca sola cuando entras en tu cuenta.")
+        self._cintillo()
         self._engine_voice()
         self.switch("Micrófono abierto", "open_mic", lambda v: app.set_open_mic(v),
                     "Escucha siempre; tu voz se transcribe aquí")
@@ -172,7 +177,7 @@ class Ajustes(QWidget):
         mc = Lista()
         mc.setAccessibleName("Modo")
         for m in modes:
-            mc.append(m, mode_es.get(m, m).capitalize())
+            mc.append(m, tr(mode_es.get(m, m).capitalize()))
         try:
             mc.set_active_id(app.engine.mode())
         except Exception:  # noqa: BLE001
@@ -192,6 +197,10 @@ class Ajustes(QWidget):
                                         "El anillo verde del puntero muestra cuánto queda.")
         self.number("Si ella te preguntó algo, esperar tu respuesta, en segundos", 0, 60, 1,
                     s.get("followup_pregunta_s", 15), lambda v: self._set("followup_pregunta_s", v))
+        self.number("Después de ese tiempo, entender si sigues hablando con ella, en segundos", 0, 60, 5,
+                    s.get("seguir_s", 30), lambda v: self._set("seguir_s", v),
+                    "Una frase sin «Aura» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los "
+                    "vídeos no. 0 = apagado.")
         self.switch("Solo despierta con su nombre", "solo_nombre", None,
                     "Sin «Aura» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
                     "Apagado: también toma órdenes sueltas sin su nombre.")
@@ -214,6 +223,11 @@ class Ajustes(QWidget):
         self.number("Si un comando tarda, avisarlo en voz a los (segundos)", 0, 120, 1, s.get("aviso_lento_s", 12),
                     lambda v: self._set("aviso_lento_s", v),
                     "Una sola vez por tarea; en pantalla ves el tiempo y su última línea. 0 = nunca.")
+        app.settings.setdefault("escape_para", True)
+        # the switch and its words; the key reader itself is the system's (manos.py on Linux)
+        self.switch("Pararla con la tecla Escape", "escape_para", None,
+                    "Escape dos veces seguidas detiene todo lo que esté haciendo, estés en la ventana que estés. En "
+                    "una terminal, tres veces.")
         self.number("Pasos seguidos en una tarea que actúa", 5, 80, 5, s.get("pasos_max", 30),
                     lambda v: self._set("pasos_max", v), "Luego para y te dice qué falta.")
         self.number("Capturas de pantalla por tarea", 0, 100, 5, s.get("capturas_max", 20),
@@ -225,6 +239,8 @@ class Ajustes(QWidget):
         self.rules_box, self.rules_lay = box(True, 4)
         self.lay.addWidget(self.rules_box)
         self.fill_rules()
+        self.lay.addWidget(label("Para detenerla: di «Aura, para» o pulsa el botón de parar de su menú.",
+                                 "ff-caption", wrap=True))
         self._mic()
         try:  # online services by API (conectores/): never breaks Ajustes
             from conectores import ajustes_qt
@@ -236,9 +252,89 @@ class Ajustes(QWidget):
             boveda_qt.seccion(self)
         except Exception as exc:  # noqa: BLE001
             print(f"ajustes: bóveda no disponible: {exc}", file=sys.stderr)
-        self.section("CLAVES")
+        self._modelo()
+
+    def _idioma(self) -> None:
+        """IDIOMA: the languages he speaks (codes, the first one is the interface's); empty = the system's."""
+        app = self.app
+        self.section("IDIOMA")
+        idioma = _mod(app, "idioma", load=True)
+        field = QFrame()
+        set_cls(field, "ff-field")
+        field.setFixedSize(150, 32)
+        fl = QHBoxLayout(field)
+        fl.setContentsMargins(8, 0, 8, 0)
+        entry = QLineEdit(", ".join(app.settings.get("idiomas") or []))
+        entry.setFrame(False)
+        entry.setAccessibleName("Idiomas que hablas")
+        try:
+            entry.setPlaceholderText(idioma.system_language())
+        except Exception:  # noqa: BLE001
+            pass
+        fl.addWidget(entry)
+
+        def changed(text: str) -> None:
+            try:
+                chosen = idioma.set_configured(text)
+            except Exception:  # noqa: BLE001
+                chosen = [c.strip() for c in text.split(",") if c.strip()]
+            app.settings["idiomas"] = chosen if text.strip() else []
+            app.save()
+
+        entry.textChanged.connect(changed)
+        self.idiomas = entry
+        self._row("Idiomas que hablas", field, "Códigos separados por comas (es, en, fr). El primero es el de la "
+                                               "interfaz. Vacío = el del sistema. El oído cambia al reiniciar Aura.")
+
+    def _cintillo(self) -> None:
+        """TEXTO QUE PASA: her written answers, passing under the wave (ui_qt/cintillo.py). Every change shows a
+        sample at once."""
+        app = self.app
+        self.section("TEXTO QUE PASA")
+
+        def change(key: str, value) -> None:
+            self._set(key, value)
+            try:
+                app._cintillo_estilo()
+                c = app._cintillo()
+            except Exception:  # noqa: BLE001
+                c = None
+            if c and hasattr(c, "say") and app.settings.get("cintillo", "sin_voz") != "nunca":
+                c.turno()
+                c.say(tr(CINTILLO_EJEMPLO))
+
+        cb = Lista()
+        cb.setAccessibleName("Mostrar mis respuestas pasando bajo la onda")
+        for k, t in CINTILLO_CUANDO:
+            cb.append(k, tr(t))
+        cb.set_active_id(app.settings.get("cintillo") or "sin_voz")
+        cb.currentIndexChanged.connect(lambda _i: cb.get_active_id() and change("cintillo", cb.get_active_id()))
+        self.cintillo_cuando = cb
+        self._row("Mostrar mis respuestas pasando bajo la onda", cb, "En lugar del cuadro junto al puntero.")
+        defaults = _app_globals(app).get("DEFAULTS") or {}
+        for key, title, lo, hi, step, default in (
+                ("cintillo_vel", "Velocidad del texto (píxeles por segundo)", 60, 400, 20, 180),
+                ("cintillo_letra", "Tamaño de la letra", 14, 40, 1, 22)):
+            v = app.settings.get(key) or defaults.get(key) or default
+            setattr(self, key, self.number(title, lo, hi, step, v, lambda x, k=key: change(k, int(x))))
+
+    def _modelo(self) -> None:
+        """MODELO: what leaves this computer, said as it is: who understands him (provider · model) and the ear
+        (Canary here; the cloud only for what is said to Aura: ear_worker's «conversation» policy)."""
+        app = self.app
+        self.section("MODELO")
+        vendors = _app_globals(app).get("VENDORS") or {}
+        try:
+            prov, _p, model, _k = app.engine.provider()
+        except Exception:  # noqa: BLE001
+            eng = app.settings.get("engine") or {}
+            prov, model = eng.get("provider") or "deepseek", eng.get("model") or ""
+        self.modelo = label(f"{vendors.get(prov, prov)} · {model}" if model else vendors.get(prov, prov), "ff-body",
+                            wrap=True)
+        self.lay.addWidget(self.modelo)
+        self.lay.addWidget(label(OIDO, "ff-caption", wrap=True))
         bb, bl = box(False, 0, (0, 4, 0, 4))
-        bl.addWidget(piezas.boton("Cambiar claves (.env)", "ff-secondary", self._open_env))
+        bl.addWidget(piezas.boton("Cambiar modelo o clave (.env)", "ff-secondary", self._open_env))
         bl.addStretch(1)
         self.lay.addWidget(bb)
         self.lay.addWidget(label("Tras cambiar .env, sal de Aura y ábrela de nuevo.", "ff-caption", wrap=True))
@@ -331,8 +427,8 @@ class Ajustes(QWidget):
         aec = getattr(app, "aec_status", None)
         aec = aec if isinstance(aec, str) else None
         self.switch("Cancelación de eco", "mic.eco", apply_now,
-                    "Quita su propia voz de lo que oye. Apágala solo para probar."
-                    + (f" Ahora: {aec}." if win and aec else ""))
+                    tr("Quita su propia voz de lo que oye. Apágala solo para probar.")
+                    + (f" {tr('Ahora')}: {aec}." if win and aec else ""))
         # On Windows each row says what it really does there (the system's voice processor), or that it does not
         # apply (shown, but off): never a switch that silently does nothing.
         if win:  # mic.motor is a word ("webrtc" / "windows"), shown as a switch
@@ -367,6 +463,14 @@ class Ajustes(QWidget):
                     "Corte de graves (zumbido, golpes). Sin ganancia automática: subía también el eco de su voz."
                     if old else
                     "Ganancia automática y corte de graves: tu voz llega clara aunque hables bajo o lejos.")
+        if sys.platform.startswith("linux"):  # Chrome Remote Desktop's sound (remoto.py): Linux only
+            for k in ("remoto.sonido", "remoto.micro"):
+                app.settings.setdefault(k, True)
+            self.switch("Oír este PC a distancia", "remoto.sonido", None,
+                        "Con Chrome Remote Desktop, lo que suena aquí (su voz, los vídeos) se oye donde estés.")
+            self.switch("Hablarle a distancia", "remoto.micro", None,
+                        "Con Chrome Remote Desktop, Aura escucha el micrófono del computador desde el que te "
+                        "conectas.")
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             self.mic_scales[key] = mic_knob(self.lay, app, key, name, lo, hi, step, unit)

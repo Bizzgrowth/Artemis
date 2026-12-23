@@ -810,7 +810,7 @@ class App:
                 self.hud = hud_mod.Hud()
             except Exception as exc:  # noqa: BLE001
                 log_task(f"hud: no arrancó: {exc}")
-        if self._cintillo() is not None:  # her words passing under the HUD (cintillo.py: the GTK HUD only, for now)
+        if self._cintillo() is not None:  # her words passing under the HUD (cintillo.py; Qt: ui_qt/cintillo.py)
             try:
                 self._cintillo_estilo()
                 self.hud.cintillo.on_change = self._hud_sync

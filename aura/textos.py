@@ -361,6 +361,96 @@ _EN_UI = {
     "Volumen del micrófono": "Microphone volume", "◀ Anterior": "◀ Previous",
     "▶ Repetir mi última frase": "▶ Repeat my last sentence",
 }
+# the Qt windows' own texts (ui_qt/: Ajustes, the menu, the Drop, the vault), English beside their Spanish source
+_EN_UI.update({
+    "Arranca sola cuando entras en tu cuenta.": "Starts by itself when you sign in.",
+    "Cuenta desde que empiezas a hablar; cada respuesta suya lo vuelve a abrir. El anillo verde del puntero muestra "
+    "cuánto queda.": "Counts from when you start speaking; each answer of hers opens it again. The green ring around "
+                     "the pointer shows how much is left.",
+    "El transcriptor local a veces oye «Aura» como «o» u «hola». Sin conversación abierta, las frases de hasta estas "
+    "palabras se confirman con el de la nube para no perderte. 0 = nunca.":
+        "The local transcriber sometimes hears \"Aura\" as \"o\" or \"hola\". With no conversation open, sentences of up "
+        "to this many words are checked with the cloud one so you are not missed. 0 = never.",
+    "Solo con «Solo despierta con su nombre» apagado. El modelo decide si era para ella. 0 = apagado.":
+        "Only with \"Only wakes up with her name\" off. The model decides whether it was for her. 0 = off.",
+    "Pasos seguidos en una tarea que actúa": "Steps in a row in a task that acts",
+    "Luego para y te dice qué falta.": "Then she stops and tells you what is left.",
+    "gemini, openai o local (la del sistema, gratis)": "gemini, openai or local (the system's, free)",
+    "Manual": "Manual", "Normal": "Normal", "Automático": "Automatic",
+    "MICRÓFONO (lo que oye Aura)": "MICROPHONE (what Aura hears)", "Cancelación de eco": "Echo cancellation",
+    "Quita su propia voz de lo que oye. Apágala solo para probar.":
+        "Removes her own voice from what she hears. Turn it off only to test.",
+    "Procesado como en Linux (WebRTC)": "Processing as on Linux (WebRTC)",
+    "Cancelación de eco, supresor y ganancia de WebRTC, el mismo motor que en Linux, seguidos de DeepFilterNet y la "
+    "puerta. Apagado: el procesador de voz de Windows. Cierra y abre Ajustes para ver sus textos.":
+        "WebRTC's echo cancellation, suppressor and gain, the same engine as on Linux, followed by DeepFilterNet and "
+        "the gate. Off: the Windows voice processor. Close and open Settings to see its texts.",
+    "Quitar también la música y los vídeos del PC": "Also remove the PC's music and videos",
+    "En Windows ya es así: el cancelador quita todo lo que suena por los altavoces.":
+        "On Windows it already works this way: the canceller removes everything the speakers play.",
+    "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la letra de una canción o un vídeo "
+    "con tu voz. Apagado, solo quita su propia voz: con música siempre sonando el cancelador también te apagaría a ti.":
+        "Everything the PC plays goes through the echo canceller: Aura does not mistake the lyrics of a song or a "
+        "video for your voice. Off, it only removes her own voice: with music always playing the canceller would "
+        "mute you too.",
+    "Supresor de ruido": "Noise suppressor",
+    "El del procesador de voz de Windows. El neuronal (DeepFilterNet) se enciende con «Intensidad del supresor»: de "
+    "serie a 0, porque aquí hacía que te entendiera peor.":
+        "The one in the Windows voice processor. The neural one (DeepFilterNet) is turned on with \"Suppressor "
+        "strength\": 0 by default, because here it made her understand you worse.",
+    "Supresor neuronal (DeepFilterNet) más el de WebRTC: ventilador, calle, teclado, eco del cuarto.":
+        "Neural suppressor (DeepFilterNet) plus WebRTC's: fan, street, keyboard, room echo.",
+    "Puerta de ruido": "Noise gate",
+    "Corta todo lo que llega más bajo que el umbral: la tele, gente lejos. Solo pasa la voz cerca del micrófono. "
+    "Súbele el umbral si aún entra la tele; bájalo si te corta a ti.":
+        "Cuts everything quieter than the threshold: the TV, people far away. Only a voice close to the microphone "
+        "gets through. Raise the threshold if the TV still comes in; lower it if it cuts you.",
+    "Supresor de ruido fuerte": "Strong noise suppressor",
+    "No existe en Windows: su procesador de voz tiene un solo nivel.":
+        "Not on Windows: its voice processor has a single level.",
+    "En Windows WebRTC tiene un solo nivel: lo fuerte lo pone DeepFilterNet («Intensidad del supresor»).":
+        "On Windows WebRTC has a single level: the strong part comes from DeepFilterNet (\"Suppressor strength\").",
+    "Más agresivo con ruidos de fondo continuos.": "More aggressive with steady background noise.",
+    "Mejora de voz": "Voice enhancement",
+    "Corte de graves (zumbido, golpes). Sin ganancia automática: subía también el eco de su voz.":
+        "Low cut (hum, knocks). No automatic gain: it also raised the echo of her voice.",
+    "Ganancia automática y corte de graves: tu voz llega clara aunque hables bajo o lejos.":
+        "Automatic gain and low cut: your voice arrives clear even if you speak softly or far away.",
+    "Oír este PC a distancia": "Hear this PC remotely",
+    "Con Chrome Remote Desktop, lo que suena aquí (su voz, los vídeos) se oye donde estés.":
+        "With Chrome Remote Desktop, what plays here (her voice, videos) is heard wherever you are.",
+    "Hablarle a distancia": "Talk to her remotely",
+    "Con Chrome Remote Desktop, Aura escucha el micrófono del computador desde el que te conectas.":
+        "With Chrome Remote Desktop, Aura listens to the microphone of the computer you connect from.",
+    "El volumen del micrófono es el de Windows (hasta 100 %; más arriba lo sube Aura). El volumen, el supresor y la "
+    "puerta se ajustan aquí, al momento.":
+        "The microphone volume is Windows' own (up to 100 %; above that Aura raises it). Volume, suppressor and gate "
+        "are adjusted here, instantly.",
+    "Oyes tu voz tal como le llega, ya limpia. Mientras está activo, Aura no te transcribe ni responde. Con altavoces "
+    "puede acoplarse: usa audífonos.":
+        "You hear your voice as it reaches her, already cleaned. While it is on, Aura does not transcribe or answer "
+        "you. With speakers it can feed back: use headphones.",
+    "LO QUE OÍ": "WHAT I HEARD", "Actualizar": "Refresh", "Aún no hay nada grabado.": "Nothing recorded yet.",
+    "Todo lo que el micrófono le pasó, también lo que descartó (eco de su voz, voces lejanas, ruido) y por qué. Se "
+    "guardan los últimos 200.": "Everything the microphone passed to her, also what she discarded (echo of her "
+                                "voice, distant voices, noise) and why. The last 200 are kept.",
+    "Así pasan mis respuestas por escrito, de derecha a izquierda.":
+        "This is how my written answers pass, from right to left.",
+    # the menu and the Drop
+    "Salir": "Quit", "Te escucho siempre (o pulsa aquí para hablar ya)": "I always listen (or click here to talk now)",
+    "Hablar ya": "Talk now", "Ajustar el micrófono": "Adjust the microphone", "Descartar": "Dismiss",
+    "Qué pasó": "What happened", "Tú": "You", "Omitido": "Skipped", "Supresor": "Suppressor", "Puerta": "Gate",
+    "Cancelar eco": "Cancel echo", "Escuchando": "Listening", "Pensando": "Thinking", "Trabajando": "Working",
+    "En pausa": "Paused", "Hecho": "Done",
+    # the vault (Ajustes → BÓVEDA)
+    "Añadir cuenta": "Add account", "Añadir tarjeta": "Add card", "Guardar": "Save", "Cargando…": "Loading…",
+    "Cambiar": "Change", "Cancelar": "Cancel", "Mostrar": "Show", "Todavía no hay nada guardado.": "Nothing saved yet.",
+    "Aura solo escribirá esta cuenta en esos sitios (con https), en ninguno más.":
+        "Aura will only type this account on those sites (with https), nowhere else.",
+    "Preguntarme siempre antes de usarla (banco, pagos…)": "Always ask me before using it (bank, payments…)",
+    "Aura siempre te pedirá permiso antes de escribirla, diciéndote en qué sitio.":
+        "Aura will always ask your permission before typing it, telling you on which site.",
+})
 
 
 def t(key: str, lang: str | None = None, **kw) -> str:

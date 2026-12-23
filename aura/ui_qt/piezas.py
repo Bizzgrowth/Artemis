@@ -1,6 +1,8 @@
 """The small pieces every Aura window is built from (Qt): labels with GTK's set_text/get_text, labels that wrap to
 N lines and end in «…», the switch, the number box with − / +, lists with ids, links, buttons, dividers, painted
-areas; and the window helpers for floating, click-through layers (Windows: extended styles via ctypes)."""
+areas; and the window helpers for floating, click-through layers (Windows: extended styles via ctypes).
+The fixed texts of the windows (label, opt_label, boton, link) go through textos.ui, like popover.py (GTK): Spanish
+source, the user's main language on screen. Texts set later (set_text: answers, names) are shown as they are."""
 
 from __future__ import annotations
 
@@ -29,6 +31,17 @@ def native_windows() -> bool:
     """Real Win32 windows (not Qt's offscreen platform, whose window ids are not HWNDs)."""
     from PySide6.QtGui import QGuiApplication
     return IS_WINDOWS and QGuiApplication.platformName() == "windows"
+
+
+def tr(text: str) -> str:
+    """A fixed text of the windows in the user's main language (textos.ui; as it is when it cannot say)."""
+    if not text:
+        return text
+    try:
+        import textos
+        return textos.ui(text)
+    except Exception:  # noqa: BLE001
+        return text
 
 
 # ------------------------------------------------------------------ classes (the GTK CSS classes)
@@ -163,11 +176,11 @@ class Etiqueta(QLabel):
 
 def label(text: str = "", cls=(), xalign: float = 0.0, wrap: bool = False, lines: int = 0,
           ellipsize: bool = False) -> Etiqueta:
-    return Etiqueta(text, cls, xalign=xalign, wrap=wrap, lines=lines, ellipsize=ellipsize)
+    return Etiqueta(tr(text), cls, xalign=xalign, wrap=wrap, lines=lines, ellipsize=ellipsize)
 
 
 def opt_label(text: str = "", cls=(), wrap: bool = False, lines: int = 0, ellipsize: bool = False) -> Etiqueta:
-    return Etiqueta(text, cls, wrap=wrap, lines=lines, ellipsize=ellipsize, opt=True)
+    return Etiqueta(tr(text), cls, wrap=wrap, lines=lines, ellipsize=ellipsize, opt=True)
 
 
 # ------------------------------------------------------------------ controls
@@ -313,7 +326,7 @@ class Lista(QComboBox):
 
 
 def boton(text: str, cls: str = "ff-secondary", cb: Callable | None = None) -> QPushButton:
-    b = QPushButton(text)
+    b = QPushButton(tr(text))
     set_cls(b, cls)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     if cb is not None:
