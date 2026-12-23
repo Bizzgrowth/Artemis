@@ -272,6 +272,8 @@ _EN_UI = {
     "Leer las respuestas en voz alta": "Read answers aloud", "Micrófono abierto": "Open microphone",
     "Escucha siempre, sin pulsar nada": "Always listening, no button needed",
     "Escribir en vivo lo que digo": "Write what I say as I say it",
+    "Bajar mi voz cuando hablas": "Lower my voice when you talk",
+    "Si hablas (o suena otra voz) mientras te respondo, bajo el volumen; apagado, sigo igual.": "If you talk (or another voice sounds) while I answer, I turn my volume down; off, I keep going as I am.",
     "Con el reconocimiento de Google Chrome, gratis: tu voz va a Google mientras hablas con ella, y los primeros "
     "3 s de lo demás, para saber si la llamas. Apagado, se transcribe aquí y sale más tarde.":
         "With Google Chrome's recognition, free: your voice goes to Google while you talk with her, and the first "

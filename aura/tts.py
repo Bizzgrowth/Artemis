@@ -671,9 +671,16 @@ class Speaker:
                     pass
         threading.Thread(target=work, daemon=True).start()
 
+    @property
+    def baja_al_oir(self) -> bool:
+        """Ajustes «Bajar mi voz cuando hablas» (voice.bajar_al_oir, on by default)."""
+        return bool((self.settings.get("voice") or {}).get("bajar_al_oir", True))
+
     def duck(self) -> None:
         """You started talking: Artemis gets quiet at once (not cut: a cough should not cut her).
-        Works before her audio arrives too: the next sound starts quiet."""
+        Works before her audio arrives too: the next sound starts quiet. Not with «Bajar mi voz…» off."""
+        if not self.baja_al_oir:
+            return
         self.ducked_at = time.monotonic()
         if self.target > 0:
             self.target = DUCK
@@ -734,7 +741,7 @@ class Speaker:
             for i in self._q:
                 self._cancel_item(i)
             self._q = []
-        self.target = DUCK if self.user_talking else 1.0
+        self.target = DUCK if self.user_talking and self.baja_al_oir else 1.0
         self._rest = b""
         self._levels.clear()
         self._specs.clear()
@@ -1039,9 +1046,10 @@ class Speaker:
         if new:
             self._spare_soon()
         if new:  # a new turn: start ducked if the user is talking (or just started)
-            if self.target < 1.0 and not (self.user_talking or time.monotonic() - self.ducked_at < DUCK_SAFETY_S):
+            oye = self.user_talking and self.baja_al_oir
+            if self.target < 1.0 and not (oye or time.monotonic() - self.ducked_at < DUCK_SAFETY_S):
                 self.target = 1.0
-            if self.user_talking:
+            if oye:
                 self.target = min(self.target, DUCK) if self.target > 0 else 0.0
             self.gain = self.target
             self._rest = b""

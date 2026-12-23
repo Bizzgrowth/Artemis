@@ -266,6 +266,19 @@ check("voz: off -> voice.enabled False, she is mute and stops at once",
       app.settings["voice"]["enabled"] is False and not v.enabled() and "_calla_ya" in app.calls, app.settings.get("voice"))
 interfaz.cambiar(r, "si")
 check("voz: on again", v.enabled())
+# «Bajar mi voz cuando hablas» (23/12): off, his voice (or another) no longer turns hers down
+r = by.get("Bajar mi voz cuando hablas")
+v.target = 1.0
+v.duck()
+check("bajar: the switch, on by default, and she ducks", r is not None and r["w"].get_active() and v.target == tts.DUCK)
+v.unduck()
+interfaz.cambiar(r, "no")
+v.duck()
+check("bajar: off -> voice.bajar_al_oir False and she keeps her volume",
+      app.settings["voice"]["bajar_al_oir"] is False and v.target == 1.0, (app.settings.get("voice"), v.target))
+interfaz.cambiar(r, "si")
+v.duck()
+check("bajar: on again, she ducks", v.target == tts.DUCK)
 # «Escribir en vivo lo que digo» (Linux 2.2.0): saved, and the ear told at once
 r = by.get("Escribir en vivo lo que digo")
 check("dictado: the switch, on by default", r is not None and r["w"].get_active())

@@ -5,6 +5,9 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.6 · 2026-12-23
+- [voz] Ajustes → «Bajar mi voz cuando hablas» (encendido de fábrica): apagado, si hablas o suena otra voz mientras te respondo sigo a mi volumen en vez de bajarlo.
+
 ## 2.5.5 · 2026-12-23
 - [voz] Si se acaba el saldo de Gemini y lo recargas, vuelvo a hablar en menos de un minuto (antes lo volvía a probar cada 10 minutos y seguía muda aunque ya hubieras pagado). Lo mismo el oído en la nube (antes 5 minutos).
 

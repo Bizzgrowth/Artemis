@@ -174,6 +174,14 @@ class Ajustes(QWidget):
             getattr(app, "_set_dictado", lambda _on: None)(on)
 
         self.switch("Leer las respuestas en voz alta", "enabled", voz_cambia, en=voz)
+        voz.setdefault("bajar_al_oir", True)
+
+        def baja_cambia(on: bool) -> None:
+            if not on:  # if she is whispering right now, back to her normal volume
+                getattr(getattr(app, "voice_out", None), "unduck", lambda: None)()
+
+        self.switch("Bajar mi voz cuando hablas", "bajar_al_oir", baja_cambia,
+                    "Si hablas (o suena otra voz) mientras te respondo, bajo el volumen; apagado, sigo igual.", en=voz)
         app.settings["arranque_sesion"] = sistema.arranque_con_sesion()  # the real state, not a remembered one
         self.switch("Abrir Artemis al iniciar sesión", "arranque_sesion",
                     lambda v: sistema.fijar_arranque_con_sesion(v) == v, "Arranca sola cuando entras en tu cuenta.")
