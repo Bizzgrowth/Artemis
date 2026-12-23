@@ -46,6 +46,7 @@ from gi.repository import Atspi, Gdk, GdkPixbuf, Gio, GLib, Gtk, Wnck  # noqa: E
 import browser_map  # noqa: E402
 import sesiones_claude  # noqa: E402
 import prioridad  # noqa: E402
+import rutas  # noqa: E402
 import system_tools as st  # noqa: E402
 import teclado  # noqa: E402
 from system_tools import atspi, on_main  # noqa: E402
@@ -694,6 +695,12 @@ def _label(acc, role) -> str:
     return _labelled_by(acc) or name
 
 
+def _mismo(acc, role, rec: dict) -> bool:
+    """Is this accessible the element of that record? By its raw accessible name when the record kept it (what it
+    shows may be a label, its row's text...), else by the name it was shown with."""
+    return _name(acc) == rec["raw"] if "raw" in rec else _label(acc, role) == rec["name"]
+
+
 def _text(acc, limit: int = 1500) -> str:
     try:
         if "Text" not in acc.get_interfaces():
@@ -774,11 +781,7 @@ def _valid(rec: dict):
                 and (s.contains(Atspi.StateType.SHOWING) or rec["browser"] or rec.get("lejos")))  # web: off-screen is fine
     except GLib.Error:
         good = False
-<<<<<<< nuestro
-    if good and (time.monotonic() - rec["t"] < STALE_S or _label(acc, rec["role"]) == rec["name"]):
-=======
-    if good and (time.monotonic() - rec["t"] < STALE_S or _name(acc) == rec.get("raw", rec["name"])):
->>>>>>> linux
+    if good and (time.monotonic() - rec["t"] < STALE_S or _mismo(acc, rec["role"], rec)):
         return acc
     if not rec["name"]:
         return None
@@ -798,14 +801,7 @@ def _valid(rec: dict):
         if not s.contains(Atspi.StateType.SHOWING) and role not in (Role.FRAME, Role.APPLICATION) \
                 and not rec["browser"]:
             continue
-<<<<<<< nuestro
-        if role == rec["role"] and _label(node, role) == rec["name"]:
-            rec["acc"], rec["t"] = node, time.monotonic()
-            return node
-        stack.extend(reversed(_children(node)))
-    return None
-=======
-        if role == rec["role"] and _name(node) == rec.get("raw", rec["name"]):
+        if role == rec["role"] and _mismo(node, role, rec):
             same.append((node, row))
             if rec["browser"]:
                 break
@@ -863,7 +859,6 @@ def _rotulo(acc, role) -> str:
     except GLib.Error:
         n = ""
     return n[:80] or (_texto_fila(acc) if role in FILAS or role == Role.TABLE_CELL else "")
->>>>>>> linux
 
 
 def _texto_fila(row, own: str = "") -> str:
@@ -993,33 +988,12 @@ def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs
             continue  # (with a filter, the rows of a list scrolled out of view are looked at too)
         kids = None
         if role in INTERACTIVE or role in CONTEXT:
-<<<<<<< nuestro
-            x, y, ew, eh = _ext(node)
-            visible = ew > 0 and eh > 0 and x + ew > wx and y + eh > wy and x < wx + ww and y < wy + wh
-            name = _label(node, role)
-            if visible and (name or role in (Role.ENTRY, Role.TERMINAL, Role.DOCUMENT_TEXT, Role.TEXT,
-                                             Role.PASSWORD_TEXT)):
-                hay = st.norm(f"{name} {ROLE_ES.get(role, '')}")
-                if not q or all(t in hay for t in q.split()):
-                    extra = []
-                    v = _value(node, role)
-                    if v:
-                        extra.append(f"valor «{v}»")
-                    if states.contains(Atspi.StateType.FOCUSED):
-                        extra.append("enfocado")
-                    if states.contains(Atspi.StateType.SELECTED) or states.contains(Atspi.StateType.CHECKED):
-                        extra.append("marcado")
-                    if not states.contains(Atspi.StateType.ENABLED) and role != Role.HEADING:
-                        extra.append("desactivado")
-                    out.append((node, role, name, extra))
-            if role in LEAFY:
-=======
             rect = _ext(node)
             on = rect[2] > 0 and rect[3] > 0
             part = _inter(rect, clip)
             visible = lost or shown and on and part[2] > 0 and part[3] > 0 or (open_menu is not None and on)
             away = rich and not visible and (on or not shown)
-            name = _name(node)
+            name = _label(node, role)
             if role in (Role.DIALOG, Role.ALERT) and node == root:
                 name = ""  # the window itself: already said
             elif rich and name and role not in LEAFY and not (node.get_name() or "").strip():
@@ -1038,7 +1012,6 @@ def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs
                     direct += hit
                     out.append([node, role, name, states, rect, row, away])
             if role in LEAFY and not (rich and role == Role.PAGE_TAB):  # (in GTK and LibreOffice a tab holds its page)
->>>>>>> linux
                 continue  # their children are labels
         elif rich and role in ROTULOS:
             t, rect = _name(node), _ext(node)
@@ -1387,17 +1360,12 @@ def _resumen(xid: int, cap: int = 12) -> str:
 
 
 # ------------------------------------------------------------------ apps that publish nothing: read on this PC
-<<<<<<< nuestro
 OCR_NOTE = ("La app no publica sus botones; esto es lo que se lee en ella (leído aquí, gratis). pulsar(id) hace clic "
             "en ese texto")
 
 
-def _ocr_rows(info: dict) -> tuple[list, str]:
-    """(texts on the window with their screen place, why not): read from its own picture, on this PC."""
-=======
 def _ocr_rows(info: dict, zona: tuple | None = None) -> tuple[list, str]:
     """(texts on the window, or only in that screen rectangle, with their screen place; why not)."""
->>>>>>> linux
     try:
         import vista  # noqa: PLC0415  (loads the reader only when it is needed)
         rows = vista.texto(info["xid"], zona)
@@ -1454,11 +1422,7 @@ def _ocr_place(rec: dict) -> tuple | None:
     return best[1] if best else None
 
 
-<<<<<<< nuestro
 def _el_rect(rec: dict) -> tuple | None:
-=======
-def _rect_of(rec: dict) -> tuple | None:
->>>>>>> linux
     """Screen rectangle of an element, published by the app or read from its picture."""
     if rec.get("ocr"):
         return _ocr_place(rec)
@@ -1483,17 +1447,13 @@ def _ocr_click(n: int, rec: dict, double: bool = False) -> dict:
              else f"No pude hacer clic en «{rec['name']}».", ok, point=pt)
 
 
-<<<<<<< nuestro
-=======
 def _mute_hint(info: dict) -> str:
     """Why a window showed nothing, and the next step. Minimised goes first: any app looks empty then, and closing it
     to open it again would cost him what he had in it."""
     if info["min"]:
         return " Está minimizada y así no muestra nada: ventana accion=enfocar y vuelve a mirar (no la cierres)."
     if st.renderer_a11y_off(info["pid"]):
-        return (" Esta app (Chromium/Electron) se abrió sin accesibilidad: así no publica botones ni texto y solo quedan "
-                "capturas. Reábrela tú: ventana accion=cerrar y luego abrir_app, que la abre con accesibilidad; después "
-                "elementos/leer funcionan. No copies con ctrl+a/ctrl+c ni adivines coordenadas antes.")
+        return REOPEN_A11Y
     return ""
 
 
@@ -1518,25 +1478,17 @@ def _embedded_retry(info: dict, q: str, zona: str, limit: int) -> dict:
     return r
 
 
->>>>>>> linux
 def _only_caption(rows: list[str]) -> bool:
     """Nothing but the window's own title-bar buttons."""
     return all((m := re.search(r"«(.*)»", x)) is None or st.norm(m.group(1)) in _CHROME_NAMES for x in rows)
 
 
-<<<<<<< nuestro
-def _elements_ax_any(info: dict) -> bool:
-    """With a filter that found nothing: does the window publish anything of its own at all?"""
-    r = atspi(_elements_ax, info, "", "", 30)
-    return not r.get("error") and not _only_caption(r["page"] + r["chrome"])
-=======
 def _en_barra(acc) -> bool:
     """A title of the menu bar (Qt calls them menu items too), not a choice of an open menu."""
     try:
         return acc.get_parent().get_role() == Role.MENU_BAR
     except (GLib.Error, AttributeError):
         return False
->>>>>>> linux
 
 
 def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
@@ -1600,31 +1552,10 @@ def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
             "late": time.monotonic() - t0 >= WALK_DEADLINE}
 
 
-<<<<<<< nuestro
-def _embedded_retry(info: dict, q: str, zona: str, limit: int) -> dict:
-    """An app with an embedded browser (Electron, CEF) builds or rebuilds its tree a moment after it is touched, and
-    right after its page changes it is empty for a while: look again before saying it publishes nothing."""
-    r: dict = {}
-    for _ in range(3):
-        time.sleep(0.45)
-
-        def again():
-            app = _app_of(info["pid"])
-            frame = _frame_of(app, info) if app is not None else None
-            if frame is not None:
-                _poke(frame)
-            return _elements_ax(info, q, zona, limit)
-
-        r = atspi(again, timeout=8) or {}
-        if r.get("page") or r.get("docs"):
-            break
-    return r
-=======
 def _elements_ax_any(info: dict) -> bool:
     """With a filter that found nothing: does the window publish anything of its own at all?"""
     r = atspi(_elements_ax, info, "", "", 30)
     return not r.get("error") and not _only_caption(r["page"] + r["chrome"] + r.get("menu", []))
->>>>>>> linux
 
 
 def elementos(a: dict) -> dict:
@@ -1669,12 +1600,8 @@ def _elementos_de(info: dict, a: dict) -> dict:
     except ValueError:
         limit = 80
     r = atspi(_elements_ax, info, q, zona, limit)
-<<<<<<< nuestro
-    if not info["browser"] and not r.get("docs") and st.chromium_argv(info["pid"]) is not None:
-=======
     embedded = st.chromium_argv(info["pid"]) is not None
     if embedded and not info["browser"] and not info["min"] and not (r.get("page") or (q and r.get("docs"))):
->>>>>>> linux
         r2 = _embedded_retry(info, q, zona, limit)
         r = r2 if r2.get("page") or r2.get("docs") or r.get("error") else r
     r = {"menu": [], "mas": {}, **r}
@@ -1688,12 +1615,6 @@ def _elementos_de(info: dict, a: dict) -> dict:
             more = (" Si te falta algo, ciérrala y ábrela con abrir_app: así publica sus botones."
                     if st.renderer_a11y_off(info["pid"]) else "")
             return R(f"{info['desc']}. {OCR_NOTE}.{more}\n" + "\n".join(got))
-<<<<<<< nuestro
-    if r.get("error"):
-        hint = REOPEN_A11Y if st.renderer_a11y_off(info["pid"]) else " Usa teclas; ver_pantalla si hay que reconocer dibujos."
-        return R(f"{info['desc']} no publica botones ni tiene texto legible.{hint}", False)
-    rows = []
-=======
         if r.get("error"):
             return R(f"{info['desc']} no publica botones ni tiene texto legible."
                      + (_mute_hint(info) or " Usa teclas; ver_pantalla si hay que reconocer dibujos."), False)
@@ -1701,7 +1622,6 @@ def _elementos_de(info: dict, a: dict) -> dict:
             r["chrome"] = []  # only the title bar's own buttons: an «ok» with those hides that nothing was read
     rows = ["Menú abierto:", *r["menu"], "Resto de la ventana:"] if r["menu"] else []
     drawn = _dibujado(info, r, q, limit)
->>>>>>> linux
     if r["page"]:
         rows += ["Página:", *r["page"]]
     if r["chrome"]:
@@ -1722,13 +1642,8 @@ def _elementos_de(info: dict, a: dict) -> dict:
         if info["browser"] and not r["docs"] and not info["min"]:
             hint = (" El navegador no expone la página por accesibilidad; prueba leer_pagina más tarde o "
                     "ver_pantalla como último recurso.")
-<<<<<<< nuestro
-        elif st.renderer_a11y_off(info["pid"]):
-            hint = REOPEN_A11Y
-=======
         else:
             hint = _mute_hint(info)
->>>>>>> linux
         return R(f"{info['desc']}: no encontré elementos{' con ese filtro' if q else ''}.{hint}", False)
     more = " (hay más: usa filtro o zona)" if (len(r["page"]) >= limit or len(r["chrome"]) >= limit or r["late"]) \
         else ""
@@ -1806,104 +1721,6 @@ def _caption_button(acc, info: dict) -> bool:
         return False
 
 
-<<<<<<< nuestro
-# A press is not done when the action returns: Qt answers it with animateClick (the click lands ~100 ms later,
-# the button shows PRESSED meanwhile), other toolkits queue it. pulsar waits until the press shows: the button is
-# released, or the window changed, or SETTLE_S when nothing visible changes; so the next press counts on its own
-# and a read right after sees the new value (banco 20/12: calc_multiplicar, form_contador).
-SETTLE_S = 0.15
-SIG_SLOW_S = 0.12  # a window whose state takes longer than this to read is not watched (settle only)
-PRESSED_MAX_S = 1.0
-FRAME_ROLES = (Role.FRAME, Role.WINDOW, Role.DIALOG)
-
-
-def _top_of(rec: dict, acc):
-    """AT-SPI thread: the element's top-level window (frame/dialog), remembered in its record."""
-    top = rec.get("top")
-    if top is not None:
-        return top
-    node = acc
-    for _ in range(60):
-        try:
-            parent = node.get_parent()
-        except GLib.Error:
-            return None
-        if parent is None or _role(parent) == Role.APPLICATION:
-            break
-        node = parent
-        if _role(node) in FRAME_ROLES:
-            break
-    rec["top"] = node
-    return node
-
-
-SHOWN_ROLES = (Role.TEXT, Role.ENTRY, Role.LABEL, Role.SPIN_BUTTON)
-
-
-def _snap(top):
-    """AT-SPI thread: what a window shows now (names, texts, checked/selected/enabled states), to see a press land
-    and say what it changed; None if it cannot be read quickly."""
-    t0, out, stack = time.monotonic(), [], [top]
-    while stack:
-        if len(out) > 800 or time.monotonic() - t0 > SIG_SLOW_S:
-            return None
-        node = stack.pop()
-        s = _states(node)
-        role = _role(node)
-        if s is None or (not s.contains(Atspi.StateType.SHOWING) and node is not top):
-            continue
-        text = _text(node, 200) if role in SHOWN_ROLES else ""
-        out.append((role, _name(node), text, s.contains(Atspi.StateType.CHECKED),
-                    s.contains(Atspi.StateType.SELECTED), s.contains(Atspi.StateType.ENABLED)))
-        stack.extend(_children(node, 200))
-    return out
-
-
-def _sig(top):
-    s = _snap(top)
-    return None if s is None else hash(tuple(s))
-
-
-def _shown(snap) -> list | None:
-    """The fields and labels of a _snap, as comun.cambio_visible wants them."""
-    if snap is None:
-        return None
-    return [(role != Role.LABEL, name, text) for role, name, text, *_ in snap if role in SHOWN_ROLES]
-
-
-def _settle(acc, top, before, t0: float) -> None:
-    """AT-SPI thread: after a press that returned at t0, wait until it shows (see SETTLE_S)."""
-    s = _states(acc)
-    if s is not None and s.contains(Atspi.StateType.PRESSED):  # Qt: down until its click lands
-        while time.monotonic() - t0 < PRESSED_MAX_S:
-            time.sleep(0.015)
-            s = _states(acc)
-            if s is None or not s.contains(Atspi.StateType.PRESSED):
-                return
-        return
-    while True:
-        left = SETTLE_S - (time.monotonic() - t0)
-        if before is None or top is None:
-            if left > 0:
-                time.sleep(left)
-            return
-        time.sleep(min(0.015, max(left, 0)))
-        if _sig(top) != before or time.monotonic() - t0 >= SETTLE_S:
-            return
-
-
-def _effect(top, snap) -> str:
-    """AT-SPI thread: what the press changed in the window's fields/labels (comun.cambio_visible), or ''."""
-    if top is None or snap is None:
-        return ""
-    return comun.cambio_visible(_shown(snap), _shown(_snap(top)))
-
-
-def pulsar(a: dict) -> dict:
-    """Press/click an element by id: its accessibility action if it has one (no mouse), else a real click at
-    its exact centre (web elements are scrolled into view first). Returns once the press shows (see SETTLE_S)."""
-    n, rec, err = _element(a)
-=======
 _nulas: dict = {}  # (xid, what) -> (times in a row it changed nothing, when)
 NULA_S = 120
 OTRA_VIA = ("prueba otra vía: teclas (Return, Tab, atajo del menú), pulsar con como=raton, el menú de la app, o elementos "
@@ -1992,10 +1809,9 @@ def _destino(v: str) -> tuple[tuple | None, str]:
     if m:
         return (int(m.group(1)), int(m.group(2))), ""
     n, rec, err = _element({"id": v})
->>>>>>> linux
     if rec is None:
         return None, "Para arrastrar, a= otro id de elementos o un punto x,y."
-    p = _rect_of(rec)
+    p = _el_rect(rec)
     return ((p[0] + p[2] // 2, p[1] + p[3] // 2), "") if p and p[2] > 0 else (None, f"El destino [{n}] ya no está a la vista.")
 
 
@@ -2045,37 +1861,6 @@ def _elegir(n: int, rec: dict, info: dict, want: str) -> dict:
         acc = _valid(rec)
         if acc is None:
             return {"stale": True}
-<<<<<<< nuestro
-        name = _label(acc, rec["role"]) or rec["name"]
-        if not _yes(a.get("ventana_entera")) and _caption_button(acc):
-            return {"caption": True, "name": name}
-        top = None if rec["browser"] else _top_of(rec, acc)
-        snap = _snap(top) if top is not None else None
-        before = None if snap is None else hash(tuple(snap))
-        if not double and not rec["browser"]:
-            try:
-                ai = acc.get_action_iface()
-                names = [ai.get_action_name(k).lower() for k in range(ai.get_n_actions())] if ai else []
-                for want in PRESS_ACTIONS:
-                    if want in names:
-                        if ai.do_action(names.index(want)):
-                            _settle(acc, top, before, time.monotonic())
-                            x, y, w, h = _ext(acc)
-                            return {"done": True, "name": name, "pt": (x + w // 2, y + h // 2) if w else None,
-                                    "efecto": _effect(top, snap)}
-                        break
-            except GLib.Error:
-                pass
-        if rec["browser"]:
-            try:
-                acc.scroll_to(Atspi.ScrollType.ANYWHERE)
-                time.sleep(0.15)
-            except (GLib.Error, AttributeError):
-                pass
-        x, y, w, h = _ext(acc)
-        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None, "before": before,
-                "snap": snap}
-=======
         ops, was = _opciones(acc), _rotulo(acc, rec["role"])
         hit = pick(ops)
         if ops and not hit:
@@ -2110,37 +1895,9 @@ def _elegir(n: int, rec: dict, info: dict, want: str) -> dict:
             if sel == [name]:
                 return R(f"Elegí «{name}» (antes «{was}»).")
         return None
->>>>>>> linux
 
     r = atspi(ax)
     if r.get("stale"):
-<<<<<<< nuestro
-        return R(f"El elemento [{n}] ya no existe (la ventana o la página cambió). Vuelve a llamar a elementos.",
-                 False)
-    if r.get("done"):
-        return R(f"Pulsé «{r['name']}»{r['efecto']}.", point=r["pt"])
-    pt = r["pt"]
-    if pt is None:
-        return R(f"«{r['name']}» no tiene posición en pantalla (está oculto).", False)
-    info = _alive(rec["xid"])
-    if info is None:
-        return R("Su ventana ya no existe. Vuelve a llamar a elementos.", False)
-    if not _inside(pt, info["client"]):
-        return R(f"«{r['name']}» está fuera de la parte visible de la ventana; usa desplazar con su id.", False)
-    if not st.activate_verified(rec["xid"]):
-        return R(f"No pude poner delante {info['desc']}; no hice clic.", False)
-    ok = _click(*pt, double=double)
-    efecto = ""
-    if ok and not rec["browser"]:
-        t0 = time.monotonic()
-
-        def settled():
-            _settle(rec["acc"], rec.get("top"), r.get("before"), t0)
-            return _effect(rec.get("top"), r.get("snap"))
-
-        efecto = atspi(settled)
-    return R(f"Clic en «{r['name']}»{efecto}." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
-=======
         return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
     if r.get("ops"):
         return R(f"«{rec['name']}» no tiene «{want}». Tiene: {', '.join(r['ops'][:30])}.", False)
@@ -2286,7 +2043,7 @@ def pulsar(a: dict) -> dict:
             acc = _valid(rec)
             if acc is None:
                 return {"stale": True}
-            name = rec["name"] or _name(acc)
+            name = rec["name"] or _label(acc, rec["role"])
             if not _yes(a.get("ventana_entera")) and _caption_button(acc, info):
                 return {"caption": True, "name": name}
             s = _states(acc)
@@ -2397,7 +2154,6 @@ def pulsar(a: dict) -> dict:
         if quedo_ not in res["text"]:
             res["text"] = res["text"].rstrip(".") + f"; {quedo_}."
     return res
->>>>>>> linux
 
 
 def _window_at(x: int, y: int) -> dict | None:
@@ -2429,17 +2185,11 @@ def _shot_of(x: int, y: int, xid: int = 0) -> dict | None:
 def _shot_add(xid: int, geom, rect) -> None:
     """Remember a capture: of one window (xid), or of the screen with the windows it showed, front first."""
     def wins():
-<<<<<<< nuestro
         scr = st._screen()
         ws = scr.get_active_workspace()
         return [(w.get_xid(), tuple(w.get_geometry())) for w in reversed(scr.get_windows_stacked() or [])
-                if w.get_window_type() == Wnck.WindowType.NORMAL and not w.is_minimized()
-                and w.is_visible_on_workspace(ws or w.get_workspace())]
-=======
-        return [(w.get_xid(), tuple(w.get_geometry())) for w in reversed(st._screen().get_windows_stacked() or [])
                 if w.get_window_type() in (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG) and not w.is_minimized()
-                and w.is_visible_on_workspace(st._screen().get_active_workspace() or w.get_workspace())]
->>>>>>> linux
+                and w.is_visible_on_workspace(ws or w.get_workspace())]
 
     _shots.append({"t": time.monotonic(), "xid": xid, "geom": tuple(geom or ()), "rect": tuple(rect),
                    "wins": [] if xid else on_main(wins)})
@@ -2461,13 +2211,8 @@ def clic(a: dict) -> dict:
             return R(f"({x}, {y}) está fuera de {info['desc']}; no hice clic.", False)
         seen = _shot_of(x, y, info["xid"])
     else:
-<<<<<<< nuestro
-        # 20/12 23:11: boxes of a login window were clicked on the browser, and on a terminal, that had come in
-        # front meanwhile
-=======
         # the point belongs to the window it was SEEN in, not to whatever is on top now (boxes of a login
         # window were clicked on the browser, and on a terminal, that had come in front meanwhile)
->>>>>>> linux
         seen = _shot_of(x, y)
         info = _alive(seen["xid"]) if seen else on_main(_window_at, x, y)
         if seen and info is None:
@@ -2555,41 +2300,38 @@ def _readback_ax(rec: dict) -> str | None:
         return None
 
 
-FIELD_ROLES = (Role.TEXT, Role.ENTRY, Role.SPIN_BUTTON, Role.EDITBAR, Role.DOCUMENT_TEXT, Role.COMBO_BOX)
+CODE_ROLES = (Role.ENTRY, Role.PASSWORD_TEXT, Role.TEXT, Role.SPIN_BUTTON)
 
 
-def _field_text(acc) -> str | None:
-    """AT-SPI thread: a field's whole text (None if it has no text interface)."""
-    try:
-        if acc is None or "Text" not in acc.get_interfaces():
-            return None
-        n = Atspi.Text.get_character_count(acc)
-        return (Atspi.Text.get_text(acc, 0, min(n, 2000)) or "").replace("\ufffc", "")
-    except GLib.Error:
-        return None
-
-
-def _focused_ax(info: dict):
-    """AT-SPI thread: the text field with the keyboard focus in a window: (acc, name, single line) or None."""
-    app = _app_of(info["pid"])
-    frame = _frame_of(app, info) if app is not None else None
-    t0, stack, seen = time.monotonic(), ([frame] if frame is not None else []), 0
-    while stack and seen < 3000 and time.monotonic() - t0 < 0.3:
+def _code_boxes(rec: dict) -> tuple[list, int]:
+    """AT-SPI thread: the row of one-character boxes this field belongs to (a code split over 4+ equal small boxes
+    side by side), left to right, and which one this is. ([], 0) = an ordinary field. Told by shape, in any language."""
+    acc = _valid(rec)
+    if acc is None:
+        return [], 0
+    x, y, w, h = _ext(acc)
+    if not 8 <= w <= 110 or w > 2.2 * max(1, h):
+        return [], 0
+    root = acc
+    for _ in range(40):
+        up = root.get_parent()
+        if up is None or root.get_role() in (*DOCS, Role.FRAME, Role.DIALOG):
+            break
+        root = up
+    found, stack, seen, end = [], [root], 0, time.monotonic() + 1.5
+    while stack and seen < 6000 and time.monotonic() < end:
         node = stack.pop()
         seen += 1
-        s = _states(node)
-        if s is None or (not s.contains(Atspi.StateType.SHOWING) and node is not frame):
+        try:
+            if node.get_role() in CODE_ROLES:
+                e = _ext(node)
+                if abs(e[1] - y) <= h / 3 and abs(e[2] - w) <= w * 0.25 and abs(e[3] - h) <= h * 0.25 \
+                        and all(abs(e[0] - f[0][0]) > 2 for f in found):
+                    found.append((e, node))
+                continue
+        except GLib.Error:
             continue
-        if s.contains(Atspi.StateType.FOCUSED) and node is not frame:
-            role = _role(node)
-            if role not in FIELD_ROLES or _field_text(node) is None:
-                return None
-            # one line: Qt's line edits say neither SINGLE_LINE nor MULTI_LINE; text views say MULTI_LINE
-            return node, _label(node, role), role != Role.DOCUMENT_TEXT and not s.contains(Atspi.StateType.MULTI_LINE)
         stack.extend(reversed(_children(node)))
-<<<<<<< nuestro
-    return None
-=======
     found.sort(key=lambda f: f[0][0])
     at = next((i for i, f in enumerate(found) if abs(f[0][0] - x) <= 2), -1)
     if at < 0 or len(found) < 4:
@@ -2669,35 +2411,35 @@ def campo_secreto(a: dict) -> bool:
     info, _err = _resolve(a)
     if info is None or info["terminal"]:
         return False
->>>>>>> linux
+
+    def ax():
+        app = _app_of(info["pid"])
+        frame = _frame_of(app, info) if app is not None else None
+        stack, seen, end = [frame] if frame is not None else [], 0, time.monotonic() + 0.8
+        while stack and seen < 4000 and time.monotonic() < end:
+            node = stack.pop()
+            seen += 1
+            try:
+                if node.get_role() == Role.PASSWORD_TEXT and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                    return True
+            except GLib.Error:
+                continue
+            stack.extend(_children(node))
+        return False
+
+    return bool(atspi(ax))
 
 
-def _await_text(acc, want: str, start: bool = False, limit: float = 0.5) -> str | None:
-    """AT-SPI thread: the field's text once it shows what was typed (keys land a moment after xdotool returns),
-    or whatever it shows after `limit` seconds."""
-    t0 = time.monotonic()
-    while True:
-        got = _field_text(acc)
-        if got is None or comun.texto_ok(want, got, start) or time.monotonic() - t0 > limit:
-            return got
-        time.sleep(0.03)
-
-
-def _after_enter(el, mid: str | None, limit: float = 0.3) -> str | None:
-    """AT-SPI thread: the field's text once Intro shows in it (it changes), or after `limit` seconds."""
-    t0 = time.monotonic()
-    while True:
-        time.sleep(0.03)
-        got = None if el is None else _field_text(el)
-        if got is None or mid is None or got != mid or time.monotonic() - t0 > limit:
-            return got
+def _olvidar(text: str) -> None:
+    """A secret he dictated: masked from now on, and taken out of what was already logged."""
+    try:
+        import store  # noqa: PLC0415
+        store.olvidar(text)
+    except Exception as exc:  # noqa: BLE001
+        print("olvidar:", type(exc).__name__, file=sys.stderr)
 
 
 def escribir(a: dict) -> dict:
-<<<<<<< nuestro
-    """Type text: into a field by id (replacing or appending), or where the cursor is. Reads the field back before
-    Intro: what it shows is said, and Intro is not pressed on a text that is not the one typed."""
-=======
     """Type text: into a field by id (replacing or appending), or where the cursor is."""
     if campo_secreto(a):
         text = str(a.get("texto", ""))
@@ -2708,7 +2450,6 @@ def escribir(a: dict) -> dict:
 
 
 def _escribir(a: dict) -> dict:
->>>>>>> linux
     text = str(a.get("texto", ""))
     mode, phrase = teclado.parse_mode(a.get("reemplazar"))
     enter = teclado.enter_kind(a.get("enter"))
@@ -2723,36 +2464,6 @@ def _escribir(a: dict) -> dict:
                      False)
         if not st.activate_verified(info["xid"]):
             return R(f"No pude poner delante {info['desc']}; no escribí nada.", False)
-<<<<<<< nuestro
-        foc = None if info["browser"] else atspi(_focused_ax, info)
-        prev = atspi(_field_text, foc[0]) if foc else None
-        ok = _type_text(text, info["terminal"])
-        if not ok:
-            return R("No pude escribir.", False)
-        where = f"«{foc[1]}»" if foc and foc[1] else "el campo con el cursor"
-        if foc:
-            mid = atspi(_await_text, foc[0], text)
-            if mid and not comun.texto_ok(text, mid):
-                return R(f"Escribí «{text[:60]}», pero {where} dice «{mid[:120]}»: faltan o sobran letras"
-                         + ("; no pulsé Intro." if enter else "."), False)
-            if enter and foc[2] and prev and prev.strip() and mid is not None and not mid.startswith(text):
-                # typed after what the field already had (a calculator's «0»: «05+9» → Error, 20/12 17:17)
-                return R(f"{where[0].upper()}{where[1:]} ya tenía «{prev[:40]}»: ahora dice «{mid[:80]}», no "
-                         f"«{text[:60]}»; no pulsé Intro. Para que diga solo lo tuyo: escribir con su id "
-                         "(reemplaza lo que tenga).", False)
-        if enter:
-            time.sleep(0.05)
-            if not st.xdo("key", "--clearmodifiers", "--", "Return"):
-                return R(f"Escribí «{text[:60]}», pero no pude pulsar Intro.", False)
-        got = None
-        if foc:
-            got = atspi(_after_enter, foc[0], mid if enter else None)
-        if got is None:
-            return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else "."))
-        now = "sigue diciendo" if enter and got == mid else "ahora dice"
-        return R(f"Escribí «{text[:60]}» en {where}" + (" y pulsé Intro" if enter else "")
-                 + f" ({now} «{got[:80]}»).")
-=======
         set_target(info["xid"])
         rec, nfields = teclado.focused_field(info)
         if rec is None and nfields:
@@ -2761,7 +2472,6 @@ def _escribir(a: dict) -> dict:
         if rec is None:
             return _escribir_ciego(info, text, mode, enter, secret)
         return _escribir_campo(0, rec, text, mode, phrase, enter, secret)
->>>>>>> linux
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -2774,25 +2484,6 @@ def _escribir(a: dict) -> dict:
         if ok and enter:
             ok = st.xdo("key", "--clearmodifiers", "--", enter)
         return R(f"Escribí tras hacer clic en «{rec['name']}»; compruébalo con leer." if ok else "No pude escribir.", ok)
-<<<<<<< nuestro
-    if not rec["browser"] and not enter:
-        def ax_set():
-            acc = _valid(rec)
-            if acc is None:
-                return "stale"
-            try:
-                if "EditableText" not in acc.get_interfaces():
-                    return None
-                if replace:
-                    ok = Atspi.EditableText.set_text_contents(acc, text)
-                else:
-                    pos = Atspi.Text.get_character_count(acc)
-                    ok = Atspi.EditableText.insert_text(acc, pos, text, len(text.encode()))
-                got = Atspi.Text.get_text(acc, 0, -1)
-                return got if ok else None
-            except GLib.Error:
-                return None
-=======
     code = re.sub(r"[\s-]", "", text)
     if 4 <= len(code) <= 10 and code.isalnum() and code.isascii():
         boxes, at = atspi(_code_boxes, rec) or ([], 0)
@@ -2804,7 +2495,6 @@ def _escribir(a: dict) -> dict:
                 st.xdo("key", "--clearmodifiers", "--", enter)
             return r
     return _escribir_campo(n, rec, text, mode, phrase, enter, secret)
->>>>>>> linux
 
 
 def _escribir_campo(n: int, rec: dict, text: str, mode: str, phrase: str, enter: str, secret: bool) -> dict:
@@ -2813,47 +2503,6 @@ def _escribir_campo(n: int, rec: dict, text: str, mode: str, phrase: str, enter:
     shown = "(oculto)" if secret else f"«{text[:60]}»"
     if not st.activate_verified(rec["xid"]):
         return R("No pude poner delante su ventana; no escribí nada.", False)
-<<<<<<< nuestro
-    f = atspi(_focus_ax, rec)
-    if f.get("stale"):
-        return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
-    if not f.get("focused") and f.get("pt"):
-        info = _alive(rec["xid"])
-        if info and _inside(f["pt"], info["client"]):
-            _click(*f["pt"])
-            time.sleep(0.1)
-            f = atspi(_focus_ax, rec)
-    if not f.get("focused"):
-        return R(f"No pude poner el cursor en «{rec['name']}»; no escribí nada.", False)
-    ok = True
-    if replace:
-        ok = st.xdo("key", "--clearmodifiers", "--", "ctrl+a")
-    ok = ok and _type_text(text, rec["terminal"])
-    mid = None
-    if ok and not rec["terminal"] and not rec["browser"] and rec["role"] != Role.PASSWORD_TEXT:
-        mid = atspi(lambda: _await_text(_valid(rec), text, replace))
-        if mid and not comun.texto_ok(text, mid, replace):
-            return R(f"Escribí «{text[:60]}», pero «{rec['name']}» dice «{mid[:120]}»: faltan o sobran letras"
-                     + ("; no pulsé Intro." if enter else "."), False)
-    if ok and enter:
-        time.sleep(0.05)
-        ok = st.xdo("key", "--clearmodifiers", "--", "Return")
-    if not ok:
-        return R("No pude escribir.", False)
-    if enter and mid is not None:
-        got = atspi(lambda: _after_enter(_valid(rec), mid))
-    else:
-        time.sleep(0.12)
-        got = atspi(_readback_ax, rec)
-    if got is None or rec["role"] == Role.PASSWORD_TEXT:
-        return R(f"Escribí «{text[:60]}» en «{rec['name']}»" + (" y pulsé Intro." if enter else "."))
-    if enter:
-        now = "sigue diciendo" if got == mid else "dice ahora"
-        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo {now} «{got[:80]}»).")
-    good = text in got
-    return R((f"Escribí en «{rec['name']}»; ahora dice «{got[:120]}»." if good else
-              f"Escribí, pero «{rec['name']}» dice «{got[:120]}», no lo esperado."), good)
-=======
     pr = atspi(teclado.probe, rec) or {"stale": True}
     if pr.get("stale"):
         return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos." if n else
@@ -2983,7 +2632,6 @@ def _escribir_ciego(info: dict, text: str, mode: str, enter: str, secret: bool) 
                 " No lo veo en la imagen: compruébalo con leer o ver_pantalla."
     return R(f"Escribí {'(oculto)' if secret else '«' + text[:60] + '»'} en {info['desc']} donde estaba el cursor "
              "(la app no publica campos, no pude saber en cuál)." + seen + (" Pulsé Intro." if enter else ""))
->>>>>>> linux
 
 
 VIDEO_KEYS = {"f", "F11", "shift+F11"}
@@ -3404,16 +3052,9 @@ def leer(a: dict) -> dict:
             import vista  # noqa: PLC0415
             return R(f"{where} (leído de su imagen, aquí; para pulsar: elementos)\n" + vista.lineas(rows)[:6000])
     if r.get("error"):
-<<<<<<< nuestro
-        hint = REOPEN_A11Y if info is not None and st.renderer_a11y_off(info["pid"]) else ""
-        return R(f"{where} no expone su texto por accesibilidad.{hint}", False)
-    if not text:
-        hint = REOPEN_A11Y if info is not None and st.renderer_a11y_off(info["pid"]) else ""
-=======
         return R(f"{where} no expone su texto por accesibilidad.{_mute_hint(info) if info is not None else ''}", False)
     if not text:
         hint = _mute_hint(info) if info is not None else ""
->>>>>>> linux
         return R(f"No encontré texto legible en {where}.{hint}", False)
     if r.get("tail"):
         return R(f"(final de {where})\n" + text[-6000:])
@@ -3481,11 +3122,7 @@ def senalar(a: dict) -> dict:
         n, rec, err = _element(a)
         if rec is None:
             return R(err, False)
-<<<<<<< nuestro
         e = _el_rect(rec)
-=======
-        e = _rect_of(rec)
->>>>>>> linux
         if not e or e[2] <= 0:
             return R(f"El elemento [{n}] ya no está en pantalla.", False)
         return _pointed(f"Señalé «{rec['name']}».", e, rec["name"], e[2] * e[3] < 200 * 200)
@@ -3680,7 +3317,7 @@ def media(a: dict) -> dict:
     import sonido  # every source of sound at once: apps, tabs, players
     if acc == "status":
         return sonido.texto(a)
-    q = alias("media", a).get("pestana") or a.get("titulo") or ""
+    q = comun.alias("media", a).get("pestana") or a.get("titulo") or ""
     app_q = st.norm(a.get("app") or a.get("navegador") or "")
     if acc in ("pause", "play", "stop", "toggle", "mute", "unmute", "volume", "seek"):
         val = str(a.get("valor") or "").strip()
@@ -4048,11 +3685,7 @@ def dibujar(a: dict) -> dict:
             if rec is None:
                 notes.append(err)
                 continue
-<<<<<<< nuestro
             e = _el_rect(rec)
-=======
-            e = _rect_of(rec)
->>>>>>> linux
             if not e or e[2] <= 0:
                 notes.append(f"el elemento [{n}] ya no está en pantalla")
                 continue
@@ -4186,55 +3819,6 @@ def is_safe(cmd: str) -> bool:
         return False
 
 
-<<<<<<< nuestro
-=======
-ASKPASS = Path.home() / ".local/share/aura/askpass.sh"
-
-
-def _askpass(dada: bool = False) -> str:
-    """sudo's password asked by the SYSTEM's own dialog (zenity): it goes from the dialog to sudo, never through
-    Aura (she neither sees nor stores it). '' when there is no dialog program."""
-    if dada:  # he already told her: the script only repeats what is in the environment of that one command
-        f = ASKPASS.with_name("askpass-dada.sh")
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text('#!/bin/sh\nprintf "%s\\n" "$AURA_SUDO"\n')
-        f.chmod(0o700)
-        return str(f)
-    if not shutil.which("zenity"):
-        return ""
-    body = ('#!/bin/sh\nexec zenity --password --title="Aura: contraseña de administrador" '
-            '--timeout=120 2>/dev/null\n')
-    try:
-        if not ASKPASS.exists() or ASKPASS.read_text() != body:
-            ASKPASS.parent.mkdir(parents=True, exist_ok=True)
-            ASKPASS.write_text(body)
-            ASKPASS.chmod(0o700)
-        return str(ASKPASS)
-    except OSError:
-        return ""
-
-
-def _comando_env(cmd: str, clave: str = "") -> tuple[dict, str]:
-    """A command never waits for a keyboard nobody is at (pager, «[Y/n]», git asking a password) and never sees
-    Aura's own keys (`env` would have sent them to the model). `sudo` asks with the system dialog (sudo -A)."""
-    env = {k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", k, re.I)}
-    env.update({"PAGER": "cat", "GIT_PAGER": "cat", "SYSTEMD_PAGER": "", "MANPAGER": "cat", "LESS": "-FRX",
-                "GIT_TERMINAL_PROMPT": "0", "DEBIAN_FRONTEND": "noninteractive", "PIP_NO_INPUT": "1",
-                "PYTHONUNBUFFERED": "1", "TERM": "dumb", "NO_COLOR": "1"})
-    if re.search(r"(^|[;&|(]\s*|\s)sudo\s", cmd):
-        cmd = re.sub(r"\bsudo\s+(-n|--non-interactive)\b", "sudo", cmd)  # -n would never ask anybody
-        if clave:  # he gave it for this: it lives in this command's environment only, never on disk or in `ps`
-            env["AURA_SUDO"] = clave
-            env["SUDO_ASKPASS"] = _askpass(True)
-            return env, re.sub(r"(^|[;&|(]\s*|\s)sudo\s+(?!-A\b)", r"\1sudo -A ", cmd)
-        ap = _askpass()
-        if ap:
-            env["SUDO_ASKPASS"] = ap
-            cmd = re.sub(r"(^|[;&|(]\s*|\s)sudo\s+(?!-A\b)", r"\1sudo -A ", cmd)
-    return env, cmd
-
-
->>>>>>> linux
 def comando(a: dict, confirm=None) -> dict:
     cmd = (a.get("comando") or "").strip()
     if not cmd:
@@ -4254,43 +3838,23 @@ def comando(a: dict, confirm=None) -> dict:
     # goes on in the background as it is (a job of rutinas.py: it survives a restart and tells how it ended).
     # Meanwhile _progress(seconds, last output line) every 2 s; _cancel() kills its process group.
     cancel, progress = a.get("_cancel"), a.get("_progress")
-<<<<<<< nuestro
-    # no keys of Aura, no pager or prompt (desktop_comun.comando_env); sudo asks with the system's dialog (sudo -A)
-    env = comun.comando_env()
-    if not admin:
-        cmd, extra = comun.sudo_askpass(cmd)
-        env.update(extra)
-    argv = ["pkexec", "bash", "-c", f"cd {shlex_quote(cwd)} 2>/dev/null; {cmd}"] if admin else ["bash", "-lc", cmd]
-    p = subprocess.Popen(argv, cwd=cwd if os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True, env=env)
-    buf = bytearray()
-
-    def pump():
-        while True:
-            chunk = p.stdout.read1(65536)
-            if not chunk:
-                return
-            buf.extend(chunk)
-            if len(buf) > 400_000:
-                del buf[:len(buf) - 200_000]
-
-    reader = threading.Thread(target=pump, daemon=True, name="aura-comando")
-    reader.start()
-    t0 = time.monotonic()
-    next_prog = t0 + 2.0
-    why = ""
-=======
     clave = str(a.get("clave_sudo") or "")
     if clave:
         _olvidar(clave)
-    env, cmd = _comando_env(cmd, clave)
-    base = Path(os.environ.get("AURA_RUTINAS_DIR") or Path.home() / ".local/share/aura") / "jobs"
+    # no keys of Aura, no pager or prompt (desktop_comun.comando_env); sudo asks with the system's dialog (sudo -A),
+    # or repeats the password he gave for this one command (clave_sudo)
+    env = comun.comando_env()
+    if not admin:
+        cmd, extra = comun.sudo_askpass(cmd, clave)
+        env.update(extra)
+    argv = ["pkexec", "bash", "-c", f"cd {shlex_quote(cwd)} 2>/dev/null; {cmd}"] if admin else ["bash", "-lc", cmd]
+    base = Path(os.environ.get("AURA_RUTINAS_DIR") or rutas.DATA) / "jobs"
     base.mkdir(parents=True, exist_ok=True)
     fd, log = tempfile.mkstemp(prefix="cmd-", suffix=".log", dir=base)
     rcp = log[:-4] + ".rc"
     t0, started = time.monotonic(), time.time()
     try:
-        p = subprocess.Popen(["bash", "-c", 'bash -lc "$1"; rc=$?; echo $rc > "$0"; exit $rc', rcp, cmd], cwd=cwd,
+        p = subprocess.Popen(["bash", "-c", '"$@"; rc=$?; echo $rc > "$0"; exit $rc', rcp, *argv], cwd=cwd,
                              stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         prioridad.suelta(p.pid)
     finally:
@@ -4302,7 +3866,6 @@ def comando(a: dict, confirm=None) -> dict:
             return f.read()
 
     next_prog, paso = t0 + 2.0, 0.02
->>>>>>> linux
     while p.poll() is None:
         time.sleep(paso)
         paso = min(paso * 1.5, 0.15)
@@ -4342,20 +3905,15 @@ def comando(a: dict, confirm=None) -> dict:
         except OSError:
             pass
     out = "\n".join(ln.split("\r")[-1] for ln in out.split("\n")).strip()  # progress bars: their last state
-<<<<<<< nuestro
-    if why:
-        return R(f"{why} Salida parcial: {out[-1500:]}", False)
-    if admin and p.returncode in (126, 127):  # pkexec: the user cancelled or was not authorised
-        return R("No se ejecutó: el aviso de administrador se canceló o no se autorizó.", False)
-=======
     if cancel is not None and p.returncode != 0 and cancel():
         return R(f"Lo paré porque me lo pediste. Salida parcial: {out[-1500:]}", False)
+    if admin and p.returncode in (126, 127):  # pkexec: the user cancelled or was not authorised
+        return R("No se ejecutó: el aviso de administrador se canceló o no se autorizó.", False)
     if clave:
         out = out.replace(clave, "(oculto)")
     elif p.returncode and "sudo" in cmd and re.search(r"(?i)password|contraseña|askpass", out):
         out += ("\n[No hubo contraseña de administrador. Si el usuario te la da o ya te la dio, repite el comando con clave_sudo: "
                 "solo se usa en esa orden y no se guarda.]")
->>>>>>> linux
     return R(f"(código {p.returncode})\n{out[-5000:]}" if out else f"(código {p.returncode}, sin salida)",
              p.returncode == 0)
 
@@ -4695,7 +4253,38 @@ def _abrir_app(a: dict) -> dict:
     return _wrap(st.abrir_app)(a)
 
 
-<<<<<<< nuestro
+# ------------------------------------------------------------------ registry (shared: desktop_comun.SPECS)
+# What only Linux has for now (2.1.0): these descriptions and parameters replace the shared ones here. Windows keeps
+# the shared ones until it has the same (desktop_windows.py).
+W = comun.W
+SPECS_LINUX = {
+    "pestanas": ("Pestañas del navegador.", P(accion="?listar|cambiar|cerrar", titulo="?")),
+    "media": ("Sonido de apps y pestañas: estado, play, pause, next, prev, seek, mute, unmute, volume.",
+              P(accion="", que="?app o título|actual|pestañas|todo|-X=todo menos X", valor="?")),
+    "pantalla_completa_video": ("Vídeo web a pantalla completa.", P(pestana="?", ventana=W, salir="?si")),
+    "volumen": ("Volumen general: estado, subir, bajar, fijar, silenciar, activar.", P(accion="", valor="?%")),
+    "notificar": ("Notificación.", P(titulo="", texto="?")),
+    "pulsar": ("Pulsa id y dice qué cambió.",
+               P(id="", como="?doble|derecho|encima|arrastrar|marcar|desmarcar", a="?opción, valor, % o destino")),
+    "escribir": ("Escribe en id o cursor; reemplazar=frase la cambia. No terminales.",
+                 P(texto="", id="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
+    "teclas": ("Teclas (control t, abajo 5 veces).", P(teclas="", ventana=W)),
+    "desplazar": ("Desplaza ventana o id.", P(direccion="?abajo|arriba", cantidad="?", id="?", ventana=W)),
+    "senalar": ("Señala algo en pantalla.", P(que="?", id="?")),
+    "clic": ("Clic en x,y.", P(x="", y="", como="?", a="?")),
+    "portapapeles": ("Lee o copia el portapapeles.", P(texto="?")),
+    "comando": ("Comando bash; si cambia algo pide confirmación; si tarda, sigue solo y avisa; admin=si como "
+                "administrador.", P(comando="", carpeta="?", clave_sudo="?", espera="?s (15)", admin="?")),
+}
+# what is read or done in a private (incognito) window never reaches the history (store.tool)
+PRIVADAS = ("elementos", "leer", "leer_pagina", "pulsar", "escribir", "teclas", "clic", "ver_pantalla", "pestanas",
+            "abrir_web")
+
+
+def _privado(name: str, args: dict) -> bool:
+    return name in PRIVADAS and bool(browser_map.privada(_target_xid))
+
+
 # ------------------------------------------------------------------ registry (shared: desktop_comun.SPECS)
 comun.instalar(globals(), {
     "ventanas": ventanas, "ventana": ventana_tool, "abrir_app": _abrir_app, "abrir_web": _wrap(st.abrir_web),
@@ -4707,225 +4296,9 @@ comun.instalar(globals(), {
     "portapapeles": portapapeles, "comando": comando, "terminal_escribir": terminal_escribir,
 }, {
     # Older names (and parts of merged tools) still work through run(), outside the specs.
-=======
-# ------------------------------------------------------------------ registry (OpenAI tool format)
-def P(**props):
-    """Parameters: every value is a short description; "?" first = optional; "" = no description."""
-    req = [k for k, v in props.items() if not v.startswith("?")]
-    out = {}
-    for k, v in props.items():
-        d = v.lstrip("?")
-        out[k] = {"type": "string", "description": d} if d else {"type": "string"}
-    sch = {"type": "object", "properties": out}
-    if req:
-        sch["required"] = req
-    return sch
-
-
-W = "?"  # window: app, title or xid (the snapshot lists xids)
-DRAW_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "formas": {"type": "array", "items": {"type": "object"},
-                   "description": "[{forma: circulo|rect|resaltar|flecha|etiqueta|paso|nota|linea, elemento (id)|caja|x,y,w,h, texto?}]"},
-        "accion": {"type": "string", "description": "borrar"}}}
-
-# The specs the model sees (kept small: every token here is paid on every call).
-TOOLS = {
-    "ventanas": (ventanas, "Lista ventanas con xid (vale como ventana=).", P()),
-    "ventana": (ventana_tool, "enfocar, maximizar, minimizar, restaurar, pantalla_completa (no vídeo), "
-                              "salir_pantalla_completa, cerrar, mitad_izquierda|derecha, mover, monitores, "
-                              "escritorios, ir_escritorio, mover_escritorio.",
-                P(accion="", ventana=W, posicion="?izquierda|derecha|arriba|abajo|centro|completa",
-                  monitor="?", escritorio="?n", ancho="?px o %", alto="?")),
-    "abrir_app": (_abrir_app, "Abre o trae delante una app de escritorio (no webs).", P(nombre="", nueva="?si")),
-    "abrir_web": (_wrap(st.abrir_web), "Abre web o búsqueda; si ya está abierta, va a su pestaña.", P(url_o_busqueda="", nueva="?si", navegador="?")),
-    "pestanas": (pestanas_tool, "Pestañas del navegador.",
-                 P(accion="?listar|cambiar|cerrar", titulo="?")),
-    "media": (media, "Sonido de apps y pestañas: estado, play, pause, next, prev, seek, mute, unmute, volume.", P(accion="", que="?app o título|actual|pestañas|todo|-X=todo menos X", valor="?")),
-    "pantalla_completa_video": (pantalla_completa_video, "Vídeo web a pantalla completa.",
-                                P(pestana="?", ventana=W, salir="?si")),
-    "volumen": (volumen, "Volumen general: estado, subir, bajar, fijar, silenciar, activar.", P(accion="", valor="?%")),
-    "notificar": (notificar, "Notificación.", P(titulo="", texto="?")),
-    "barra_tareas": (barra_tool, "Barra de tareas: listar, anclar, desanclar, mover.",
-                     P(accion="?", app="?", posicion="?1=primera")),
-    "elementos": (elementos, "Botones, campos y textos con id de toda app o juego.", P(ventana=W, filtro="?",
-                                                                             zona="?pagina|ventana")),
-    "pulsar": (pulsar, "Pulsa id y dice qué cambió.",
-               P(id="", como="?doble|derecho|encima|arrastrar|marcar|desmarcar",
-                 a="?opción, valor, % o destino")),
-    "escribir": (escribir, "Escribe en id o cursor; reemplazar=frase la cambia. No terminales.",
-                 P(texto="", id="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
-    "teclas": (teclas, "Teclas (control t, abajo 5 veces).",
-               P(teclas="", ventana=W)),
-    "desplazar": (desplazar, "Desplaza ventana o id.",
-                  P(direccion="?abajo|arriba", cantidad="?", id="?", ventana=W)),
-    "leer": (leer_tool, "Lee id o ventana (web: estructurada, con ids).",
-             P(id="?", ventana=W, desde="?")),
-    "esperar": (esperar, "Espera ventana, elemento o texto.", P(que="ventana|elemento|texto", valor="",
-                                                               timeout="?s", ventana=W)),
-    "senalar": (senalar, "Señala algo en pantalla.", P(que="?", id="?")),
-    "dibujar": (dibujar_tool, "Dibuja sobre la pantalla; accion=borrar las quita.", DRAW_SCHEMA),
-    "ver_pantalla": (ver_pantalla, "ÚLTIMO RECURSO, de pago: solo dibujos o fotos.",
-                     P(pregunta="", ventana=W)),
-    "clic": (clic, "Clic en x,y.", P(x="", y="", como="?", a="?")),
-    "procesos": (_wrap(st.procesos), "Procesos por CPU.", P(filtro="?")),
-    "apps_instaladas": (_wrap(st.apps_instaladas), "Apps instaladas.", P(filtro="?")),
-    "archivos": (archivos, "Rutas: buscar=palabras o contiene=texto (al instante); abrir=ruta.",
-                 P(buscar="?", contiene="?", abrir="?")),
-    "portapapeles": (portapapeles, "Lee o copia el portapapeles.", P(texto="?")),
-    "comando": (comando, "Comando bash; si tarda, sigue solo y avisa.", P(comando="", carpeta="?", clave_sudo="?",
-                                                                              espera="?s (15)")),
-    "terminal_escribir": (terminal_escribir, "Teclea una orden en la terminal que él nombró; no mensajes a quien te programa.",
-                          P(texto="", ventana="", enter="?no")),
-}
-
-# Older names (and parts of merged tools) still work through run(), outside the specs.
-EXTRA = {
->>>>>>> linux
     "enfocar": enfocar, "mover_ventana": mover_ventana, "monitores": monitores, "reproduciendo": reproduciendo,
     "cambiar_pestana": _wrap(st.cambiar_pestana), "cerrar_pestana": _wrap(st.cerrar_pestana),
     "anclar": anclar, "desanclar": desanclar, "mover_icono": mover_icono, "leer_pagina": leer_pagina,
     "borrar_dibujos": borrar_dibujos,
     "buscar_archivos": _wrap(st.buscar_archivos), "abrir_archivo": _wrap(st.abrir_archivo),
-<<<<<<< nuestro
-}, st.norm, comando, ver_pantalla)
-=======
-}
-
-import self_tools  # noqa: E402
-
-TOOLS.update(self_tools.TOOLS)
-EXTRA.update(getattr(self_tools, "EXTRA", {}))
-try:  # long-term memory and self-improvement (frente MEMORIA); Aura still starts without them
-    import memory  # noqa: E402
-
-    TOOLS.update(memory.TOOLS)
-except Exception as _exc:  # noqa: BLE001
-    print(f"desktop: memoria no disponible: {_exc}", file=sys.stderr)
-try:
-    import mejoras  # noqa: E402
-
-    TOOLS.update(mejoras.TOOLS)
-except Exception as _exc:  # noqa: BLE001
-    print(f"desktop: mejoras no disponible: {_exc}", file=sys.stderr)
-try:  # background routines, downloads, installs (frente RUTINAS)
-    import rutinas  # noqa: E402
-
-    TOOLS.update(rutinas.TOOLS)
-    _RUTINAS_CLASS = dict(getattr(rutinas, "TOOL_CLASS", {}))
-except Exception as _exc:  # noqa: BLE001
-    _RUTINAS_CLASS = {}
-    print(f"desktop: rutinas no disponible: {_exc}", file=sys.stderr)
-
-# For the scheduler: "hands" = needs the keyboard/mouse/focus (one task at a time); "read" = can run in
-# parallel with anything (no keyboard, mouse or focus; may still change something, e.g. volume or media);
-# "net" = a paid/remote call. tool_class(name, args) refines it per action.
-TOOL_CLASS: dict[str, str] = {
-    **{n: "read" for n in (
-        "ventanas", "monitores", "reproduciendo", "volumen", "notificar", "elementos", "leer", "leer_pagina",
-        "esperar", "senalar", "dibujar", "borrar_dibujos", "procesos", "apps_instaladas", "buscar_archivos",
-        "aura_diagnostico", "memoria", "mejora", "uso_membresia", "encargo")},
-    **{n: "hands" for n in (
-        "ventana", "enfocar", "mover_ventana", "abrir_app", "abrir_web", "pestanas", "cambiar_pestana",
-        "cerrar_pestana", "media", "pantalla_completa_video", "barra_tareas", "anclar", "desanclar", "mover_icono",
-        "pulsar", "escribir", "teclas", "desplazar", "clic", "archivos", "abrir_archivo", "portapapeles",
-        "terminal_escribir", "agente_terminal", "aura_mejorar", "aura_reiniciar")},
-    # a shell command never touches the keyboard or mouse: holding the hands made every other request wait
-    # behind a 40 s ffmpeg
-    "comando": "read",
-    "ver_pantalla": "net",
-}
-TOOL_CLASS.update(_RUTINAS_CLASS)
-
-READ_ACTIONS = {"ventana": ("monitores", "escritorios"), "pestanas": ("listar", ""), "barra_tareas": ("listar", ""),
-                "media": ("estado", "status", ""), "archivos": (), "mejora": ("estado", "lista", "")}
-
-
-def alias(name: str, args: dict) -> dict:
-    """The name she is given for an argument -> the one the code uses. media: «pestana=todo» read as «every tab» silenced
-    Spotify too, so she sees «que»; inside it stays «pestana», which the history already treats as private."""
-    if name == "media" and isinstance(args, dict) and args.get("que") not in (None, ""):
-        args = {**{k: v for k, v in args.items() if k != "que"}, "pestana": args["que"]}
-    return args
-
-
-def tool_class(name: str, args: dict | None = None) -> str:
-    """TOOL_CLASS refined by the action: e.g. pestanas(listar) or media(estado) only read."""
-    args = args or {}
-    if name == "navegador" and "aura_browser" in sys.modules:  # with the extension it needs no keyboard
-        return sys.modules["aura_browser"].clase(args)
-    if name == "agente_terminal" and st.norm(args.get("modo") or "") in ("ver", "decir", "responder"):
-        return "read"  # it talks to that terminal from inside: no keyboard, no focus
-    acts = READ_ACTIONS.get(name)
-    if acts is not None:
-        act = st.norm(args.get("accion") or "")
-        if act in acts or (name == "archivos" and args.get("buscar") and not args.get("abrir")):
-            return "read"
-        if name == "media" and not args.get("pestana"):
-            return "read"  # pure D-Bus: no keyboard needed unless it must go to a tab
-    return TOOL_CLASS.get(name, "hands")
-
-
-# Every tool can run off the GTK main thread: Wnck/Gdk/Gtk go through st.on_main, AT-SPI through st.atspi.
-THREAD_SAFE: set[str] = set(TOOLS) | set(EXTRA)
-
-
-# Tool specs are part of the cached prompt prefix: their order must not depend on who registered when (GUI startup
-# order, optional modules). Core tools keep their definition order; later ones (canal, aura_interfaz, navegador...)
-# follow in a fixed order, unknown ones last by name, so a new tool never moves the others.
-CORE_ORDER = tuple(TOOLS)
-LATE_ORDER = ("canal", "aura_interfaz", "navegador")
-
-
-def spec_order() -> list[str]:
-    core = [n for n in CORE_ORDER if n in TOOLS]
-    late = [n for n in LATE_ORDER if n in TOOLS and n not in core]
-    rest = sorted(n for n in TOOLS if n not in core and n not in late)
-    return core + late + rest
-
-
-def specs() -> list[dict]:
-    return [{"type": "function", "function": {"name": n, "description": TOOLS[n][1], "parameters": TOOLS[n][2]}}
-            for n in spec_order()]
-
-
-def windows_for(name: str, args: dict) -> set[str]:
-    """Which windows a call will touch (for the scheduler's conflict check): xids as hex strings, or app names."""
-    out = set()
-    if args.get("xid"):
-        out.add(str(args["xid"]).lower())
-    for k in ("ventana", "nombre", "pestana", "titulo", "app"):
-        if args.get(k):
-            out.add(st.norm(str(args[k])))
-    if not out and TOOL_CLASS.get(name) == "hands" and _target_xid:
-        out.add(f"{_target_xid:#x}")
-    return out
-
-
-PRIVADAS = ("elementos", "leer", "leer_pagina", "pulsar", "escribir", "teclas", "clic", "ver_pantalla", "pestanas", "abrir_web")
-
-
-def run(name: str, args: dict, confirm=None, task=None) -> dict:
-    fn = TOOLS[name][0] if name in TOOLS else EXTRA.get(name)
-    if fn is None:
-        return R(f"Herramienta desconocida: {name}", False)
-    try:
-        if name == "comando":
-            res = comando(args or {}, confirm)
-        elif name == "ver_pantalla":
-            res = ver_pantalla(args or {}, task)
-        else:
-            res = fn(args or {})
-    except Exception as exc:  # noqa: BLE001
-        return R(f"Falló {name}: {type(exc).__name__}: {exc}", False)
-    opened = name in ("abrir_app", "abrir_web", "abrir_archivo", "cambiar_pestana") or (
-        name == "pestanas" and st.norm((args or {}).get("accion") or "").startswith("camb")) or (
-        name == "archivos" and (args or {}).get("abrir"))
-    if opened and res.get("ok", True):
-        res["settle"] = True  # a window is coming: wait for it before the next step
-    res["text"] = res["text"][:6000]
-    if name in PRIVADAS and browser_map.privada(_target_xid):
-        res["privado"] = True  # store.tool keeps neither its text nor its arguments
-    return res
->>>>>>> linux
+}, st.norm, comando, ver_pantalla, overrides=SPECS_LINUX, privado=_privado)

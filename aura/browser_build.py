@@ -7,12 +7,9 @@ content.js; the JS has a browser.*/chrome.* shim). Output:
     browser_ext/dist/aura-bridge-firefox.zip   the same Firefox build zipped (what AMO signing wants)
 
     python3 aura/browser_build.py [--out DIR]
-<<<<<<< nuestro
     python3 aura/browser_build.py --tiendas [--out DIR]   # the three store uploads (default <repo>/dist/extension/):
         aura-navegador-chrome-<v>.zip, aura-navegador-edge-<v>.zip (no "key": the stores refuse it and give their own
         ID) and aura-navegador-firefox-<v>.zip (gecko id, event page). Steps per store: docs/tiendas/README.md.
-=======
->>>>>>> linux
 Idempotent; never touches any browser or profile.
 
 Tests only: build(out, relay="ws://127.0.0.1:PORT/") puts RELAY_SHIM in front of background.js, so the extension
@@ -110,8 +107,14 @@ def _write(dst: Path, manifest: dict, relay: str | None = None) -> None:
         shutil.copy2(SRC / n, dst / n)
     if relay:
         bg = dst / "background.js"
-        bg.write_bytes((RELAY_SHIM % json.dumps(relay) + bg.read_text(encoding="utf-8")).encode("utf-8"))
+        src = bg.read_text(encoding="utf-8")
+        if "__auraConnect" not in src:  # a background.js without the test hook: the shim takes its connectNative
+            src = src.replace("B.runtime.connectNative(HOST)",
+                              "(globalThis.__auraConnect || (h => B.runtime.connectNative(h)))(HOST)", 1)
+        bg.write_bytes((RELAY_SHIM % json.dumps(relay) + src).encode("utf-8"))
     for d in DIRS:
+        if d == "_locales" and "default_locale" not in manifest:
+            continue  # translations without a default_locale: the browser refuses to load the extension at all
         shutil.copytree(SRC / d, dst / d)
     (dst / "manifest.json").write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
@@ -133,6 +136,11 @@ def build(out: Path | None = None, relay: str | None = None) -> dict[str, Path]:
             if p.is_file():
                 zf.write(p, p.relative_to(res["firefox"]).as_posix())
     res["firefox_zip"] = z
+    if not relay:  # the Chrome Web Store upload too, without "key" (--tiendas makes the three stores' zips)
+        d, zc = out / "chrome-store", out / "aura-navegador-chrome-web-store.zip"
+        _write(d, store_manifest(m, "chrome"))
+        _zip(d, zc)
+        res["chrome_store_zip"] = zc
     return res
 
 

@@ -138,9 +138,6 @@ def ask(cmd, args, timeout=TIMEOUT):
     return box[0]
 
 
-<<<<<<< nuestro
-def serve_client(conn: socket.socket, token: str | None = None) -> None:
-=======
 def sigue_viva() -> None:
     """The extension did not answer: if it does not answer a plain hello either, this end is of no use (Firefox,
     30 s mute). It leaves: the extension connects again, and meanwhile Aura reads the window without it."""
@@ -160,8 +157,7 @@ def sigue_viva() -> None:
 _dudando = threading.Lock()
 
 
-def serve_client(conn: socket.socket) -> None:
->>>>>>> linux
+def serve_client(conn: socket.socket, token: str | None = None) -> None:
     try:
         conn.settimeout(5)  # reading the request only
         buf = b""
@@ -321,6 +317,7 @@ def main_windows() -> None:
                 if path is None:
                     path = os.path.join(run_dir(), f"aura-browser-{name}-{os.getpid()}.port")
                     s, token = listen_tcp(path)
+                    state["path"] = path
                     threading.Thread(target=watch_aura, daemon=True, name="aura-watch").start()
                 continue
             i = m.get("id")

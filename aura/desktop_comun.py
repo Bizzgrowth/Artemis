@@ -2,9 +2,10 @@
 parameters, classes), the result shape, the paid screen-vision call and the streamed shell runner.
 
 desktop_linux / desktop_windows define the tool functions and call instalar(globals(), ...) at their end, which
-fills in TOOLS, EXTRA, TOOL_CLASS, THREAD_SAFE, specs(), tool_class(), windows_for() and run(). The specs are the
-same on every system (the prompt cache and the tests rely on their exact text and order), except where a system
-overrides a description on purpose (the shell: bash on Linux, PowerShell on Windows).
+fills in TOOLS, EXTRA, TOOL_CLASS, THREAD_SAFE, specs(), tool_class(), windows_for(), alias() and run(). The specs
+are the same on every system (the prompt cache and the tests rely on their exact text and order), except where a
+system overrides one on purpose: a description (the shell: bash on Linux, PowerShell on Windows), or a description and
+its parameters while only that system has them (Linux 2.1: pulsar como=/a=, escribir reemplazar=frase, media que=...).
 """
 
 from __future__ import annotations
@@ -167,13 +168,30 @@ def wrap(fn):
     return tool
 
 
-def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, overrides: dict | None = None) -> None:
+def alias(name: str, args: dict) -> dict:
+    """The name she is given for an argument -> the one the code uses. media: «pestana=todo» read as «every tab» silenced
+    Spotify too, so (where media has it) she sees «que»; inside it stays «pestana», which the history already treats as
+    private."""
+    if name == "media" and isinstance(args, dict) and args.get("que") not in (None, ""):
+        args = {**{k: v for k, v in args.items() if k != "que"}, "pestana": args["que"]}
+    return args
+
+
+def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, overrides: dict | None = None,
+             privado=None) -> None:
     """Fill a desktop module's globals (g) with the registry: funcs = {tool name: function} for every name in
     SPECS (a missing one is left out of the specs), extra = older names that run() still accepts.
     norm: the system's text normaliser (st.norm). comando/ver_pantalla: the two tools run() calls with more
-    than the arguments. overrides: {name: description} where this system says it differently."""
+    than the arguments. overrides: {name: description, or (description, parameters)} where this system says it
+    differently. privado(name, args) -> True: what that call read or did belongs to a private (incognito) window,
+    so the history keeps neither its text nor its arguments (res["privado"])."""
     overrides = overrides or {}
-    tools = {n: (funcs[n], overrides.get(n, d), p) for n, (d, p) in SPECS.items() if n in funcs}
+
+    def spec(n: str, d: str, p: dict) -> tuple[str, dict]:
+        o = overrides.get(n)
+        return o if isinstance(o, tuple) else (o or d, p)
+
+    tools = {n: (funcs[n], *spec(n, d, p)) for n, (d, p) in SPECS.items() if n in funcs}
     ex = dict(extra)
     import self_tools  # noqa: PLC0415  (tools for herself; they import desktop lazily)
     tools.update(self_tools.TOOLS)
@@ -194,6 +212,10 @@ def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, ove
     def tool_class(name: str, args: dict | None = None) -> str:
         """TOOL_CLASS refined by the action: e.g. pestanas(listar) or media(estado) only read."""
         args = args or {}
+        if name == "navegador" and "aura_browser" in sys.modules:  # with the extension it needs no keyboard
+            return sys.modules["aura_browser"].clase(args)
+        if name == "agente_terminal" and norm(args.get("modo") or "") in ("ver", "decir", "responder"):
+            return "read"  # it talks to that terminal from inside: no keyboard, no focus
         acts = READ_ACTIONS.get(name)
         if acts is not None:
             act = norm(args.get("accion") or "")
@@ -247,11 +269,17 @@ def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, ove
         if opened and res.get("ok", True):
             res["settle"] = True  # a window is coming: wait for it before the next step
         res["text"] = res["text"][:6000]
+        if privado is not None:
+            try:
+                if privado(name, args or {}):
+                    res["privado"] = True  # store.tool keeps neither its text nor its arguments
+            except Exception:  # noqa: BLE001
+                pass
         return res
 
     g.update(TOOLS=tools, EXTRA=ex, TOOL_CLASS=tool_class_map, READ_ACTIONS=READ_ACTIONS, tool_class=tool_class,
              THREAD_SAFE=set(tools) | set(ex), CORE_ORDER=core_order, LATE_ORDER=LATE_ORDER, spec_order=spec_order,
-             specs=specs, windows_for=windows_for, run=run)
+             specs=specs, windows_for=windows_for, run=run, alias=alias)
 
 
 # ------------------------------------------------------------------ files (her own index: milliseconds)
@@ -452,13 +480,30 @@ _SUDO = re.compile(r"(^|[;&|({!]\s*|\b(?:then|do|else|time|nice|xargs|env|exec|c
                    r"(?!-[a-zA-Z]*[AnS]|--askpass|--non-interactive|--stdin)")
 
 
-def askpass() -> str:
+def askpass(dada: bool = False) -> str:
     """Linux: the script `sudo -A` runs to ask the password with the SYSTEM's own dialog (zenity; else kdialog or
     ssh-askpass): the password goes from the dialog to sudo, never through Aura (she neither sees nor stores it).
-    '' when there is no such program (or on Windows)."""
+    dada: he already told her the password for this one command: the script only repeats $AURA_SUDO, which lives in
+    that command's environment only (never on disk, a command line or `ps`). '' when there is no such program (or on
+    Windows)."""
     import shutil
     if sys.platform == "win32":
         return ""
+    path = ASKPASS
+    if path is None:
+        import rutas
+        path = rutas.data("askpass.sh")
+    if dada:
+        f = path.with_name("askpass-dada.sh")
+        body = '#!/bin/sh\nprintf "%s\\n" "$AURA_SUDO"\n'
+        try:
+            if not f.exists() or f.read_text() != body:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(body)
+            f.chmod(0o700)
+            return str(f)
+        except OSError:
+            return ""
     title = "Aura: contraseña de administrador"
     if shutil.which("zenity"):
         body = f'#!/bin/sh\nexec zenity --password --title="{title}" --timeout=120 2>/dev/null\n'
@@ -471,10 +516,6 @@ def askpass() -> str:
         if not prog:
             return ""
         body = f'#!/bin/sh\nexec "{prog}" "$@"\n'
-    path = ASKPASS
-    if path is None:
-        import rutas
-        path = rutas.data("askpass.sh")
     try:
         if not path.exists() or path.read_text() != body:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -485,12 +526,17 @@ def askpass() -> str:
         return ""
 
 
-def sudo_askpass(cmd: str) -> tuple[str, dict]:
+def sudo_askpass(cmd: str, clave: str = "") -> tuple[str, dict]:
     """Linux: (command, extra environment) so that a `sudo` in the command the user's tool call runs asks with the
-    system's dialog (`sudo -A`, SUDO_ASKPASS). Without a dialog program it becomes `sudo -n`: it fails at once
-    instead of waiting on a terminal. Only for comando: the routines the model schedules refuse sudo."""
+    system's dialog (`sudo -A`, SUDO_ASKPASS), or, when he gave the password for it (clave), repeats it from that
+    command's own environment. Without a dialog program it becomes `sudo -n`: it fails at once instead of waiting on
+    a terminal. Only for comando: the routines the model schedules refuse sudo."""
     if sys.platform == "win32" or not _SUDO.search(cmd or ""):
         return cmd, {}
+    if clave:
+        ap = askpass(True)
+        if ap:
+            return _SUDO.sub(r"\1sudo -A ", cmd), {"SUDO_ASKPASS": ap, "AURA_SUDO": clave}
     ap = askpass()
     if ap:
         return _SUDO.sub(r"\1sudo -A ", cmd), {"SUDO_ASKPASS": ap}
