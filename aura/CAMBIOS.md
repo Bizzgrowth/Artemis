@@ -5,6 +5,9 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.4.1 · 2026-12-23
+- [pantalla] Mis burbujas ya no salen cortadas al pasar de un monitor a otro con otra escala (el portátil al 150 % y otro al 100 %): Windows me encogía la ventana a dos tercios y lo que pasaba de ahí no se veía.
+
 ## 2.4.0 · 2026-12-23
 - [nombre] Me llamo Artemis también en Windows: en pantalla, al hablar y en lo que escribo. Si me dices «Aura» también contesto. Tus datos, claves y accesos siguen donde estaban.
 - [aura] Lo de Linux 2.2.0–2.3.1 (las secciones «Linux» de abajo) está ya en el mismo código para Linux y Windows: mi nombre por cómo suena, dictado en vivo, guías por app, consolas web que contestan, papelera de Gmail por lotes, respuestas que no se mezclan y la voz que se calla de verdad.

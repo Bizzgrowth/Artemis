@@ -89,7 +89,7 @@ class Companion(QWidget):
         super().__init__(None)
         piezas.floating(self, through=True)
         self.setWindowTitle("Artemis gota")
-        self.resize(W, H)
+        self.setFixedSize(W, H)
         self.on_confirm = on_confirm
         self.on_stop = on_stop
         self._enabled = True  # Settings: show the Drop
@@ -372,6 +372,11 @@ class Companion(QWidget):
         if (ox, oy) != self.origin or not self.isVisible():
             self.origin = (ox, oy)
             self.move(ox, oy)
+        if self.width() != W or self.height() != H:
+            # Half on one monitor and half on another with another scale (his laptop at 150 %, the HP at 100 %),
+            # Windows rescales the window and Qt keeps the wrong size: 507x280 instead of 760x420, and every
+            # bubble past that was cut (23/12)
+            self.resize(W, H)
         if not self.isVisible():
             self.show()
             self.taking_input = True

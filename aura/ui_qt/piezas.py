@@ -10,7 +10,7 @@ import re
 import sys
 from typing import Callable, Iterable
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSpinBox,
                                QToolButton, QWidget)
@@ -389,6 +389,31 @@ def floating(w: QWidget, through: bool = True, focus: bool = False) -> None:
     if win32:
         w.winId()  # the native window now (translucent, layered), so its styles can be set before it shows
         click_through(w, through)
+        h = w.windowHandle()
+        if h is not None:  # across monitors with different scales Windows rescales it: a fixed size is kept
+            h.screenChanged.connect(lambda _s, w=w: QTimer.singleShot(0, lambda: _mismo_tamano(w)))
+        w._tamano_fijo = _TamanoFijo(w)
+        w.installEventFilter(w._tamano_fijo)
+
+
+class _TamanoFijo(QObject):
+    """Half on one monitor and half on another with another scale, Windows rescales the window by itself and Qt keeps
+    the wrong size (23/12: the Drop at 507x280 instead of 760x420, its bubbles cut): a fixed size comes back."""
+
+    def eventFilter(self, obj, ev):  # noqa: N802
+        if ev.type() == QEvent.Type.Resize:
+            QTimer.singleShot(0, lambda: _mismo_tamano(obj))
+        return False
+
+
+def _mismo_tamano(w: QWidget) -> None:
+    """A window with a fixed size gets it back after Windows rescaled it on another monitor."""
+    try:
+        lo, hi = w.minimumSize(), w.maximumSize()
+        if lo == hi and w.size() != lo:
+            w.resize(lo)
+    except RuntimeError:  # deleted meanwhile
+        pass
 
 
 GWL_EXSTYLE = -20
