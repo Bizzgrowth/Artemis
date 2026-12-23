@@ -7,10 +7,7 @@
 # dies within 20 s of starting (its X11 plugin cannot load, say), the next starts are GTK.
 cd "$(dirname "$0")/.." || exit 1
 LOGDIR="${XDG_CONFIG_HOME:-$HOME/.config}/aura"
-<<<<<<< nuestro
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
-=======
->>>>>>> linux
 rotate() {
     for i in 2 1; do [ -f "$LOGDIR/gui.log.$i" ] && mv -f "$LOGDIR/gui.log.$i" "$LOGDIR/gui.log.$((i + 1))"; done
     [ -s "$LOGDIR/gui.log" ] && mv -f "$LOGDIR/gui.log" "$LOGDIR/gui.log.1"
@@ -22,13 +19,9 @@ pick_python() {
 trap 'kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
 n=0; since=$(date +%s)
 while :; do
-<<<<<<< nuestro
     pick_python
     started=$(date +%s)
     "$PY" -X faulthandler aura/aura_app.py > "$LOGDIR/gui.log" 2>&1 < /dev/null &
-=======
-    /usr/bin/python3 -X faulthandler aura/aura_app.py > "$LOGDIR/gui.log" 2>&1 < /dev/null &
->>>>>>> linux
     child=$!
     wait "$child"; rc=$?
     case $rc in 0|130|137|143) exit 0 ;; esac

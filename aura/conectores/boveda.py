@@ -173,30 +173,23 @@ def _secret_mod():
     return _secret or None
 
 
-<<<<<<< nuestro
-def _sec_guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
-    Secret, schema = _secret_mod()
-    # the label is readable while the keyring is locked: a vault entry's label names nothing
-    etiqueta = f"Aura: conector {nombre}" if espacio == "conector" else f"Aura: {_QUE[espacio]}"
-    ok = Secret.password_store_sync(schema, {"cuenta": _clave(nombre, espacio)}, Secret.COLLECTION_DEFAULT,
-                                    etiqueta, texto, None)
-=======
 ESPERA_LLAVERO = 90  # seconds for him to answer the keychain's own dialog
 
 
-def _sec_guardar(nombre: str, texto: str) -> None:
+def _sec_guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
     from gi.repository import Gio
     Secret, schema = _secret_mod()
+    # the label is readable while the keyring is locked: a vault entry's label names nothing
+    etiqueta = f"Aura: conector {nombre}" if espacio == "conector" else f"Aura: {_QUE[espacio]}"
     c = Gio.Cancellable()
     t = threading.Timer(ESPERA_LLAVERO, c.cancel)
     t.daemon = True
     t.start()
     try:
-        ok = Secret.password_store_sync(schema, {"cuenta": nombre}, Secret.COLLECTION_DEFAULT,
-                                        f"Aura: conector {nombre}", texto, c)
+        ok = Secret.password_store_sync(schema, {"cuenta": _clave(nombre, espacio)}, Secret.COLLECTION_DEFAULT,
+                                        etiqueta, texto, c)
     finally:
         t.cancel()
->>>>>>> linux
     if not ok:
         raise OSError("El llavero del sistema no guardó la clave.")
 
@@ -332,16 +325,12 @@ def guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
         if b == "windows":
             _win_guardar(nombre, texto, espacio)
         elif b == "secret":
-<<<<<<< nuestro
-            _sec_guardar(nombre, texto, espacio)
-=======
             try:
-                _sec_guardar(nombre, texto)
+                _sec_guardar(nombre, texto, espacio)
             except Exception:  # noqa: BLE001  (a keychain without its default collection, or locked and nobody there)
-                _arch_guardar(nombre, texto)
+                _arch_guardar(_clave(nombre, espacio), texto)
             else:
-                _arch_borrar(nombre)
->>>>>>> linux
+                _arch_borrar(_clave(nombre, espacio))
         else:
             _arch_guardar(_clave(nombre, espacio), texto)
 
@@ -352,15 +341,10 @@ def leer(nombre: str, espacio: str = "conector") -> str | None:
         if b == "windows":
             return _win_leer(nombre, espacio)
         if b == "secret":
-<<<<<<< nuestro
+            if (v := _arch_leer(_clave(nombre, espacio))) is not None:  # saved here because the keychain refused it
+                return v
             return _sec_leer(nombre, espacio)
         return _arch_leer(_clave(nombre, espacio))
-=======
-            if (v := _arch_leer(nombre)) is not None:  # saved here because the keychain refused it
-                return v
-            return _sec_leer(nombre)
-        return _arch_leer(nombre)
->>>>>>> linux
 
 
 def borrar(nombre: str, espacio: str = "conector") -> None:
@@ -369,12 +353,8 @@ def borrar(nombre: str, espacio: str = "conector") -> None:
         if b == "windows":
             _win_borrar(nombre, espacio)
         elif b == "secret":
-<<<<<<< nuestro
+            _arch_borrar(_clave(nombre, espacio))
             _sec_borrar(nombre, espacio)
-=======
-            _arch_borrar(nombre)
-            _sec_borrar(nombre)
->>>>>>> linux
         else:
             _arch_borrar(_clave(nombre, espacio))
 
