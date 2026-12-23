@@ -5,6 +5,10 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.2.3 · 2026-12-23
+- [ventanas] Cuando me reinicio sola ya no abro mi menú encima de lo que estés haciendo.
+- [navegador] Si me pides algo en una página que se está abriendo, espero a que me pueda contestar en vez de fallar (extensión 1.5.1).
+
 ## 2.2.2 · 2026-12-23
 - [cerebro] Sé siempre qué versión soy y, si no se me oye, por qué (sin saldo, voz apagada), sin tener que mirarlo.
 

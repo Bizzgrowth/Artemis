@@ -1340,6 +1340,7 @@ class App:
         sev("restart", {"por": d.get("por")}, "me reinicio")
         try:
             subprocess.Popen(["bash", str(Path(__file__).resolve().parent / "restart_aura.sh")], start_new_session=True,
+                             env={**os.environ, "AURA_MENU": "1" if self.pop.get_visible() else "0"},
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         except OSError as exc:
             log_task(f"  no pude reiniciarme: {exc}")
@@ -4325,7 +4326,8 @@ def main() -> int:
         pass
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda *_: app.quit() or False)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda *_: app.quit() or False)
-    app.pop.present_near_tray()
+    if os.environ.pop("AURA_MENU", "1") != "0":  # she restarted herself (an improvement, a crash): her menu opened over his
+        app.pop.present_near_tray()              # work and took the keyboard. It opens when he starts her, or if it was open
     Gtk.main()
     # Leave without Python's teardown: it frees GTK, Wnck and D-Bus objects while the worker threads still run, and
     # ended in a segmentation fault that then looked like a crash. What must finish does so first.

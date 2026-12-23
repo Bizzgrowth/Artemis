@@ -390,7 +390,15 @@ async function toPage(tab, msg) {
     if (/^(click|type|key)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
     try { await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }); }
     catch (e2) { throw new Error("esta página no permite leerla (interna o de la tienda)"); }
-    return await send();
+    // a page that is just opening changes its document under us: the message reached nobody, so it is given again
+    for (let i = 0; ; i++) {
+      try { return await send(); }
+      catch (e3) {
+        if (i > 7 || !/Receiving end|establish connection/i.test(String(e3 && e3.message))) throw i > 7 ? new Error("la página todavía está abriéndose: espera y repite") : e3;
+        await sleep(150);
+        await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }).catch(() => {});
+      }
+    }
   }
 }
 
