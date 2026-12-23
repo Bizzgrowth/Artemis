@@ -64,6 +64,9 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [x] Ventanas: listar, distinguir varios navegadores/terminales, enfocar, maximizar, pantalla completa, cerrar.
 - [x] Barra de tareas: saber qué hay, anclar, desanclar, mover iconos.
 - [x] Señalar dónde está algo (la gota vuela ahí).
+- [~] Señalar/dibujar la ventana (por xid, «título» o nombre) en el monitor donde esté, no su icono de la barra; con
+      pantallas de distinta escala la marca cae en su sitio; se borra sola; un id que no existe dice cuáles valen.
+      (test_senalar_ventana, test_dibujo_pantallas con dos pantallas virtuales; falta verlo en las pantallas reales)
 - [~] Abrir webs y buscar (YouTube, Google...), escribir en campos y pulsar botones de páginas.
 - [ ] Pantalla completa de Netflix sin que se quite sola.
 - [~] Si una app no se deja manejar de fondo, puede usar el ratón y teclado del usuario.

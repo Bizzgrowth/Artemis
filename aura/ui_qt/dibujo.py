@@ -967,11 +967,20 @@ def render(p: QPainter, items, now: float, clip=None, cache: bool = True) -> Non
 
 # ------------------------------------------------------------------ window
 class _Window(QWidget):
-    def __init__(self, ov: "Overlay"):
+    """The layer over ONE screen: a window spanning screens of different scale (a 150 % laptop beside a 100 %
+    monitor) gets one scale for all of it, so marks landed off target or not at all (23/12). off = where the
+    screen's corner is in the scene."""
+
+    def __init__(self, ov: "Overlay", screen=None, off=(0.0, 0.0)):
         super().__init__(None)
+        if screen is not None:
+            self.setScreen(screen)
         piezas.floating(self, through=True)
         self.setWindowTitle("Artemis dibujo")
         self.ov = ov
+        self.qscreen = screen
+        self.off = off
+        self.area = (off[0], off[1], 0.0, 0.0)  # this screen in scene coordinates (set by Overlay._place)
 
     def paintEvent(self, ev) -> None:  # noqa: N802
         p = QPainter(self)
@@ -981,7 +990,9 @@ class _Window(QWidget):
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         with self.ov._lock:
             items = list(self.ov.scene.items)
-        render(p, items, time.monotonic(), (r.x(), r.y(), r.width(), r.height()))
+        dx, dy = self.off
+        p.translate(-dx, -dy)
+        render(p, items, time.monotonic(), (r.x() + dx, r.y() + dy, r.width(), r.height()))
         p.end()
 
 
@@ -1013,7 +1024,7 @@ class Overlay:
 
     def __init__(self):
         self._lock = threading.RLock()
-        self.win: _Window | None = None
+        self.wins: list[_Window] = []  # one per screen, primary first
         self.scene: Scene | None = None
         self._timer: QTimer | None = None
         self._wake: QTimer | None = None
@@ -1068,15 +1079,22 @@ class Overlay:
         return "Dibujo en cola (la interfaz está ocupada)."
 
     # ---------------------------------------------------------- setup
+    @property
+    def win(self) -> "_Window | None":
+        """The primary screen's layer (the one most drawings land on)."""
+        return self.wins[0] if self.wins else None
+
     @staticmethod
-    def _monitors():
-        app = QGuiApplication.instance()
-        if app is None:
-            return None, None
+    def _screens():
+        if QGuiApplication.instance() is None:
+            return []
         prim = QGuiApplication.primaryScreen()
-        screens = [prim] + [s for s in QGuiApplication.screens() if s is not prim] if prim else []
+        return [prim] + [s for s in QGuiApplication.screens() if s is not prim] if prim else []
+
+    @classmethod
+    def _monitors(cls):
         mons, natives = [], []
-        for s in screens:
+        for s in cls._screens():
             g = s.geometry()
             dpr = s.devicePixelRatio() or 1.0
             mons.append((g.x(), g.y(), g.width(), g.height()))
@@ -1084,19 +1102,18 @@ class Overlay:
         return mons or None, natives
 
     def _ensure(self) -> bool:
-        if self.win is not None:
+        if self.wins:
             return True
         mons, natives = self._monitors()
         if not mons:
             return False
         self.composited = composited()
         self.scene = Scene(mons, 1, static=not self.composited, natives=natives)
-        self.win = _Window(self)
-        self._timer = QTimer(self.win)
+        self._timer = QTimer()
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(FRAME_MS)
         self._timer.timeout.connect(self._tick)
-        self._wake = QTimer(self.win)
+        self._wake = QTimer()
         self._wake.setSingleShot(True)
         self._wake.timeout.connect(self._woke)
         app = QGuiApplication.instance()
@@ -1106,9 +1123,22 @@ class Overlay:
         return True
 
     def _place(self):
-        ox, oy = self.scene.origin
-        w, h = self.scene.size
-        self.win.setGeometry(int(ox), int(oy), int(w), int(h))
+        """One layer per screen, each exactly over its screen (its own scale)."""
+        screens = self._screens()
+        for w in self.wins[len(screens):]:
+            w.hide()
+            w.deleteLater()
+        del self.wins[len(screens):]
+        for i, s in enumerate(screens):
+            m = self.scene.monitors[i]
+            if i == len(self.wins):
+                self.wins.append(_Window(self, s, (m[0], m[1])))
+            w = self.wins[i]
+            if w.qscreen is not s:
+                w.qscreen = s
+                w.setScreen(s)
+            w.off, w.area = (m[0], m[1]), m
+            w.setGeometry(s.geometry())
 
     def _regeometry(self):
         mons, natives = self._monitors()
@@ -1117,8 +1147,13 @@ class Overlay:
         with self._lock:
             self.scene.set_geometry(mons, 1, natives)
         self._place()
-        if self.win.isVisible():
-            self.win.update()
+        for w in self.wins:
+            if w.isVisible():
+                w.update()
+
+    @staticmethod
+    def _rect_of(w: "_Window"):
+        return w.area
 
     # ---------------------------------------------------------- work (interface thread)
     def _draw(self, cmds) -> str:
@@ -1156,38 +1191,54 @@ class Overlay:
         return f"Borrado{'s' if len(hit) > 1 else ''} {len(hit)} dibujo{'s' if len(hit) > 1 else ''}."
 
     def _damage(self, it: Item):
-        if self.win is None:
-            return
         x, y, w, h = it.damage
-        self.win.update(QRect(int(math.floor(x)), int(math.floor(y)), int(math.ceil(w)) + 2, int(math.ceil(h)) + 2))
+        for win in self.wins:
+            if not _intersects((x, y, w, h), self._rect_of(win)):
+                continue
+            dx, dy = win.off
+            win.update(QRect(int(math.floor(x - dx)), int(math.floor(y - dy)), int(math.ceil(w)) + 2,
+                             int(math.ceil(h)) + 2))
 
     def _kick(self):
-        """Something changed: show, redraw and (re)start the frame clock."""
+        """Something changed: show the layers of the screens something is drawn on, redraw, (re)start the clock."""
         self._wake.stop()
         if not self.composited:
             self._reshape()
-        if not self.win.isVisible():
-            self.win.show()
-            piezas.click_through(self.win, True)
-        self.win.raise_()
+        now = time.monotonic()
+        with self._lock:
+            boxes = [o.damage for o in self.scene.items if not o.gone(now)]
+        for win in self.wins:
+            if not any(_intersects(b, self._rect_of(win)) for b in boxes):
+                continue
+            if not win.isVisible():
+                win.show()
+                piezas.click_through(win, True)
+            win.raise_()
         with self._lock:
             for o in self.scene.items:
                 self._damage(o)
         if not self._timer.isActive():
             self._timer.start()
 
+    def _hide_all(self) -> None:
+        for win in self.wins:
+            if win.isVisible():
+                win.hide()
+
     def _reshape(self) -> None:
-        """No compositor: the window keeps only the drawn pixels (its mask), so nothing around them turns black."""
-        w, h = (max(1, int(v)) for v in self.scene.size)
-        img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
-        img.fill(Qt.GlobalColor.transparent)
-        p = QPainter(img)
+        """No compositor: each layer keeps only the drawn pixels (its mask), so nothing around them turns black."""
         now = time.monotonic() + 0.001
         with self._lock:
             items = [o for o in self.scene.items if not o.gone(now)]
-        render(p, items, now, cache=False)
-        p.end()
-        self.win.setMask(QRegion(QBitmap.fromImage(img.createAlphaMask())))
+        for win in self.wins:
+            dx, dy, w, h = self._rect_of(win)
+            img = QImage(max(1, int(w)), max(1, int(h)), QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(Qt.GlobalColor.transparent)
+            p = QPainter(img)
+            p.translate(-dx, -dy)
+            render(p, items, now, cache=False)
+            p.end()
+            win.setMask(QRegion(QBitmap.fromImage(img.createAlphaMask())))
 
     def _tick(self) -> None:
         now = time.monotonic()
@@ -1201,7 +1252,7 @@ class Overlay:
             self._damage(o)
         if not items:
             self._timer.stop()
-            self.win.hide()
+            self._hide_all()
             return
         if dead and not self.composited:
             self._reshape()

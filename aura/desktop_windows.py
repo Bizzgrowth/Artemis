@@ -862,16 +862,83 @@ def _register(e, kind: str, name: str, info: dict, extra: dict | None = None) ->
     return n
 
 
+def _ids_hint() -> str:
+    """What does exist now, short (only said on a failure): the latest element ids and the open windows' xids."""
+    with _lock:
+        els = [f"[{n}] «{str(_elements[n].get('name') or '')[:24]}»" for n in sorted(_elements)[-8:]]
+    try:
+        wins = [f"{w.get_xid():#x} «{st.strip_browser(w.get_name() or '')[:30]}»" for w in st.windows()[:6]]
+    except Exception:  # noqa: BLE001
+        wins = []
+    head = ("ids válidos: " + ", ".join(els)) if els else "no hay ids de elementos (llama a elementos)"
+    return head + ("; o una ventana por xid: " + ", ".join(wins) if wins else "") + "."
+
+
 def _element(a: dict, key: str = "id") -> tuple[int, dict | None, str]:
     try:
         n = int(str(a.get(key, "")).strip("[]# "))
     except ValueError:
-        return 0, None, f"«{a.get(key)}» no es un id de elemento."
+        return 0, None, f"«{str(a.get(key))[:80]}» no es un id de elemento; {_ids_hint()}"
     with _lock:
         rec = _elements.get(n)
     if rec is None:
-        return n, None, f"El id [{n}] no existe: vuelve a llamar a elementos."
+        return n, None, f"El id [{n}] no existe (vuelve a llamar a elementos); {_ids_hint()}"
     return n, rec, ""
+
+
+_QUOTED = re.compile(r"[«\"“](.+?)[»\"”]")
+
+
+def _window_named(what: str) -> tuple[dict | None, bool]:
+    """(window, sure) named in a phrase: its xid (0x…) or its title in «…» (sure), else its name (sure = every
+    word matched one window). 23/12: «terminal «◑ como vamos…»» marked the Terminal icon in the taskbar."""
+    s = str(what or "").strip()
+    m = re.search(r"\b0x[0-9a-fA-F]+\b", s)
+    if m:
+        w = st.by_xid(_parse_xid(m.group(0)))
+        return (_info(w) if w else None), True
+    def one(name: str):  # like _resolve, without building the error text (a snapshot) when nothing matches
+        ws, cover = st.find_windows_ex(name)
+        if len(ws) > 1:
+            ws = [w for w in ws if w.get_xid() == _target_xid]
+        return (_info(ws[0]), cover) if len(ws) == 1 else (None, 0.0)
+
+    q = _QUOTED.search(s)
+    if q and st.norm(q.group(1)):
+        info, _c = one(q.group(1))
+        if info is not None:
+            return info, True
+    if not st.norm(s):
+        return None, False
+    info, cover = one(s)
+    return info, info is not None and cover >= 1.0
+
+
+def _shown(info: dict | None) -> bool:
+    return info is not None and not info["min"] and info["geom"][2] > 0 and info["geom"][3] > 0
+
+
+def _target_rect(v) -> tuple[tuple | None, str]:
+    """dibujar's «elemento»: an element id ([12]) or a window (xid 0x…, «título», its name) -> its screen rect
+    (device px, on whichever monitor it is)."""
+    s = str(v).strip()
+    if re.fullmatch(r"\[?#?\s*\d+\s*\]?", s):
+        n, rec, err = _element({"id": s})
+        if rec is None:
+            w = st.by_xid(n) if n > 0xFFFF else None  # an xid written in decimal
+            if w is None:
+                return None, err
+            info = _info(w)
+        else:
+            e = _el_rect(rec)
+            return (e, "") if e and e[2] > 0 else (None, f"el elemento [{n}] ya no está en pantalla")
+    else:
+        info, _sure = _window_named(s)
+        if info is None:
+            return None, f"«{s[:60]}» no es un id de elemento ni una ventana abierta; {_ids_hint()}"
+    if not _shown(info):
+        return None, f"la ventana {info['desc']} está minimizada: enfócala antes"
+    return info["geom"], ""
 
 
 def _valid(rec: dict):
@@ -3299,26 +3366,39 @@ def _pointed(text: str, rect, label: str, small: bool) -> dict:
 
 
 def senalar(a: dict) -> dict:
-    """Point at something and mark it on screen: an element id, a taskbar icon, a window or an app."""
+    """Point at something and mark it on screen: an element id, a window (xid, «título», name), a taskbar icon or
+    an app. A window that is open and named for sure is marked itself (on its monitor), not its taskbar icon,
+    unless the icon / the bar is what was asked for."""
+    def at_window(info: dict) -> dict:
+        return _pointed(f"Es la ventana {info['desc']}.", info["geom"], st.strip_browser(info["title"])[:40], False)
+
     if a.get("id") not in (None, ""):
-        n, rec, err = _element(a)
-        if rec is None:
-            return R(err, False)
-        e = _el_rect(rec)
-        if not e or e[2] <= 0:
-            return R(f"El elemento [{n}] ya no está en pantalla.", False)
-        return _pointed(f"Señalé «{rec['name']}».", e, rec["name"], e[2] * e[3] < 200 * 200)
+        if str(a["id"]).strip().lower().startswith("0x"):
+            a = {**a, "que": str(a["id"]).strip()}
+        else:
+            n, rec, err = _element(a)
+            if rec is None:
+                return R(err, False)
+            e = _el_rect(rec)
+            if not e or e[2] <= 0:
+                return R(f"El elemento [{n}] ya no está en pantalla.", False)
+            return _pointed(f"Señalé «{rec['name']}».", e, rec["name"], e[2] * e[3] < 200 * 200)
     what = str(a.get("que") or "").strip()
     if not what:
         return R("Dime qué señalar (que=...) o un id.", False)
+    info, sure = _window_named(what)
+    bar = comun.yes(a.get("icono"))  # its taskbar icon only when that is what he asked for (by meaning: the model)
+    if _shown(info) and sure and not bar:
+        return at_window(info)
+    if info is None and re.search(r"\b0x[0-9a-fA-F]+\b", what):
+        return R(f"No hay ninguna ventana {re.search(r'0x[0-9a-fA-F]+', what).group(0)}; {_ids_hint()}", False)
     it, _, sim = _taskbar_item(what)
     if it is not None:
         heard = f" (entendí «{what}»)" if sim is not None else ""
         return _pointed(f"«{it['name']}» está en la barra de tareas{heard}.", (it["x"], it["y"], it["w"], it["h"]),
                         it["name"], True)
-    info, _err = _resolve({"ventana": what})
-    if info is not None:
-        return _pointed(f"Es la ventana {info['desc']}.", info["geom"], st.strip_browser(info["title"])[:40], False)
+    if _shown(info):
+        return at_window(info)
     app = st.find_app(what)
     if app is not None:
         it, _, _sim = _taskbar_item(app.get_name() or "")
@@ -3846,28 +3926,29 @@ def dibujar(a: dict) -> dict:
             continue
         rect = None
         if f.get("elemento") not in (None, ""):
-            n, rec, err = _element({"id": f["elemento"]})
-            if rec is None:
+            rect, err = _target_rect(f["elemento"])
+            if rect is None:
                 notes.append(err)
                 continue
-            e = _el_rect(rec)
-            if not e or e[2] <= 0:
-                notes.append(f"el elemento [{n}] ya no está en pantalla")
-                continue
-            rect = e
         elif f.get("caja") not in (None, ""):
-            try:
-                b = _boxes.get(int(f["caja"]))
-            except ValueError:
-                b = None
-            if b is None:
-                notes.append(f"no hay caja {f['caja']}")
+            nums = re.findall(r"-?\d+(?:\.\d+)?", str(f["caja"]))
+            b = None
+            if len(nums) == 1:
+                b = _boxes.get(int(float(nums[0])))
+            elif len(nums) == 4:  # «x,y,w,h» given as a box: a rectangle of the screen
+                b = tuple(int(float(v)) for v in nums)
+            if b is None or b[2] <= 0 or b[3] <= 0:
+                notes.append(f"no hay caja {f['caja']} (cajas de ver_pantalla: "
+                             f"{', '.join(map(str, sorted(_boxes)[-12:])) or 'ninguna'}; o elemento=xid de la ventana)")
                 continue
             rect = b[:4]
         elif f.get("ventana") or f.get("xid"):
             info, err = _resolve({"ventana": f.get("ventana"), "xid": f.get("xid")})
             if info is None:
                 notes.append(err.split("\n")[0])
+                continue
+            if not _shown(info):
+                notes.append(f"la ventana {info['desc']} está minimizada: enfócala antes")
                 continue
             rect = info["geom"]
         if rect is not None:

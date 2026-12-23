@@ -3680,6 +3680,9 @@ def dibujar(a: dict) -> dict:
             notes.append(f"forma desconocida «{c['forma']}»")
             continue
         rect = None
+        if re.fullmatch(r"\s*(xid\s*)?0x[0-9a-fA-F]+\s*", str(f.get("elemento") or "")):
+            f = {**{k: v for k, v in f.items() if k != "elemento"},  # a window's xid given as elemento
+                 "xid": str(f["elemento"]).replace("xid", "").strip()}
         if f.get("elemento") not in (None, ""):
             n, rec, err = _element({"id": f["elemento"]})
             if rec is None:

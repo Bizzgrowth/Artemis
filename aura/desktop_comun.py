@@ -145,7 +145,7 @@ DRAW_SCHEMA = {
     "type": "object",
     "properties": {
         "formas": {"type": "array", "items": {"type": "object"},
-                   "description": "[{forma: circulo|rect|resaltar|flecha|etiqueta|paso|nota|linea, elemento (id)|caja|x,y,w,h, texto?}]"},
+                   "description": "[{forma: circulo|rect|resaltar|flecha|etiqueta|paso|nota|linea, elemento (id|xid)|caja|x,y,w,h, texto?}]"},
         "accion": {"type": "string", "description": "borrar"}}}
 
 # The specs the model sees, in this order (kept small: every token here is paid on every call).
@@ -174,7 +174,7 @@ SPECS: dict[str, tuple[str, dict]] = {
     "desplazar": ("Desplaza ventana o lleva id a la vista.", P(direccion="?abajo|arriba", cantidad="?", id="?", ventana=W)),
     "leer": ("Lee id o ventana (web: estructurada, con ids).", P(id="?", ventana=W, desde="?")),
     "esperar": ("Espera ventana, elemento o texto.", P(que="ventana|elemento|texto", valor="", timeout="?s", ventana=W)),
-    "senalar": ("Señala y marca algo en pantalla.", P(que="?", id="?")),
+    "senalar": ("Señala y marca algo en pantalla.", P(que="?", id="?", icono="?si")),
     "dibujar": ("Dibuja sobre la pantalla; accion=borrar las quita.", DRAW_SCHEMA),
     "ver_pantalla": ("ÚLTIMO RECURSO, de pago: visión con cajas en px.", P(pregunta="", ventana=W)),
     "clic": ("Clic en x,y de pantalla.", P(x="", y="", boton="?derecho", doble="?si")),
@@ -184,7 +184,7 @@ SPECS: dict[str, tuple[str, dict]] = {
     "portapapeles": ("Lee o copia (texto) el portapapeles.", P(texto="?")),
     "comando": ("Comando bash; si cambia algo pide confirmación; admin=si como administrador.",
                 P(comando="", carpeta="?", timeout="?", admin="?")),
-    "terminal_escribir": ("Teclea en la terminal que él nombró (+Intro); a su IA, el mensaje para ella, no su frase. "
+    "terminal_escribir": ("Teclea en la terminal que él nombró (+Intro); a su IA, tu mensaje para ella. "
                           "No a quien te programa (canal).", P(texto="", ventana="", enter="?no")),
 }
 

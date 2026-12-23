@@ -9,6 +9,7 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [pantalla] Mis burbujas ya no salen cortadas al pasar de un monitor a otro con otra escala (el portátil al 150 % y otro al 100 %): Windows me encogía la ventana a dos tercios y lo que pasaba de ahí no se veía.
 
 ## 2.4.0 · 2026-12-23
+- [dibujo] Señalar una terminal o una ventana (por su título, su xid o su nombre) la marca a ella en el monitor donde esté, no su icono de la barra (el icono solo si lo pides: «el icono de…», «en la barra»). dibujar acepta el xid de una ventana como elemento (elemento=0xa70864) y caja=x,y,w,h. Con un portátil al 150 % y otra pantalla al 100 % las marcas caen en su sitio en las dos y se borran solas. Un id o xid que no existe dice cuáles valen.
 - [nombre] Me llamo Artemis también en Windows: en pantalla, al hablar y en lo que escribo. Si me dices «Aura» también contesto. Tus datos, claves y accesos siguen donde estaban.
 - [aura] Lo de Linux 2.2.0–2.3.1 (las secciones «Linux» de abajo) está ya en el mismo código para Linux y Windows: mi nombre por cómo suena, dictado en vivo, guías por app, consolas web que contestan, papelera de Gmail por lotes, respuestas que no se mezclan y la voz que se calla de verdad.
 - [terminal] «Escríbele a Claude que mueva las tareas a en curso» le llega como un mensaje para él («mueve las tareas a en curso»), nunca tu frase entera con la orden que era para mí: si me sale tu frase tal cual, no la escribo y la redacto. Si quieres tus palabras exactas, dímelo.
