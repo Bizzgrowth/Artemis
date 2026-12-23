@@ -238,8 +238,8 @@ def _list(which: str) -> str | None:
 
 def categoria(args: dict) -> str:
     acc = str(args.get("accion") or "ver").lower()
-    if acc in ("ver", "listar", ""):
-        return "lectura"
+    if acc in ("ver", "listar", "", "abrir_menu", "menu", "abrir_ajustes", "ajustes", "cerrar"):
+        return "lectura"  # showing or hiding her own windows changes nothing
     if acc == "cambiar":
         r = _LAST.get(str(args.get("id") or ""))
         if r is None or r.get("section") in SECURE_SECTIONS:

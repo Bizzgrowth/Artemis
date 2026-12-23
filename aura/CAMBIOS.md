@@ -5,6 +5,12 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.7 · 2026-12-23
+- [navegador] Tu Chrome con perfil («Jonathan David (linktic.com)») ya no lo tomo por una ventana de incógnito: por eso abría las páginas en otra ventana aparte en vez de en la tuya de 19 pestañas, y lo escondía todo del historial como privado.
+- [dibujo] «¿Dónde está mi terminal de Medicina Laboral?» marca esa ventana; antes, con su xid, fallaba y luego marcaba el icono de Chrome en la barra.
+- [terminal] Renombrar una pestaña de Windows Terminal: escribo el nombre en su caja (antes me negaba por ser una terminal y acababa deletreándolo en minúsculas). Las letras deletreadas con teclas conservan su mayúscula.
+- [permisos] Ver o abrir mis Ajustes y mi menú ya no pide permiso en modo manual.
+
 ## 2.5.6 · 2026-12-23
 - [voz] Ajustes → «Bajar mi voz cuando hablas» (encendido de fábrica): apagado, si hablas o suena otra voz mientras te respondo sigo a mi volumen en vez de bajarlo.
 

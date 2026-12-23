@@ -606,9 +606,12 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
     if name == "canal":  # a message to Claude Code (canal.py): rate-limited, redacted
         return "lectura"
     if name == "aura_interfaz":  # her own menu/Ajustes (aura_ui.py): the SEGURIDAD section asks
-        try:
-            import aura_ui
-            return aura_ui.categoria(a)
+        try:  # the Qt one where the menu is Qt (Windows): aura_ui needs GTK, and its import failing made
+            # «ver» ask for approval as a change to herself (23/12)
+            mod = sys.modules.get("ui_qt.interfaz")
+            if mod is None:
+                import aura_ui as mod  # noqa: PLC0415
+            return mod.categoria(a)
         except Exception:  # noqa: BLE001
             return "automodificacion"
     if name == "novedades":

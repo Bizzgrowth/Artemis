@@ -199,10 +199,17 @@ def _mirar_uia(hwnd: int, title: str, tabs: bool = True) -> dict:
             if cls == "BrowserRootView":  # Chromium: the title as it is told to assistive tech
                 out["chromium"] = True
                 try:
-                    m = _COLA.search(_limpio(c.CurrentName or ""))
+                    nombre = _limpio(c.CurrentName or "")
                 except (comtypes.COMError, ValueError):
-                    m = None
-                out["priv"] = bool(m) and m.group(0) not in t  # it, not a page title with «[InPrivate]» in it
+                    nombre = ""
+                app = t.rsplit(" - ", 1)[1] if " - " in t else ""  # «Google Chrome»: the browser's own part
+                i = nombre.rfind(app) if app else -1
+                resto = nombre[i + len(app):].strip() if i >= 0 else ""
+                if i >= 0:  # what follows the browser's name: «(Incógnito)»; a profile comes as « - Ana (x.com)»
+                    out["priv"] = bool(_COLA.fullmatch(resto))  # 23/12: «- Jonathan David (linktic.com)» was taken
+                else:  # for private, and every one of his windows was hidden from the history and opened elsewhere
+                    m = _COLA.search(nombre)
+                    out["priv"] = bool(m) and m.group(0) not in t  # it, not a page title with «[InPrivate]» in it
             if "private-browsing-indicator" in tag:
                 out["priv"] = True
             if ct == U.UIA_TabControlTypeId or "TabStrip" in cls or "tabbrowser-tabs" in tag:

@@ -2252,6 +2252,12 @@ def _por_nombre(a: dict, nombre: str, traer: bool = False) -> tuple[int, dict | 
     mismas = [n for n, nm in filas if st.norm(nm) == st.norm(nombre)]
     if len(mismas) == 1 or len(filas) == 1:
         return (mismas or [filas[0][0]])[0], None
+    cand = mismas or [n for n, _nm in filas]
+    with _lock:
+        recs = [_elements.get(n) for n in cand]
+    if all(recs) and len({(r["role"], st.norm(r["name"])) for r in recs}) == 1 \
+            and len({_el_rect(r) for r in recs}) == 1:  # one control listed twice (an open menu: 23/12)
+        return cand[0], None
     return 0, R(f"Hay {len(filas)} que encajan con «{nombre}»; elige por id. {r['text']}", False)
 
 
@@ -2265,6 +2271,8 @@ def pulsar(a: dict) -> dict:
         if bad is not None:
             return bad
         a = {**a, "id": str(n)}
+    if a.get("id") in (None, ""):
+        return R("Falta qué pulsar: id (de elementos) o nombre= del botón, la pestaña…; no pulsé nada.", False)
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -2841,6 +2849,27 @@ def _campo_con_cursor(info: dict) -> tuple[dict | None, int]:
         return _elements.get(n), fields
 
 
+def _caja_de_terminal(info: dict) -> dict | None:
+    """A terminal's own text box with the cursor (renaming a tab, its search), not its console: written like any
+    field. 23/12: «ponle Medicina Laboral a la pestaña» was refused as typing into a terminal, and teclas spelled it
+    lowercase."""
+    def ax():
+        auto, _U2 = _U()
+        try:
+            el = auto.GetFocusedElement()
+            if not el or el.CurrentProcessId != info["pid"] or el.CurrentControlType != CT_EDIT \
+                    or "term" in (el.CurrentClassName or "").lower() or el.CurrentIsPassword:
+                return None
+            el = el.BuildUpdatedCache(_cr("element"))
+            return _register(el, "edit", _clean(el.CachedName)[:60] or "campo", info)
+        except comtypes.COMError:
+            return None
+
+    n = uia(ax)
+    with _lock:
+        return _elements.get(n) if n else None
+
+
 def escribir(a: dict) -> dict:
     """Type text: into a field by id, or where the cursor is. reemplazar= si (everything) | no (at the end) | inicio |
     cursor | a phrase of the field (only that phrase changes; with texto="" it is selected); by default a single-line
@@ -2859,9 +2888,13 @@ def escribir(a: dict) -> dict:
         if info is None:
             return R(err, False)
         if info["terminal"]:
-            return R("Eso es una terminal: no escribí. Una orden que el usuario pidió teclear va con "
-                     "terminal_escribir; a quien te programa se le pide con canal (tipo=capacidad, en tu voz).",
-                     False)
+            caja = _caja_de_terminal(info)
+            if caja is None:
+                return R("Eso es una terminal: no escribí. Una orden que el usuario pidió teclear va con "
+                         "terminal_escribir; a quien te programa se le pide con canal (tipo=capacidad, en tu voz).",
+                         False)
+            set_target(info["xid"])
+            return _escribir_campo(0, caja, text, mode, phrase, enter)
         if not st.activate_verified(info["xid"]):
             return R(st.front_failure(info["desc"], "no escribí nada"), False)
         set_target(info["xid"])
@@ -2884,7 +2917,7 @@ def escribir(a: dict) -> dict:
         if ok and enter:
             ok = st.key_combo(enter)
         return R(f"Escribí tras hacer clic en «{rec['name']}»; compruébalo con leer." if ok else "No pude escribir.", ok)
-    if rec["terminal"]:
+    if rec["terminal"] and rec["role"] not in ("edit", "password"):  # its own text box (a tab's name) is a field
         return R("Eso es una terminal: no escribí. Una orden que el usuario pidió teclear va con terminal_escribir.",
                  False)
     return _escribir_campo(n, rec, text, mode, phrase, enter)
@@ -3479,15 +3512,23 @@ def senalar(a: dict) -> dict:
                 return R(f"El elemento [{n}] ya no está en pantalla.", False)
             return _pointed(f"Señalé «{rec['name']}».", e, rec["name"], e[2] * e[3] < 200 * 200)
     what = str(a.get("que") or "").strip()
+    bar = comun.yes(a.get("icono"))  # its taskbar icon only when that is what he asked for (by meaning: the model)
+    suya, _e = _resolve({"ventana": a["ventana"]}) if a.get("ventana") else (None, "")
     if not what:
-        return R("Dime qué señalar (que=...) o un id.", False)
+        if _shown(suya) and not bar:  # senalar(ventana=0x…): that window (23/12: it failed, then marked Chrome's icon)
+            return at_window(suya)
+        if suya is None:
+            return R("Dime qué señalar (que=...) o un id.", False)
+        what = st.strip_browser(suya["title"])
     info, sure = _window_named(what)
     dentro = None
     if a.get("ventana") and not (sure and _shown(info)):  # something inside that window, by name: a button, a row...
         n, dentro = _por_nombre(a, what)
         if dentro is None:
             return senalar({"id": str(n)})
-    bar = comun.yes(a.get("icono"))  # its taskbar icon only when that is what he asked for (by meaning: the model)
+        if _shown(suya) and not bar:  # not inside it: the window he named is what there is to show, never a guess
+            return _pointed(f"No encontré «{what}» dentro; esta es la ventana {suya['desc']}.", suya["geom"],
+                            st.strip_browser(suya["title"])[:40], False)
     if _shown(info) and sure and not bar:
         return at_window(info)
     if info is None and re.search(r"\b0x[0-9a-fA-F]+\b", what):

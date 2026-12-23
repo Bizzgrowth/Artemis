@@ -73,6 +73,7 @@ def parse_keys(text: str, keyname, limit: int = 60) -> tuple[list[str], str]:
     seq: list[str] = []
     mods: list[str] = []
     pending = 0
+    usados: set = set()
     for i, tok in enumerate(toks):
         if tok in (",", "+"):
             continue
@@ -85,13 +86,18 @@ def parse_keys(text: str, keyname, limit: int = 60) -> tuple[list[str], str]:
             else:
                 pending = n
             continue
-        orig = next((o for o in origs if _plain(o) == tok), tok)
+        k = next((k for k, o in enumerate(origs) if k not in usados and _plain(o) == tok), None)  # this one, in order
+        orig = tok if k is None else origs[k]
+        usados.add(k)
         if tok in _MODS:
             mods.append(_MODS[tok])
             continue
         name = known_key(tok, orig, keyname)
         if name is None:
-            return [], f"No conozco la tecla «{orig}»; no pulsé nada. Valen: {VALID}."
+            texto = " Un texto se escribe con escribir." if len(orig) > 1 and orig.isalpha() else ""
+            return [], f"No conozco la tecla «{orig}»; no pulsé nada.{texto} Valen: {VALID}."
+        if len(orig) == 1 and orig.isalpha() and orig.isupper() and not mods and name == orig.lower():
+            name = f"shift+{name}"  # «M e d i c i n a» spelled out keeps its capital (23/12: it came out lowercase)
         seq.extend(["+".join([*dict.fromkeys(mods), name])] * (pending or 1))
         mods, pending = [], 0
     if mods:
