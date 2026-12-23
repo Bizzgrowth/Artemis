@@ -800,6 +800,9 @@ def main() -> int:
     try:
         import aura_browser
         ab = aura_browser
+        import browser_map  # the map of the windows sees only this test's browser, never his
+        import system_tools as st_
+        browser_map.SOLO = lambda pid, m=str(br.prof): any(m in x for x in (st_.proc_cmdline(pid) or []))
         t0 = time.monotonic()
         while time.monotonic() - t0 < 40 and not ab.hosts(fresh=True):
             time.sleep(0.3)

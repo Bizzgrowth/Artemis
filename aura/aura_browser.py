@@ -586,19 +586,19 @@ _privadas: set[int] = set()  # private windows she opened: their window ids
 
 
 def privada(xid: int = 0) -> bool:
-    """Is this browser window (default: the one in front) a private one? Linux: browser_map's picture of the windows.
-    Windows (no browser_map yet): one she opened, or the front window belongs to the browser and the browser says none
-    of the windows it lets us see has the focus."""
-    if WINDOWS:
-        return _privada_win(xid)
+    """Is this browser window (default: the one in front) a private one? browser_map's picture of the windows; on
+    Windows, when the map cannot tell, also one she opened private or one the browser hides from its extension."""
     try:
         import browser_map as bm
         import system_tools as st
         xid = xid or st.on_main(st.active_xid)
         bm.asegurar()
-        return bool(bm.privada(xid))
+        p = bm.privada(xid)
     except Exception:  # noqa: BLE001
-        return False
+        p = None
+    if p is None and WINDOWS:
+        return _privada_win(xid)
+    return bool(p)
 
 
 def _privada_win(xid: int = 0) -> bool:
@@ -696,8 +696,8 @@ def categoria(args: dict) -> str:
                 import desktop
                 import tasks
                 rec = desktop._elements.get(n) or {}
-                if str(getattr(rec.get("role"), "value_nick", "")) == "password-text":
-                    return "credenciales"
+                if str(getattr(rec.get("role"), "value_nick", rec.get("role") or "")) in ("password-text", "password"):
+                    return "credenciales"  # AT-SPI's role, or the role word of Windows' UI Automation
                 return tasks.classify(acc, {"id": n, "enter": a.get("enter")}, rec.get("name") or "")
             except Exception:  # noqa: BLE001
                 return "desconocida"
@@ -946,7 +946,7 @@ def _filas(a: dict) -> tuple[list, list, str, str]:
     try:
         import browser_map as bm
         ws = bm.asegurar()
-    except Exception:  # noqa: BLE001  (no display; Windows: no browser_map yet, only the extension's tabs)
+    except Exception:  # noqa: BLE001  (no display: only the extension's tabs)
         bm, ws = None, []
     want, hs = str(a.get("navegador") or "").strip(), hosts()
     if want:
@@ -994,7 +994,7 @@ def _destino(acc: str, a: dict, url: str) -> dict:
     extension decides) | a result (done without the extension, or impossible)."""
     try:
         import browser_map as bm
-    except ImportError:  # Windows: no map of the windows yet; the extension decides (private ones: _abrir_privada)
+    except ImportError:  # no map of the windows here: the extension decides (private ones: _abrir_privada)
         return {}
     pv, vent, nav = _quien(a.get("privada")), str(a.get("ventana") or "").strip().lower(), str(a.get("navegador") or "").strip()
     nueva_v = vent.startswith("nuev")
@@ -1207,7 +1207,7 @@ def navegador(a: dict) -> dict:
     if mio:
         try:
             import browser_map as bm
-        except ImportError:  # Windows: no map of the windows yet, so no such tabs
+        except ImportError:  # no map of the windows here, so no such tabs
             return _fail("Esa pestaña ya no existe: mira pestañas.")
         t = bm.ventana_de_tab(int(mio.group(1)))
         if t is None:
@@ -1225,9 +1225,9 @@ def navegador(a: dict) -> dict:
         h, err, hs = pick(a.get("navegador"), tab)
     if not h:
         return _fail(err)
-    if WINDOWS and acc == "abrir" and _quien(a.get("privada")):  # no browser_map yet: the browser's own option
+    if WINDOWS and t is None and acc == "abrir" and _quien(a.get("privada")):  # the map saw no window: the browser's own option
         return _abrir_privada(h, url)
-    if WINDOWS and tab in (None, "") and not a.get("navegador") and acc in (
+    if WINDOWS and t is None and tab in (None, "") and not a.get("navegador") and acc in (
             "leer", "avisos", "pulsar", "escribir", "rellenar", "subir", "tecla", "desplazar", "imagenes") and privada():
         # he had the private window in front and she read the normal one: «you are already logged in»
         return _fail("La ventana de delante es privada (incógnito): navegador no entra en ella. Usa elementos, pulsar, "

@@ -1099,7 +1099,7 @@ class Engine:
         the names already gathered. Before, both went to the interface thread (Windows: 176 ms + 52 ms of it per
         request, and the whole 1.9 s gather when the names were not built yet). Names not built yet: they are
         gathered in the background and this request goes without the hint (it is only a help)."""
-        bm = getattr(desktop, "browser_map", None)  # Linux: which browser windows are private, before the snapshot
+        bm = getattr(desktop, "browser_map", None)  # which browser windows are private, before the snapshot
         if bm is not None:
             try:
                 bm.refrescar()

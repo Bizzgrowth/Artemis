@@ -31,6 +31,7 @@ import time
 import comtypes
 
 import desktop_comun as comun
+import browser_map  # every browser window: private or not, its tabs (browser_map_windows)
 import manos
 import sesiones_claude
 import system_tools as st
@@ -120,8 +121,15 @@ def wdesc(w) -> str:
     pid, title = w.get_pid(), w.get_name() or ""
     proc = st.proc_name(pid)
     ids = f"[{proc} pid {pid}, xid {w.get_xid():#x}]"
-    if st.is_browser_proc(pid):
-        head = f"navegador {st.window_app(w) or proc} con la pestaña web «{st.strip_browser(title)}» {ids}"
+    if _es_nav(pid):
+        b = browser_map._info.get(w.get_xid()) or {}
+        n = f" (de {b['n']})" if (b.get("n") or 0) > 1 else ""
+        if b.get("priv"):  # the title of a private one only when it is what he is looking at
+            on = st.active_xid() == w.get_xid()
+            head = (f"navegador {st.window_app(w) or proc}, ventana PRIVADA"
+                    + (f" con la pestaña web «{st.strip_browser(title)}»" if on else "") + f"{n} {ids}")
+        else:
+            head = f"navegador {st.window_app(w) or proc} con la pestaña web «{st.strip_browser(title)}»{n} {ids}"
     elif st.is_terminal(w):
         head = f"terminal «{title}»{sesiones_claude.describir(title)} {ids}"
     else:
@@ -132,12 +140,22 @@ def wdesc(w) -> str:
     return head + (f" ({', '.join(flags)})" if flags else "")
 
 
+def _es_nav(pid: int) -> bool:
+    """A browser's process: by its name, or the program of a browser Windows has installed."""
+    if st.is_browser_proc(pid):
+        return True
+    try:
+        return browser_map.es_navegador(pid)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _info(w) -> dict:
     """Everything the tools need from a window, as plain data."""
     return {"xid": w.get_xid(), "pid": w.get_pid(), "title": w.get_name() or "", "desc": wdesc(w),
             "geom": tuple(w.get_geometry()), "client": tuple(w.get_client_window_geometry()),
             "fs": w.is_fullscreen(), "max": w.is_maximized(), "min": w.is_minimized(),
-            "browser": st.is_browser_proc(w.get_pid()), "terminal": st.is_terminal(w)}
+            "browser": _es_nav(w.get_pid()), "terminal": st.is_terminal(w)}
 
 
 def snapshot() -> str:
@@ -152,7 +170,11 @@ def snapshot() -> str:
         lines.append(f"Ventana en la que estábamos trabajando: {wdesc(t)}")
     if not _SHELL.warmed:
         _SHELL.warm()  # the session's PowerShell, ready before the first comando
-    return "\n".join(lines)
+    try:
+        nav = browser_map.resumen()
+    except Exception:  # noqa: BLE001
+        nav = ""
+    return "\n".join(lines + [nav] * bool(nav))
 
 
 def _parse_xid(v) -> int:
@@ -297,10 +319,14 @@ def ventana(a: dict) -> dict:
         if info.get("sure", 1.0) < st.EXACT_MIN:
             return R(f"Ninguna ventana se llama exactamente «{a.get('ventana') or a.get('nombre')}»; la más parecida es "
                      f"{info['desc']}. No la cerré: confírmalo con su nombre exacto o xid.", False)
-        st.close_window(xid)
+        try:
+            import reabrir  # noqa: PLC0415
+            reabrir.antes(info)  # hers, and (a browser) its tabs with their addresses, to open it again if he asks
+        except Exception:  # noqa: BLE001
+            pass
+        st.close_window(xid)  # WM_CLOSE: the app may ask first; never a kill
         gone = _wait_state(xid, lambda i: False, 0.8) is None
-        return R(f"Cerrada: {info['desc']}." if gone else
-                 f"Pedí cerrar {info['desc']}; sigue abierta (quizá pregunta si guardar).", True)
+        return R(f"Cerrada: {info['desc']}.") if gone else _cerrando(info, 2.5)
     elif act in ("mitad_izquierda", "mitad_derecha"):
         mx, my, mw, mh = _monitor_rect(info)
         x = mx if act == "mitad_izquierda" else mx + mw // 2
@@ -315,6 +341,137 @@ def ventana(a: dict) -> dict:
         return R(f"Acción de ventana desconocida: {act}", False)
     desc = (got or info)["desc"]
     return R(f"Hecho ({act}): {desc}" if ok else f"Lo pedí ({act}) pero no se aplicó: {desc}", ok)
+
+
+# ------------------------------------------------------------------ what a window asks while closing
+_preguntas: dict[int, dict] = {}  # id of a button that answers a question asked while closing -> that window
+
+
+def _propias(xid: int) -> list[int]:
+    """Visible windows owned by this one (its dialogs, also of another process of the app), front first."""
+    out: list[int] = []
+
+    @st.WNDENUMPROC
+    def cb(h, _l):
+        h = h or 0
+        if h != xid and st.user32.IsWindowVisible(h):
+            o, k = h, 0
+            while k < 5:
+                o = st.user32.GetWindow(o, st.GW_OWNER) or 0
+                k += 1
+                if not o or o == xid:
+                    break
+            if o == xid:
+                out.append(h)
+        return True
+
+    st.user32.EnumWindows(cb, 0)
+    return out
+
+
+def _lo_que_pide(root, info: dict, main: dict) -> tuple[str, list[str]]:
+    """UIA thread: the text and the buttons (registered as ids) of a dialog element; its own title bar left out."""
+    try:
+        root = root.BuildUpdatedCache(_cr("subtree"))
+    except (comtypes.COMError, ValueError):
+        return "", []
+    says, ids, todo = [], [], [root]
+    while todo and len(says) + len(ids) < 60:
+        e = todo.pop(0)
+        for c in _kids(e):
+            try:
+                ct, name = int(c.CachedControlType), _clean(c.CachedName)
+            except (comtypes.COMError, ValueError):
+                continue
+            cls = str(_cv(c, "ClassName", "") or "")
+            if ct in (CT_DOC, 50037) or cls.endswith("CaptionButton"):  # a page; the window's own title bar
+                continue
+            if ct == 50000:
+                if name and not _cv(c, "IsOffscreen", False):
+                    i = _register(c, "button", name[:80], info)
+                    _preguntas[i] = main
+                    ids.append(f"[{i}] botón «{name[:50]}»")
+                continue
+            if ct == 50020 and len(name) > 1 and not any(name in x for x in says):
+                says.append(name)
+            todo.append(c)
+    return " ".join(says)[:240], ids
+
+
+CT_DOC = 50030
+
+
+def _pregunta(info: dict) -> str:
+    """What a window asks instead of closing, with its buttons as ids; "" if nothing: a dialog it owns (save changes?
+    leave the page?), or one drawn inside it (an app's own panel, a browser's tab-modal)."""
+    def ax():
+        for h in _propias(info["xid"]):
+            try:
+                w = st.Win(h)
+                d = {**info, "xid": h, "title": w.get_name() or "", "geom": tuple(w.get_geometry()),
+                     "client": tuple(w.get_client_window_geometry()), "browser": False}
+                says, ids = _lo_que_pide(_U()[0].ElementFromHandle(h), d, info)
+            except (comtypes.COMError, ValueError, OSError):
+                continue
+            if ids:
+                return says or st._text(h), ids
+        auto, U = _U()
+        try:
+            root = auto.ElementFromHandle(info["xid"])
+        except (comtypes.COMError, ValueError):
+            return "", []
+        walker, todo, seen, end = auto.ControlViewWalker, [root], 0, time.monotonic() + 1.2
+        while todo and seen < 2500 and time.monotonic() < end:
+            e = todo.pop(0)
+            seen += 1
+            try:
+                c = walker.GetFirstChildElement(e)
+            except (comtypes.COMError, ValueError):
+                continue
+            k = 0
+            while c and k < 200:
+                k += 1
+                try:
+                    ct = c.CurrentControlType
+                    dlg = ct == 50032 or bool(c.GetCurrentPropertyValue(getattr(U, "UIA_IsDialogPropertyId", 30174)))
+                except (comtypes.COMError, ValueError):
+                    break
+                if dlg:
+                    got = _lo_que_pide(c, {**info, "browser": False}, info)
+                    if got[1]:
+                        return got
+                elif ct != CT_DOC:
+                    todo.append(c)
+                try:
+                    c = walker.GetNextSiblingElement(c)
+                except (comtypes.COMError, ValueError):
+                    break
+        return "", []
+
+    try:
+        says, ids = uia(ax, timeout=4)
+    except TimeoutError:
+        return ""
+    return f"pregunta «{says}»: " + ", ".join(ids) if ids else ""
+
+
+def _cerrando(info: dict, wait: float) -> dict:
+    """After asking a window to close: gone, or what it asks."""
+    xid, end, q = info["xid"], time.monotonic() + wait, ""
+    while True:
+        if _alive(xid) is None:
+            return R(f"Cerrada: {info['desc']}.")
+        q = _pregunta(info)
+        if q:
+            break
+        if time.monotonic() > end:
+            return R(f"Pedí cerrar {info['desc']}; sigue abierta y no veo que pregunte nada.", False)
+        time.sleep(0.15)
+    if _alive(xid) is None:
+        return R(f"Cerrada: {info['desc']}.")
+    return {**R(f"Aún NO se cerró {info['desc']}: {q}. " + (
+        "Él ya pidió cerrarlo: pulsa el que lo cierra (puede preguntar más de una vez). Nunca mates el proceso."
+        if info["browser"] else "Si se perdería algo sin guardar, pregúntale; si no, pulsa el que la cierra."), False), "pide": True}
 
 
 def monitores(_a: dict) -> dict:
@@ -1961,6 +2118,14 @@ def pulsar(a: dict) -> dict:
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
+    if n in _preguntas:  # the answer to «save changes?» / «leave?»: what counts is whether the window went, or what it asks next
+        main = _preguntas.pop(n)
+        r = pulsar(a)
+        if not r["ok"]:
+            return r
+        time.sleep(0.5)
+        r2 = _cerrando(main, 1.5)
+        return r2 if r2["ok"] or r2.get("pide") else R(f"Pulsé «{rec['name']}»; la ventana sigue abierta.")
     como, dest = _como(a), str(a.get("a") or a.get("hasta") or "").strip()
     info = _alive(rec["xid"]) or (_info_de(rec["xid"]) if st.user32.IsWindow(rec["xid"]) else None)
     if info is None:
@@ -5065,6 +5230,15 @@ def _abrir_app(a: dict) -> dict:
     return _wrap(st.abrir_app)(a)
 
 
+# what is read or done in a private (incognito / InPrivate) window never reaches the history (store.tool)
+PRIVADAS = ("elementos", "leer", "leer_pagina", "pulsar", "escribir", "teclas", "clic", "ver_pantalla", "pestanas",
+            "abrir_web")
+
+
+def _privado(name: str, args: dict) -> bool:
+    return name in PRIVADAS and bool(browser_map.privada(_target_xid))
+
+
 # ------------------------------------------------------------------ registry (shared: desktop_comun.SPECS)
 # The hands of Linux 2.1 here too: the same descriptions and parameters as desktop_linux.SPECS_LINUX.
 W = comun.W
@@ -5094,4 +5268,5 @@ comun.instalar(globals(), {
     "borrar_dibujos": borrar_dibujos,
     "buscar_archivos": _wrap(st.buscar_archivos), "abrir_archivo": _wrap(st.abrir_archivo),
 }, st.norm, comando, ver_pantalla, overrides={
-    "comando": "Comando de PowerShell; si cambia algo pide confirmación; admin=si como administrador.", **SPECS_MANOS})
+    "comando": "Comando de PowerShell; si cambia algo pide confirmación; admin=si como administrador.", **SPECS_MANOS},
+    privado=_privado)

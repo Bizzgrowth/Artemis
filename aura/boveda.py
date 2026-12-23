@@ -316,7 +316,7 @@ def _navegador(cmd: str, args: dict, a: dict) -> dict:
 def _fuera(a: dict) -> dict | None:
     """The window to fill without the extension: a private one (it does not enter there) or a desktop app."""
     try:
-        import browser_map  # Linux: the map of every browser window (Windows: not yet)
+        import browser_map  # the map of every browser window (browser_map_linux / browser_map_windows)
     except Exception:  # noqa: BLE001
         browser_map = None
     v = re.search(r"(?:^|:)v(\d+)$", str(a.get("tab") or "")) if browser_map is not None else None
