@@ -277,7 +277,7 @@ def gente() -> list[str]:
 COMMON = set("""abre abrir abreme abrime pon ponme cierra cierralo busca buscar escribe dime mira quiero puedes
 podrias favor por para que como donde esta este esto eso ese esa una uno unos las los del con sin mas muy
 ahora aqui alli ventana pestana navegador app aplicacion programa pantalla barra tareas terminal archivo carpeta
-hola gracias bien vale dale okay bueno mira oye aura""".split())
+hola gracias bien vale dale okay bueno mira oye aura artemis""".split())
 
 
 MAX_WORDS = 60  # an order names its apps early; a pasted page is not an order

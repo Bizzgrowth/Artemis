@@ -468,6 +468,8 @@
     if (c.dlg) L.push(c.dlg);
     L.push(...c.ctl, ...c.notes);
     if (c.segs.length) L.push("TEXTO: " + cut(segText(c.segs), c.room));
+    const reg = lineas(), l = reg.length ? cola(reg, 350) : "";  // the end of its log: what it answered last
+    if (l && !segText(c.segs).includes(l.slice(0, 40))) L.push("La página dijo: «" + l + "»");
     for (const ln of c.ctl) shown.set(num(ln), ln);
     said = new Set(c.segs); lastDlg = c.dlg;
     return { text: L.join("\n"), full: true, frames: c.frames, doc: DOC };
@@ -798,9 +800,28 @@
     }
     return seen;
   }
+  // what the page itself announces (an error, «saved», the answer of a command line): the places it marks for that
+  const VOZ = "[role=log],[role=alert],[role=status],output,[aria-live=polite],[aria-live=assertive]";
+  const lineas = () => {
+    const l = [];
+    for (const e of document.querySelectorAll(VOZ)) if (!e.parentElement?.closest(VOZ) && isVisible(e)) for (const s of (e.innerText || "").slice(-3000).split("\n")) { const t = norm(s); if (t.length > 2) l.push(t); }
+    return l;
+  };
+  const cola = (n, max) => {  // the last ones that fit; a long one by its beginning («{"added":21…», «error: …»)
+    let s = cut(n.pop() || "", max);
+    while (n.length && max - s.length > 40) s = cut(n.pop(), max - s.length) + " / " + s;
+    return s;
+  };
+  // what was written there since the action, the same line again too (the same command gives the same answer); a counter
+  // or a clock that goes on is not an announcement
+  function dice(w) {
+    const n = [];
+    for (const [t, nuevo] of w.dicho) if (/\p{L}{2}/u.test(t) && (nuevo || !w.antes.has(t.replace(/\d+/g, "#"))) && n[n.length - 1] !== t) n.push(t);
+    return cola(n, 260);
+  }
   function watch() {
     if (cur) cur.obs.disconnect();
-    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), added: [], busy: loading() };
+    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), added: [], busy: loading(), antes: new Set(lineas().map(t => t.replace(/\d+/g, "#"))), dicho: [] };
     w.obs = new MutationObserver(ml => {
       let hit = false;
       for (const m of ml) {
@@ -811,6 +832,11 @@
           else if (m.type === "characterData") w.added.push(m.target.parentElement);
           else if (m.type === "attributes") w.added.push(m.target);
         }
+        if (m.type === "attributes" || w.dicho.length > 400) continue;  // what a log or a live region said
+        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement, voz = el && el.closest(VOZ);
+        const dentro = n => n.nodeType === 1 && !voz ? [...(n.matches(VOZ) ? [n] : n.querySelectorAll(VOZ))] : voz ? [n] : [];
+        if (m.type === "characterData") { if (voz) w.dicho.push([norm(m.target.data), false]); }
+        else for (const n of m.addedNodes) for (const e of dentro(n)) for (const s of (e.innerText ?? e.data ?? "").split("\n")) if (norm(s).length > 2) w.dicho.push([norm(s), e.nodeType === 1]);
       }
       if (hit) { w.last = Date.now(); w.muts++; }
     });
@@ -832,12 +858,19 @@
     }
     return cut(parts.join(" · "), 200);
   }
+
+  // a command line answers in its log, and late when it is busy: an order given with Enter waits for that answer, longer where
+  // the page is known to answer
+  let paciencia = 1500;
   function settle(a) {
     const w = cur || watch();
+    const espera = w.orden && document.querySelector("[role=log]") ? Math.min(paciencia, a.max - 300) : 0;
     let asked = 0, fin = false;
     return new Promise(res => {
       const mira = () => {
         const now = Date.now(), quiet = now - w.last;
+        const callada = espera && !dice(w);
+        if (callada && now - w.t0 < espera) return;
         // it went quiet with «Loading…» on it, and that was not there before the action: what he wants is still to come
         if (w.muts && quiet >= a.quiet && now - w.t0 < Math.min(a.max, 4000)) {
           if (now - asked < 120) return;
@@ -848,8 +881,11 @@
         if (fastOk || (quiet >= a.quiet && document.readyState === "complete") ||
           (a.loose && quiet >= 500 && now - w.t0 >= 600 && document.readyState !== "loading") || now - w.t0 >= a.max) {
           fin = true; w.obs.disconnect(); if (cur === w) cur = null;
+          const contestaba = paciencia > 1500;
+          if (espera) paciencia = callada ? (contestaba ? 2500 : 1500) : 6000;
           const top = topDialog();
-          res({ dialog: top ? dlgTitle(top) || "si" : "", muts: w.muts, added: a.fast === false ? "" : addedText(w), doc: DOC });
+          res({ dialog: top ? dlgTitle(top) || "si" : "", muts: w.muts, added: a.fast === false ? "" : addedText(w),
+            aviso: w.muts ? dice(w) : "", callada: !!callada && contestaba, doc: DOC });
         }
       };
       (async () => { while (!fin) { await sleep(30); mira(); } })();
@@ -1009,10 +1045,16 @@
       el.dispatchEvent(inputEv("input", null, "deleteContentBackward"));
     }
     const plain = /^(text|search|email|url|tel|password|number|)$/.test((el.type || "").toLowerCase()) || el.tagName === "TEXTAREA";
-    if (!plain || txt.length > 150) {  // long text or special types (date, time, range, color...): one insertion
+    // several words, long text or special types: one insertion between two nameless keys, as a phone keyboard or a
+    // dictation does. Key by key, a field where Space means something (a command line: Space = Enter) ran each word on
+    // its own (40 minutes trying to draw in a CAD), and pages that take the keys themselves sent them elsewhere
+    if (!plain || txt.length > 150 || /\s/.test(txt.trim())) {
+      const k = t => el.dispatchEvent(new KeyboardEvent(t, { bubbles: true, cancelable: true, composed: true, key: "Unidentified", keyCode: 229, which: 229 }));
+      k("keydown");
       el.dispatchEvent(inputEv("beforeinput", txt, "insertText", true));
-      setValue(el, txt);
+      setValue(el, txt); caret(el);
       el.dispatchEvent(inputEv("input", txt, "insertText"));
+      k("keyup");
       return;
     }
     for (const ch of txt) {
@@ -1102,7 +1144,7 @@
   }
 
   // where text can really go: a text input, a textarea, an editable box or a list. A number that points at something
-  // else (a message bubble, a button: 21/12 in WhatsApp the native input setter threw «Illegal invocation»)
+  // else (a message bubble, a button: in WhatsApp the native input setter threw «Illegal invocation»)
   // goes to the field inside it or around it; if there is none, the model is told which thing it pointed at.
   const TEXT_INPUT = /^(text|search|email|url|tel|password|number|date|datetime-local|time|month|week|)$/;
   const isField = e => !!e && (e.isContentEditable || e.tagName === "TEXTAREA" || e.tagName === "SELECT" ||
@@ -1153,6 +1195,7 @@
     let extra = add ? " (añadido al final de lo que había)" : "";
     if (a.enter) {
       const rich = (el.isContentEditable || el.tagName === "TEXTAREA") && !!norm(txt), val = () => el.isContentEditable ? el.innerText || el.textContent : el.value;
+      if (cur && !rich) cur.orden = true;
       const end = fold(txt).slice(-60), prevented = pressKey(el, "Enter");
       if (!prevented && el.form) {
         if (!el.form.checkValidity()) throw new Error("no se envió: " + invalids(el.form));

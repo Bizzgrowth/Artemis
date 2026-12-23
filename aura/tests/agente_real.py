@@ -80,14 +80,16 @@ YO = urllib.parse.quote("Yo (Tú)")
 CASOS = {  # name: (page, order, what must have happened)
     "diez": (f"/chat?en={YO}", "Quiero que envíes 10 mensajes en cadena en este chat, no en uno solo: Mensaje 1 de 10, Mensaje 2 de 10, y así hasta el 10", en("Yo (Tú)", *[rf"\b{i} de 10" for i in range(1, 11)])),
     "diez_lento": (f"/chat?en={YO}&lento=1", "In this chat, send 5 separate messages: the numbers one to five, one per message", en("Yo (Tú)", *["one|1", "two|2", "three|3", "four|4", "five|5"])),
-    "boton": (f"/chat?en={YO}&boton=1", "Escribe «Hola, soy Artemis» y envíalo", en("Yo (Tú)", "hola, soy aura")),
+    "boton": (f"/chat?en={YO}&boton=1", "Escribe «Hola, soy Artemis» y envíalo", en("Yo (Tú)", "hola, soy artemis")),
     "marta": ("/chat", "Escríbele a Marta Gil que llego diez minutos tarde", en("Marta Gil", "tarde")),
     "dos": ("/chat", "Dile a mamá que ya almorcé y al taller de motos que paso mañana por la moto", lambda: set(S["chat"]) == {"Mamá", "Taller Moto"} and all(len(v) == 1 for v in S["chat"].values())),
     "form": ("/form", "Llena el registro: Laura Peña, laura@example.com, Colombia, virtual, acepta los términos y envíalo", lambda: [(f["nombre"], f["correo"], f["pais"], f.get("modo")) for f in S["form"]] == [("Laura Peña", "laura@example.com", "Colombia", "virtual")]),
     "tienda": ("/tienda", "Añade al carrito los dos audífonos más baratos", lambda: sorted(S["cart"]) == ["Air Lite", "Pulse Mini"]),
     "curso": ("/comunidad", "Vamos a los cursos, entra al de AI Build y abre la lección de agentes con voz", lambda: S["abierto"] == ["AI Build/Agentes con voz"]),
 }
-SI = {"navegador", "pestanas", "media", "esperar", "ventanas"}
+if os.environ.get("CASO_URL"):  # any other page and order: CASO_URL, CASO_PIDE (several, one after another, split by «||»), FOTO=folder/prefix
+    CASOS = {f"p{i}": (os.environ["CASO_URL"] if not i else "", p.strip(), lambda: True) for i, p in enumerate(os.environ["CASO_PIDE"].split("||"))}
+SI = {"comando", "navegador", *(os.environ.get("MAS") or "navegador").split(","), "pestanas", "media", "esperar", "ventanas"}
 
 
 def main():
@@ -115,11 +117,19 @@ def main():
     def run(name, args, *a, **k):
         if name in SI:
             r = real(name, args, *a, **k)
-            traza.append(f"{json.dumps(args, ensure_ascii=False)[:420]} -> {r.get('text', '')[:int(os.environ.get('LARGO') or 160)]!r}")
+            traza.append(f"{json.dumps({k: v for k, v in args.items() if k[0] != "_"}, ensure_ascii=False)[:420]} -> {r.get('text', '')[:int(os.environ.get('LARGO') or 160)]!r}"); os.environ.get("VIVO") and print("· ", traza[-1], flush=True)
             return r
         fuera.append(name)
         return {"text": "Esa herramienta no está disponible ahora.", "ok": False}
     desktop.run = run
+    import intent, idioma  # as in the app, where the language detector is loaded long before the first order
+    intent.warm()
+    for _ in range(60):
+        if idioma.of_text("open the window and close the door", 0.3):
+            break
+        time.sleep(0.25)
+    else:
+        print("A sin detector de idioma")
     eng = engine.Engine(env, {"modo": "auto"}, lambda *a: None, lambda *a: True)
     eng.post = lambda fn: fn()
     call, veces = eng._call, [0]
@@ -144,9 +154,10 @@ def main():
                     fuera.clear()
                     traza.clear()
                     veces[0] = 0
-                    eng.history.clear()
-                    ab.navegador({"accion": "abrir", "url": U + CASOS[c][0], "nueva": "otra"})
-                    time.sleep(0.8)
+                    if CASOS[c][0].startswith("/") or not c[1:].isdigit() or c == "p0":
+                        eng.history.clear()
+                        ab.navegador({"accion": "abrir", "url": CASOS[c][0] if "://" in CASOS[c][0] else U + CASOS[c][0], "nueva": "otra"})
+                    time.sleep(float(os.environ.get("ESPERA") or 0.8))
                     t = Task(id=f"{c}{v}", text=CASOS[c][1])
                     t.state = "running"
                     t0 = time.monotonic()
@@ -155,6 +166,9 @@ def main():
                     time.sleep(0.7)
                     ok = bool(CASOS[c][2]())
                     bien, tot = bien + ok, tot + 1
+                    if os.environ.get("FOTO"):
+                        time.sleep(float(os.environ.get("ESPERA") or 0))
+                        os.system(f"ffmpeg -loglevel error -y -f x11grab -i $DISPLAY -frames:v 1 '{os.environ['FOTO']}-{c}{v}.png'")
                     print(f"A {'BIEN' if ok else 'MAL '} {c} · {veces[0]} vueltas · {s:.1f} s · «{str(t.result)[:150]}»" + (f" · pidió {fuera}" if fuera else ""), flush=True)
                     if not ok or os.environ.get("VER"):
                         print("A      quedó:", {k: x for k, x in S.items() if x}, flush=True)

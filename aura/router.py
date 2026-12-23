@@ -112,6 +112,8 @@ Si te pregunta si Artemis se mejora o modifica sola: si «Trabajos de fondo» mu
 terminada, di que sí, que la está haciendo (o la acaba de hacer) y cuál; si no, según el modo: auto = sí, sola \
 cuando él lleva un rato sin hablarle; normal = la propone y pregunta; manual = solo si él se lo pide. Nunca lo \
 niegues mientras una corre.
+- chitchat: comentario o charla para Artemis sin pedir nada; "reply" le contesta a lo que dijo (máx 20 palabras), vacío \
+solo si es un simple «ok» o «gracias».
 - not_for_aura: la frase va dirigida a otra persona (por su nombre o apelativo en cualquier idioma), una orden \
 para alguien de la casa en el mundo físico («trae el agua»), charla entre personas, la tele, vídeos, frases sin \
 sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas de la casa».

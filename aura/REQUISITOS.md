@@ -27,6 +27,7 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       para ella se contesta «[ignorar]» (o «era un vídeo»): sin voz, sin abrir la ventana. La ventana solo se abre
       tras un intercambio real (nunca por un mensaje de Claude ni por una coincidencia con el vocabulario del PC).
       Cada «utterance» para ella guarda su motivo («why»), nunca vacío (repetición de 1471–1581 con fakes).
+- [~] Un comentario suyo en plena charla recibe respuesta, no silencio (en una llamada o si parece para otros, callada).
 - [~] Un solo acento (latino neutro) y nunca lee en voz alta la instrucción de estilo: si el audio dura mucho más
       de lo que pide el texto, ese modelo va sin instrucción el resto del día (probado con servidor falso).
 - [~] Sus palabras aparecen mientras habla (borrador local cada ~2 s, sin nube), también en frases de 30 s;
@@ -54,6 +55,8 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [x] Motor configurable aparte de la voz (DeepSeek por defecto; Gemini, OpenAI, Anthropic, OpenRouter).
 - [x] Extremadamente rápido: APIs del sistema, sin capturas en bucle (capturas solo como último recurso).
 - [x] Recuerda la conversación y en qué ventana se trabaja; recibe el estado real del escritorio.
+- [~] Con varias conversaciones abiertas no se pierde ni se cruza ningún bloque (historial, reinicio y panel;
+      tests/test_bloques.py).
 - [x] Hace solo lo pedido; no curiosea terminales, archivos ni ejecuta comandos no pedidos.
 - [x] Freno contra bucles (la misma acción repetida).
 
@@ -92,6 +95,7 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [~] No se manda a automejorar (ni lo anuncia) mientras le hablan o graban, y si una mejora está en marcha no dice que no se modifica sola.
 - [~] Solo gasta una mejora en correcciones de verdad y del código que corre ahora: no cuenta el paso siguiente, ni
       «no, ya está bien», ni dos veces la misma, ni lo de versiones anteriores (probado con los eventos reales del 20/12).
+- [~] Hablar de sus automejoras no es pedir una: solo un pedido suyo lanza trabajo, y una vez (con sus frases reales).
 - [~] Si le falta una capacidad (cualquier entorno, app o página), se la pide a quien la programa por el canal,
       en su voz y de forma general (no tecleándolo en una terminal).
 - [ ] Objetivo: en un sistema nuevo (otro OS, otra app, otra web) construir ella misma las herramientas que falten.
@@ -369,7 +373,7 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       de M365 o registrarse en Azure.» Falta un directorio (Microsoft 365 de BizzGrowth o cuenta gratis de Azure).
 - [ ] Varias cuentas de un mismo servicio a la vez (hoy, una por servicio).
 
-## Recuperar lo cerrado y otros sistemas (21/12)
+## Recuperar lo cerrado y otros sistemas
 - [x] Lo que se cierra (pestaña, ventana, app, documento, terminal), lo cierre ella o él, se puede volver a abrir (`reabrir`,
       tests/test_reabrir.py: apps, Brave, Firefox, con y sin extensión; probado en Linux, en Windows aún no).
 - [ ] Safari: solo existe en macOS. Aquí se reconoce su nombre y se dice la verdad. La versión de macOS debe manejarlo como a

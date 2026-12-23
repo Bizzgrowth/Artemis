@@ -472,7 +472,7 @@ entra entrar entrame ve vete ir llevame lleva lanza lanzar ejecuta ejecutar inic
 cierrame dime dame quiero quisiera hazme haz hacer mira mirar muestra muestrame revisa revisar cambia cambiar sube subir
 baja bajar mandale manda mandar envia enviar conectate como cuando donde quien que cual cuanto cuantos algo esta este
 eso esto tengo tiene tienes hay favor puedes podrias necesito ver lee leer ahora otra otro vez aqui alli ahi
-porfa porfavor gracias aura""".split())
+porfa porfavor gracias aura artemis""".split())
 
 
 def _grams(w: str) -> set:
@@ -1354,7 +1354,7 @@ def _recipe_line(r: dict) -> str:
 
 # ------------------------------------------------------------------ deriving memories from events (no LLM)
 
-RX_REMEMBER = re.compile(r"^(?:aura[,.]?\s+)?(?:recuerda|acu[eé]rdate(?: de)?|apunta|anota|no olvides|ten en cuenta|"
+RX_REMEMBER = re.compile(r"^(?:(?:aura|artemis)[,.]?\s+)?(?:recuerda|acu[eé]rdate(?: de)?|apunta|anota|no olvides|ten en cuenta|"
                          r"quiero que sepas)\s+(?:que\s+)?(.{6,})$", re.I)
 RX_PREF = re.compile(r"\b(prefiero|me gusta(?:ría)?|no me gusta|odio|siempre (?:quiero|usa|abre)|nunca (?:me )?"
                      r"(?:abras|uses|hagas|digas|pongas))\b", re.I)
@@ -1362,7 +1362,7 @@ RX_PERSON = re.compile(r"\b(?:mi|nuestr[oa])\s+(esposa|esposo|novia|novio|socia|
                        r"padre|mamá|papá|hija|hijo|amiga|amigo|ceo|cto|cliente|asistente)\s+(?:se llama|es)\s+"
                        r"([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)")
 RX_NAMED = re.compile(r"\b([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)\s+es\s+(?:mi|nuestr[oa])\s+(\w+)")
-RX_CORRECTION = re.compile(r"^(?:aura[,.]?\s+)?"
+RX_CORRECTION = re.compile(r"^(?:(?:aura|artemis)[,.]?\s+)?"
                            # «no, ya está bien…» accepts what she did («no está bien» does not)
                            r"(?!(?:no[,.!]*\s+)*no(?:[,.!]+\s+(?:ya\s+)?|\s+ya\s+)est[aá]\s+bien\b)"
                            r"(?:no[,.!]+\s|no\s+(?:es|era|eso|esa|ese|así|te|lo|la|me)\b|eso no\b|"

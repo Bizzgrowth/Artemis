@@ -3935,7 +3935,7 @@ def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict 
     try:
         import canal
     except Exception:  # noqa: BLE001
-        if str(texto).lstrip().lower().startswith("(aura)"):
+        if str(texto).lstrip().lower().startswith(("(aura)", "(artemis)")):
             return R("No escribí: eso es para quien te programa y el canal no está disponible.", False)
         return None
     via = canal.destino_terminal(texto, dicho, titulo)
@@ -3965,6 +3965,9 @@ def terminal_escribir(a: dict) -> dict:
         early = _canal_en_vez_de_teclear(text, dicho, "", task)
         if early is not None:  # already sent on the canal, or refused; do not type it
             return early
+        copia = comun.no_copies(text, dicho, a.get("literal"))  # his order to her is not the message
+        if copia is not None:
+            return copia
     if not (a.get("ventana") or a.get("xid")):
         return R("Dime en qué terminal (ventana = parte de su título, o xid). Para empezar un agente usa "
                  "agente_terminal, que abre una terminal nueva.", False)
@@ -4260,7 +4263,7 @@ W = comun.W
 SPECS_LINUX = {
     "pestanas": ("Pestañas del navegador.", P(accion="?listar|cambiar|cerrar", titulo="?")),
     "media": ("Sonido de apps y pestañas: estado, play, pause, next, prev, seek, mute, unmute, volume.",
-              P(accion="", que="?app o título|actual|pestañas|todo|-X=todo menos X", valor="?")),
+              P(accion="", que="?lo que dijo (app, reunión, música…); si no, actual|pestañas|todo|-X=todo menos X", valor="?")),
     "pantalla_completa_video": ("Vídeo web a pantalla completa.", P(pestana="?", ventana=W, salir="?si")),
     "volumen": ("Volumen general: estado, subir, bajar, fijar, silenciar, activar.", P(accion="", valor="?%")),
     "notificar": ("Notificación.", P(titulo="", texto="?")),

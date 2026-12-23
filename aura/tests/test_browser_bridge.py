@@ -295,6 +295,10 @@ def start_site():
     SITE.mkdir(parents=True, exist_ok=True)
     (SITE / "index.html").write_text(INDEX)
     (SITE / "page2.html").write_text(page(2))
+    (SITE / "orden.html").write_text("""<!doctype html><meta charset=utf-8><title>Consola</title><h1>Dibujo</h1><div role=log aria-live=off id=l></div>
+<label>Orden <input id=o></label><button>Otro</button><script>const di=t=>{const p=document.createElement('p');p.textContent=t;l.append(p)};
+function corre(){const t=o.value;o.value='';if(!t.trim())return;if(t==='nada')di('error: no existe');else if(t==='mudo')0;else if(t==='lento')setTimeout(()=>di('hecho: lento'),3500);else if(t.startsWith('json'))di('{"added":3,'+'"x":1,'.repeat(200)+'}');else di('hecho: '+t)}
+o.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();corre()}}</script>""")
     (SITE / "page3.html").write_text(page(3))
     (SITE / "netflix.html").write_text(NETFLIX)
     (SITE / "media.html").write_text(MEDIA)
@@ -337,7 +341,7 @@ def chromium_launch(kind, exe):
         {"download": {"default_directory": str(dl), "prompt_for_download": False}, "savefile": {"default_directory": str(dl)},
          "extensions": {"ui": {"developer_mode": True}}}))  # as for anyone who loaded Artemis's unpacked extension
     flags = [f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--no-sandbox",
-             "--password-store=basic", "--disable-gpu", "--host-resolver-rules=MAP *.aura.test 127.0.0.1,MAP *.otro.test 127.0.0.1", "about:blank"]
+             "--password-store=basic", *(os.environ.get("NAV_GPU") or "--disable-gpu").split(), "--host-resolver-rules=MAP *.aura.test 127.0.0.1,MAP *.otro.test 127.0.0.1", *EXTRA["flags"], "about:blank"]
     if kind == "brave":
         flags = [f"--load-extension={ext}", "--disable-features=DisableLoadExtensionCommandLineSwitch"] + flags
         p = subprocess.Popen([exe] + flags, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -610,6 +614,37 @@ class Base(unittest.TestCase):
         self.nav(accion="escribir", n=self.n_of(d, "Buscar", "input"), texto="hola")
         out = self.nav(accion="leer")
         self.assertIn("rx:hola|keys:4|bi:4", out)
+
+    def test_06b_typing_lands_in_a_real_field(self):
+        # a number that pointed at a WhatsApp message, not the composer: «Illegal invocation»
+        self.home()
+        d = self.nav(accion="leer")
+        self.nav(accion="escribir", n=self.n_of(d, "Caja chat"), texto="hola chat", enter="no")
+        self.assertIn("ce:hola chat", self.nav(accion="leer"))
+        r = self.nav_(accion="escribir", n=self.n_of(self.nav(accion="leer"), "Zona hover · pasa por aqui"), texto="x", enter="no")
+        self.assertFalse(r["ok"], r["text"])
+        self.assertIn("no es un campo de texto", r["text"])
+        self.assertNotIn("Illegal invocation", r["text"])
+
+    def test_06c_message_box_never_cut_off(self):
+        tab = re.search(r"tab (\S+)", self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/chat.html", nueva="si")).group(1)
+        d = self.nav(accion="leer")
+        n = self.n_of(d, "Escribe un mensaje", "textbox")
+        self.nav(accion="escribir", n=n, texto="Mensaje 3 de 10", enter="si")
+        self.assertIn("sent:Mensaje 3 de 10", self.nav(accion="leer"))
+        self.nav(accion="cerrar_pestana", tab=tab)
+        self.home()
+
+    def test_06d_real_mouse_click_in_front(self):
+        # «ya no clickea literalmente»: with the browser in front the click is the real mouse's (trusted)
+        tab = re.search(r"tab (\S+)", self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/real.html", nueva="si")).group(1)
+        time.sleep(0.5)
+        d = self.nav(accion="leer")
+        self.nav(accion="pulsar", n=self.n_of(d, "Pulsame"))
+        import aura_browser as abm
+        self.assertIn("o:true,1", self.nav(accion="leer"), abm._clic_real_no[0])
+        self.nav(accion="cerrar_pestana", tab=tab)
+        self.home()
 
     def test_07_hover_focus_before_click(self):
         self.home()
@@ -1146,6 +1181,145 @@ class Base(unittest.TestCase):
         self.assertIn("pestaña activa", r)
         self.assertNotIn("al frente", r)
         self.nav(accion="cerrar_pestana", tab=tab)
+        self.home()
+
+    def app(self):
+        """The realistic page in its own tab -> what `abrir` answered (it already carries the page)."""
+        r = self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/app.html", nueva="otra")
+        self.addCleanup(lambda t=re.search(r"tab (\S+)", r).group(1): (self.nav_(accion="cerrar_pestana", tab=t), self.home()))
+        return r
+
+    def test_27b_open_already_shows_the_page_and_reaches_everything(self):
+        r = self.app()
+        for x in ("Ana Lopez", "Boton interno", "Boton oculto", "Tarjeta suelta", "Boton del marco", "Dentro del marco"):
+            self.assertIn(x, r)
+        for lb, out in (("Boton interno", "o:Boton interno"), ("Boton oculto", "o:Boton oculto"), ("Tarjeta suelta", "o:suelta"),
+                        ("Boton del marco", "m:pulsado")):
+            a = self.nav(accion="pulsar", n=self.n_of(r, lb))
+            self.assertIn(out, a, lb)  # the answer of the click says what changed: no second reading
+            self.assertLess(len(a), 1300)
+        self.assertIn("open=hola", self.nav(accion="escribir", n="campo open", texto="hola"))
+        self.assertIn("m:abc", self.nav(accion="escribir", n=self.n_of(r, "Campo del marco"), texto="abc"))
+
+    def test_28b_numbers_follow_the_thing_never_the_place(self):
+        r = self.app()
+        ana, bruno = self.n_of(r, "Ana Lopez"), self.n_of(r, "Bruno Diaz")
+        self.nav(accion="tecla", tecla="F9", vista="no")  # the list recycles its rows: Bruno is now where Ana was
+        self.assertIn("o:fila Bruno Diaz", self.nav(accion="pulsar", n=bruno, vista="") )
+        bad = self.nav_(accion="pulsar", n=ana)  # Ana is not on the list any more: nobody else gets the click
+        self.assertFalse(bad["ok"], bad["text"])
+        self.assertIn("Carla Ruiz", bad["text"])  # and the answer brings the page with its new numbers
+        self.nav(accion="tecla", tecla="F8", vista="no")
+        self.nav(accion="leer")
+        a = self.n_of(self.nav(accion="leer"), "Ana Lopez")
+        self.nav(accion="tecla", tecla="F8", vista="no")  # drawn again, new nodes: the same number still serves
+        self.assertIn("o:nueva Ana Lopez", self.nav(accion="pulsar", n=a))
+
+    def test_29_steps_by_name_in_one_call(self):
+        self.app()
+        r = self.nav(accion="pasos", pasos=[{"accion": "escribir", "n": "codigo postal", "texto": "110111"},
+                                            {"accion": "pulsar", "n": "Preparar"}, {"n": "terminar YA"}])
+        self.assertIn("Hice los 3 pasos", r)
+        self.assertIn("o:terminado", r)  # the button did not exist until 0.9 s after the second step
+        bad = self.nav_(accion="pasos", pasos='[{"n":"Preparar"},{"n":"No existe esto"},{"n":"Tarjeta suelta"}]')
+        self.assertFalse(bad["ok"])
+        self.assertIn("Hice 1 de 3", bad["text"])
+        self.assertIn("No veo «No existe esto»", bad["text"])
+        self.assertEqual(self.ab.categoria({"accion": "pasos", "pasos": [{"n": "Hola"}, {"n": "Enviar"}]}), "enviar")
+        self.assertIn("apareció", self.nav(accion="esperar", texto="terminar ya", valor="5"))
+
+    def test_30_back_forward_and_drafts(self):
+        r = self.app()
+        self.assertIn("(añadido", self.nav(accion="escribir", n=self.n_of(r, "Borrador"), texto=" Y esto más."))
+        self.assertIn("Texto que él ya escribió", self.nav(accion="leer"))
+        self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/page2.html", nueva="no")
+        b = self.nav(accion="atras")
+        self.assertIn("página anterior", b)
+        self.assertIn("Tarjeta suelta", b)
+        self.assertIn("contenido 2", self.nav(accion="adelante"))
+        self.assertFalse(self.nav_(accion="adelante")["ok"])
+        self.assertIn("contenido 2", self.nav(accion="recargar"))
+
+    def _abre(self, pag):
+        self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/{pag}")
+        return self.nav(accion="leer")
+
+    def test_31_equal_buttons_say_their_card(self):
+        d = self._abre("a_tienda.html")
+        self.assertIn('button "Añadir al carrito · Pulse Mini $39"', d)
+        self.assertRegex(d, r'select "Ordenar" ="Relevancia" \{Relevancia\|Precio: menor a mayor\}')
+        n = self.n_of(d, "Añadir al carrito · Bass Pro $89")
+        self.assertIn("Carrito: 1", self.nav(accion="pulsar", n=n))
+        self.home()
+
+    def test_32_lists_and_ticks_answer_what_they_are(self):
+        d = self._abre("a_form.html")
+        r = self.nav(accion="pulsar", n=self.n_of(d, "País", "select"))
+        self.assertIn("México|Colombia|España", r)
+        self.assertIn('="Colombia"', self.nav(accion="pulsar", n="Colombia"))  # an option of a closed list, by its name
+        t0 = time.monotonic()
+        r = self.nav(accion="pulsar", n=self.n_of(d, "Virtual", "radio"))
+        self.assertIn("(marcado) → cambió", r)
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertIn("ya estaba marcado", self.nav(accion="pulsar", n=self.n_of(d, "Virtual", "radio")))
+        self.assertIn("(marcado)", self.nav(accion="pulsar", n=self.n_of(d, "Acepto los términos")))
+        self.assertIn("(sin marcar)", self.nav(accion="pulsar", n=self.n_of(d, "Acepto los términos")))
+        self.home()
+
+    def test_33_message_sent_once_and_to_whom(self):
+        yo = "Yo%20(T%C3%BA)"
+        d = self._abre(f"a_chat.html?lento=1&en={yo}")
+        self.assertIn('button "Información de contacto · Yo (Tú)"', d)
+        self.assertRegex(d, r'textbox "Escribe un mensaje" en «Yo \(Tú\)»')
+        n = self.n_of(d, "Escribe un mensaje")
+        r = self.nav(accion="escribir", n=n, texto="hola, uno", enter="si")
+        self.assertIn("de «Yo (Tú)» + Enter: enviado, el campo quedó vacío", r)
+        self.assertNotIn('"Enviar"', r)  # with it in view she pressed it too, and the message went out twice
+        r = self.nav(accion="pasos", pasos=[{"accion": "escribir", "n": n, "texto": t, "enter": "si"} for t in ("dos", "tres")])
+        self.assertIn("tres 7:4", r)
+        d = self._abre(f"a_chat.html?boton=1&en={yo}")
+        r = self.nav(accion="escribir", n=self.n_of(d, "Escribe un mensaje"), texto="hola", enter="si")
+        self.assertIn("Enter aquí no envía", r)
+        self.home()
+
+    def test_34_waits_while_the_page_says_loading(self):
+        d = self._abre("a_curso.html")
+        r = self.nav(accion="pulsar", n=self.n_of(d, "Cursos"))
+        self.assertIn("AI Build", r)
+        self.assertNotIn("Cargando", r)
+        self.home()
+
+    def test_35_a_tab_nobody_sees_is_as_fast(self):
+        t = re.search(r"tab (\S+)", self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/a_tienda.html", nueva="si")).group(1)
+        self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/page2.html", nueva="si")
+        time.sleep(11)  # Chromium slows its clocks after about ten seconds: every action took 4 s
+        n = self.n_of(self.nav(accion="leer", tab=t), "Añadir al carrito · Bass Pro $89")
+        t0 = time.monotonic()
+        self.nav(accion="pulsar", n=n, tab=t, vista="no")
+        s = time.monotonic() - t0
+        self.assertIn("Carrito: 1", self.nav(accion="leer", tab=t))
+        self.assertLess(s, 1.8)
+        self.nav(accion="cerrar_pestana", tab=t)
+        self.home()
+
+    def test_36_a_command_line_takes_whole_orders_and_answers(self):
+        self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/orden.html")
+        r = self.nav(accion="escribir", n="Orden", texto="LINE 0,0 800,0", enter="si")  # Space is Enter there: key by key it ran three orders
+        self.assertIn("la página dice: «hecho: LINE 0,0 800,0", r)
+        self.assertIn("la página dice: «hecho: LINE 0,0 800,0", self.nav(accion="escribir", n="Orden", texto="LINE 0,0 800,0", enter="si"))  # the same answer again is told again
+        self.assertIn("error: no existe", self.nav(accion="escribir", n="Orden", texto="nada", enter="si"))
+        self.assertIn("La página dijo: «", self.nav(accion="leer"))
+        self.assertIn("{", self.nav(accion="escribir", n="Orden", texto="json x", enter="si"))  # a long answer by its beginning
+        p = SCRATCH / "ordenes.txt"
+        p.write_text("LINE 1,1 2,2\nLINE 3,3 4,4\n")
+        r = self.nav(accion="escribir", n="Orden", archivo=str(p), enter="si")
+        self.assertIn("escritas las 2 líneas", r)
+        self.assertIn("hecho: LINE 3,3 4,4", r)
+        self.assertIn("la página dice: «hecho: lento", self.nav(accion="escribir", n="Orden", texto="lento", enter="si"))  # busy: its answer is waited for
+        t0 = time.time()
+        r = self.nav(accion="escribir", n="Orden", texto="mudo", enter="si")
+        self.assertIn("no lo repitas", r)  # never an order given twice because it did not answer
+        self.assertLess(time.time() - t0, 8.5)
         self.home()
 
     def test_98_extension_reloads_itself(self):

@@ -19,9 +19,11 @@ if ($Desinstalar) {
         & $Py (Join-Path $Here "arrancar.py") parar
         & $Py (Join-Path $Here "browser_install.py") --remove
     }
-    foreach ($l in (Join-Path ([Environment]::GetFolderPath("Programs")) "Aura.lnk"),
-                   (Join-Path ([Environment]::GetFolderPath("Startup")) "Aura.lnk")) {
-        if (Test-Path $l) { Remove-Item $l }
+    foreach ($d in [Environment]::GetFolderPath("Programs"), [Environment]::GetFolderPath("Startup")) {
+        foreach ($n in "Artemis.lnk", "Aura.lnk") {  # Aura.lnk: her name until 2.4
+            $l = Join-Path $d $n
+            if (Test-Path $l) { Remove-Item $l }
+        }
     }
     Write-Host "Artemis desinstalada (accesos, arranque y registro del navegador)."
     Write-Host "Tus datos siguen en $(Join-Path $env:APPDATA 'Aura') y $(Join-Path $env:LOCALAPPDATA 'Aura'); bórralos a mano si quieres."
@@ -65,7 +67,9 @@ Write-Host "==> menú Inicio"
 $Pythonw = Join-Path $Root ".venv\Scripts\pythonw.exe"
 $Programs = [Environment]::GetFolderPath("Programs")
 $Shell = New-Object -ComObject WScript.Shell
-$Link = $Shell.CreateShortcut((Join-Path $Programs "Aura.lnk"))
+$Viejo = Join-Path $Programs "Aura.lnk"  # her name until 2.4
+if (Test-Path $Viejo) { Remove-Item $Viejo }
+$Link = $Shell.CreateShortcut((Join-Path $Programs "Artemis.lnk"))
 $Link.TargetPath = $Pythonw
 $Link.Arguments = "`"$(Join-Path $Here 'arrancar.py')`""
 $Link.WorkingDirectory = $Root

@@ -25,6 +25,8 @@ from urllib.parse import urlparse
 
 import bucle
 import desktop
+import guias
+import nombre
 import system_tools as st
 import textos
 from tasks import (CLAUDE_OK, MODES, Cancelled, Redirected, Scheduler, Task, can_always, classify, claude_allowed,
@@ -213,7 +215,6 @@ VENTANA_HECHO = {  # output wording for ventana's results («Cerrada: …», «D
     "salir_pantalla_completa": "quité la pantalla completa de", "mitad_izquierda": "puse a la izquierda",
     "mitad_derecha": "puse a la derecha", "mover": "moví", "mover_escritorio": "cambié de escritorio"}
 VENTANA_HECHO = {st.norm(k): v for k, v in VENTANA_HECHO.items()}
-NAMES = ("aura", "ura")  # her own name at the start of a request (intent.AURA_NAMES)
 VERB_FREE = {"memoria": ("guardar",)}  # tools with an accion where the request's verb needs no match (the only way to add)
 
 
@@ -238,9 +239,7 @@ def request_covered(text: str, have: str, verb_free: bool = False) -> bool:
     memoria guardar), so the request's first word, its verb, may be missing («recuerda que…»). A second thing
     asked («… y suma 12 más 30», «… y dime …», «… y la 3») or another action («maximiza» answered with enfocar)
     leaves a word uncovered."""
-    words = _stems(text)
-    while words and words[0] in NAMES:
-        words.pop(0)
+    words = _stems(nombre.sin_nombre(text))  # «Artemis, maximiza…»: the call is not part of the request
     if not words:
         return False
     pool = set(_stems(have))
@@ -315,10 +314,10 @@ escritorio como texto (ventanas, barra, elementos con id).
   haz solo lo pedido explícitamente (la app confirma cada cambio) y propón lo demás.
 - No pidas permiso por tu cuenta ni anuncies lo que harás; encadena herramientas hasta terminar sin repetir lo
   que ya funcionó. Pide en UN mensaje, en orden, todos los pasos que ya sabes: tras elementos, escribir y pulsar
-  juntos; una cuenta o un texto, entero (escribir «12+30» con enter=si), nunca tecla a tecla. Si el usuario no
-  confirmó algo, no insistas.
-- El estado del escritorio de cada mensaje es la verdad (si una ventana no aparece, se cerró). No abras lo ya
-  abierto: ventana(accion=enfocar). «Esto», «ahí», «aquí» = la ventana de trabajo (la última que tocaste o la de delante).
+  juntos; una cuenta o un texto, entero (escribir «12+30» con enter=si), nunca tecla a tecla. Si no confirmó
+  algo, no insistas.
+- El estado del escritorio de cada mensaje es la verdad (lo ausente se cerró). No abras lo ya
+  abierto: ventana(accion=enfocar). «Vamos a X», «no veo X»: ponla delante. «Esto», «ahí», «aquí» = la ventana de trabajo (la última que tocaste o la de delante).
 - [Tareas ahora]: otras tareas tuyas en marcha; no las repitas ni deshagas. [Corrección del usuario...] llega
   mientras trabajas: síguela y corrige lo hecho.
 - Apps de escritorio: abrir_app. Webs: abrir_web con URL directa (youtube.com/results?search_query=...,
@@ -340,13 +339,12 @@ escritorio como texto (ventanas, barra, elementos con id).
   al_frente=si; pantalla completa: navegador media op=pantalla_completa.
 - Tu interfaz (menú del icono y Ajustes): aura_interfaz; ver da cada control con id; cambiar(id, valor) lo
   cambia. Si pide verla o ajustarla, ábrela.
-- Pestañas: para ir a una, llama directamente pestanas(accion=cambiar, titulo=...) (busca por parecido); lista
-  solo si cambiar falla. Si ya está abierto, cámbiate a esa pestaña; no
-  abras otra. Nunca ctrl+w a ciegas. Si dice que algo está abierto y no lo ves, créele y pregunta antes de cerrar."""
+- Pestañas: pestanas(accion=listar|cambiar|cerrar, titulo=...). Para ir a una pestaña llama directamente cambiar
+  con su título (busca por parecido); lista solo si cambiar falla. Nunca ctrl+w a ciegas. Si dice que algo está abierto y no lo ves, créele y pregunta antes de cerrar."""
 
-VIDEO_MEDIA = """- Vídeo y música: media actúa a la primera, sin mirar antes: en que, lo que él nombró; responde cómo quedó
-  y qué sigue sonando. No toques el audio de otra pestaña. «Pantalla completa/grande» viendo un vídeo =
-  pantalla_completa_video; nunca F11. Ventana sin vídeo: ventana(accion=pantalla_completa)."""
+VIDEO_MEDIA = """- Vídeo y música: media actúa sin mirar antes: en que, lo que él nombró («la música» no es el vídeo que ve;
+  si suenan varias, todas); di cómo quedó y qué sigue sonando. No toques
+  otro audio. «Pantalla completa» viendo un vídeo = pantalla_completa_video; nunca F11. Ventana sin vídeo: ventana(accion=pantalla_completa)."""
 VIDEO_KEYS = """- Vídeo: pon delante su pestaña y usa su tecla (YouTube k, Netflix espacio), y compruébalo; no toques el
   audio de otra pestaña. «Pantalla completa/grande» viendo un vídeo = tecla «f» una vez en la página (nunca F11
   ni F12). Ventana sin vídeo: ventana(accion=pantalla_completa)."""
@@ -426,6 +424,20 @@ def ahora() -> str:
     t = time.localtime()
     return f"hoy {('lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo')[t.tm_wday]} " + \
         time.strftime("%Y-%m-%d, %H:%M", t)
+
+
+SIN_VOZ = None  # () -> why she has no voice right now, "" when she has (the app sets it)
+
+
+def de_ella() -> str:
+    """Her version and, if so, why she cannot be heard: asked «which version are you?» she repeated the one she had said
+    before an update, and «why can't I hear you?» got a guess."""
+    try:
+        import cambios
+        v, mudo = cambios.RUNNING, SIN_VOZ() if SIN_VOZ else ""
+    except Exception:  # noqa: BLE001
+        return ""
+    return f"; tú: versión {v}" + (f", ahora sin voz ({mudo})" if mudo else "")
 
 
 def otro_oido(nube: str, local: str) -> tuple[float, str] | None:
@@ -834,7 +846,8 @@ class Engine:
         for t in targets:
             if not getattr(t, "cancel_at", 0):
                 t.cancel_at = now
-            if t.state == "cancelled" and t.thread is None:  # it was only queued
+            if t.state == "cancelled" and t.thread is None:  # it was only queued: what he asked stays in the history
+                self._record(t, "Lo dejé porque me lo cancelaste.", "cancelada antes de empezar")
                 self._emit(t, "cancelled", "")
         if targets:
             self._watch_start()
@@ -859,7 +872,8 @@ class Engine:
 
     # ------------------------------------------------------------ the watcher: cancels that stick, stuck hands
     def _watch_start(self) -> None:
-        if self._watcher is not None and self._watcher.is_alive():
+        w = getattr(self, "_watcher", None)  # an Engine built without __init__ (tests) has none yet
+        if w is not None and w.is_alive():
             return
         self._watcher = threading.Thread(target=self._watch, daemon=True, name="aura-motor-vigia")
         self._watcher.start()
@@ -1142,6 +1156,8 @@ class Engine:
             args = {**args, "_cancel": task.cancel.is_set}
         elif name == "terminal_escribir":  # so a message to the programmer is rerouted, not typed
             args = {**args, "_task": task.id, "_dicho": task.text}
+        elif name == "agente_terminal":  # his order to her is never the message (desktop_comun.no_copies)
+            args = {**args, "_dicho": task.text}
         elif name == "comando":  # streamed: live progress on screen, and «para» kills it
             job = args.get("_job")
             args = {k: v for k, v in args.items() if k != "_job"}
@@ -1230,6 +1246,10 @@ class Engine:
             cls = "hands"  # media on a tab may switch tabs and press keys
         return cls
 
+    def _cambia(self, name: str, args: dict) -> bool:
+        """Does this connector call change something (not a look)?"""
+        return name == "conector" and classify(name, args, "", self._safe_cmd) != "lectura"
+
     def _is_hands(self, call: dict) -> bool:
         fn = call.get("function") or {}
         try:
@@ -1278,6 +1298,15 @@ class Engine:
                     return str(info.get("title") or "")
             except Exception:  # noqa: BLE001
                 pass
+        if name == "terminal_escribir" and args.get("ventana"):  # an AI agent there: a message to it, not a command
+            try:
+                import sesiones_claude
+                info, _err = desktop._resolve(dict(args), named_only=True)
+                title = str((info or {}).get("title") or "")
+                if title and sesiones_claude.carpeta(title):
+                    return f"ia: {title}"
+            except Exception:  # noqa: BLE001
+                pass
         if args.get("id") in (None, "") or name not in ("pulsar", "escribir", "clic", "desplazar", "teclas"):
             return str(args.get("ventana") or args.get("titulo") or "")
         el = getattr(desktop, "_element", None)
@@ -1309,7 +1338,17 @@ class Engine:
             import boveda
             return boveda.describir(args)
         if name == "terminal_escribir":
+            if label.startswith("ia: "):
+                return f"Escribirle a la IA de «{label[4:40]}»: {str(args.get('texto', ''))[:60]}"
             return f"Escribir en la terminal: {str(args.get('texto', ''))[:70]}"
+        if name == "agente_terminal":
+            modo = str(args.get("modo") or "nueva").strip().lower()
+            ag = str(args.get("agente") or "claude")
+            msg = str(args.get("mensaje") or "")[:60]
+            if modo.startswith(("decir", "respond", "contest")):
+                return f"Escribirle a {ag}: {msg}" if msg else f"Contestarle a {ag}"
+            return (f"Abrir {ag} en una terminal" if not modo.startswith(("contin", "seguir", "elegir", "reanud"))
+                    else f"Retomar {ag} en una terminal") + (f": {msg}" if msg else "")
         if label and name in ("pulsar", "clic"):
             return f"Pulsar «{label[:50]}»"
         if name == "escribir":
@@ -1475,10 +1514,9 @@ class Engine:
 
     def _seed_history(self, live=()) -> None:
         """The last turns (within IDLE_RESET_S) from the store, so a restart or a crash does not make her forget
-        what he just said (20/12 10:59: «¿recuerdas el último mensaje?» right after a restart). A request that
-        was cut by the restart is kept, marked as unanswered. live: ids of this process's tasks still running (the
-        request being answered now is already in the store: it is not a turn from before). Called with hist_lock
-        held."""
+        what he just said («¿recuerdas el último mensaje?» right after a restart). A request that
+        was cut by the restart is kept, marked as unanswered. Only conversation turns («session:tN»): improvements
+        and jobs have task_state too, and the tasks of this process record themselves. Called with hist_lock held."""
         if store is None:
             return
         try:
@@ -1492,15 +1530,19 @@ class Engine:
                 (max(time.time() - IDLE_RESET_S, float(store.kv_get("fresco_desde") or 0)),))
         except Exception:  # noqa: BLE001
             return
+        sched = getattr(self, "sched", None)
+        mine = {store.task_key(i) for i in list(sched.tasks)} if sched is not None else set()
         turns: dict[str, dict] = {}
         for r in rows:
             st_ = r.get("st") or ""
-            if r["task"] in skip:
+            if r["task"] in skip or r["task"] in mine or not re.fullmatch(r"\d+:t\d+", r["task"]):
                 continue
-            if st_ == "running" and r["task"] not in turns:
-                q = re.sub(r"^running:\s*", "", r.get("text") or "").strip()
+            if st_ in ("queued", "running") and r["task"] not in turns:
+                q = re.sub(r"^(queued|running):\s*", "", r.get("text") or "").strip()
                 if q:
                     turns[r["task"]] = {"q": q, "a": None, "ts": r["ts"]}
+            elif st_ == "done" and r["task"] in turns and not (r.get("res") or "").strip():
+                del turns[r["task"]]  # it was not for her (silence): not part of the conversation, as while running
             elif st_ in ("done", "failed", "cancelled") and r["task"] in turns:
                 t = turns[r["task"]]
                 t["a"] = (r.get("res") or "").strip() or {"failed": "(falló)", "cancelled": "(cancelada)"}.get(st_, "")
@@ -1552,9 +1594,20 @@ class Engine:
         try:
             import idioma
             lang = idioma.of_text(dicho, 0.2)
+            duda = idioma.in_doubt(dicho, 0.2)
+            if duda:  # she reads it better than the detector
+                n = idioma.name(duda)
+                return f"\n[Parece que te habla en {n}: si su frase está en {n}, contesta en {n}.]"
         except Exception:  # noqa: BLE001
             return ""
         return f"\n[Te habla en {idioma.name(lang)}: contesta en {idioma.name(lang)}.]" if lang and lang != "es" else ""
+
+    @staticmethod
+    def _guias_de(task: Task) -> set:
+        """The guides this task was already given."""
+        if not hasattr(task, "guias"):
+            task.guias = set()
+        return task.guias
 
     def _loop(self, task: Task) -> None:
         self._checkpoint(task, redirect=False)  # a correction that came before the start is read by the loop
@@ -1562,7 +1615,8 @@ class Engine:
         with self.hist_lock:
             if not self.last_turn:  # first turn of this process: the conversation goes on across restarts
                 self._seed_history({task.id} | {t.id for t in self.sched.active()})
-            if time.monotonic() - self.last_turn > IDLE_RESET_S:
+            if time.monotonic() - self.last_turn > IDLE_RESET_S \
+                    and not any(t is not task for t in self.sched.running()):  # one still open: not idle
                 self.history = []
             self.last_turn = time.monotonic()
             hist = list(self.history)
@@ -1616,8 +1670,10 @@ class Engine:
         prev = self._previous(task)
         block += f"\n\n{prev}" if prev else ""
         hint += self._en_su_idioma(task)
+        g = guias.para(" ".join([task.text, hint, *state.split("\n")[1:2]]), self._guias_de(task))  # his words, the window in front
+        block += f"\n\n{g}" if g else ""
         user = {"role": "user", "content": f"{task.text}{hint}{block}\n\n[Estado del escritorio ahora] (modo: {self.mode()}; "
-                                           f"{ahora()}{cuentas()})\n{state}"}
+                                           f"{ahora()}{de_ella()}{cuentas()})\n{state}"}
         task.messages = [{"role": "system", "content": self.system()}, *hist, user, *replayed]
         nudged = checked = False
         base = 0  # the step of his last correction: from there on it is a new plan with its own steps
@@ -2458,7 +2514,7 @@ class Engine:
         except ValueError:
             args = {}
         args = {k: v for k, v in args.items() if not str(k).startswith("_")}  # «_…» are ours, never the model's
-        # a look (leer, pestañas…) repeated after an action is a new look at a changed page, not a loop (20/12
+        # a look (leer, pestañas…) repeated after an action is a new look at a changed page, not a loop (
         # 11:55: «leer» after each click on Netflix tripped this and she stopped before pressing play)
         acc = str(args.get("accion") or "").replace("ñ", "n")
         acting = self._tool_class(name, args) == "hands" or (
@@ -2520,6 +2576,10 @@ class Engine:
             return False
         if why and can_always(why) and self.allowed(rule):
             self.log(f"  [{task.id}] aprobado por regla ({rule})")
+        elif why and can_always(why) and why in task.aprobadas:
+            # he already said yes to this kind of step for this same request: one question per request, not one per
+            # attempt (four questions to write one message to Claude)
+            self.log(f"  [{task.id}] aprobado en esta tarea ({why})")
         elif why:
             self.log(f"  [{task.id}] confirmar ({why}, modo {mode}): {name}")
             info = {"cat": why, "risk": risk_text(why), "rule": rule, "always": can_always(why), "tool": name}
@@ -2543,6 +2603,7 @@ class Engine:
                 self._emit(task, "tool_done", (call.get("id"), name, args, res))
                 task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": res["text"]})
                 return False
+            task.aprobadas.add(why)
             if name == "boveda":
                 args["_aprobado"] = True  # his yes, given to what previo looked at (the plan in args)
         if name == "paralelo":
@@ -2579,7 +2640,7 @@ class Engine:
             self._snap = (0.0, "")  # the desktop changed
         if res.get("settle"):
             # Wait at most 1 s here: the window usually shows up by then. If not, keep waiting in the background
-            # and let the model answer now (20/12: "abre mi navegador" waited 6 s here before speaking);
+            # and let the model answer now ("abre mi navegador" waited 6 s here before speaking);
             # only a later hands step waits for it (above). Without the hands: waiting is not typing.
             self.sched.hands.release(task)
             th = threading.Thread(target=self._settle, args=(task, name, args, res), daemon=True,
@@ -2595,6 +2656,12 @@ class Engine:
             task.did.append(same)
         task.gain = max(getattr(task, "gain", 0), self._gain(task, same, acting, ok, str(res["text"]),
                                                               self._relative(name, args)))
+        if ok and name in ("navegador", "pestanas", "ventanas", "abrir_app"):  # it has just got to an app with a guide
+            d = res.get("data") if isinstance(res.get("data"), dict) else {}
+            g = guias.para(" ".join(str(x or "") for x in (args.get("url"), args.get("ventana"), args.get("nombre"), d.get("title"), d.get("url"),
+                                                            str(res["text"])[:250] if name == "navegador" else "")), self._guias_de(task))
+            if g:
+                res["text"] = f"{res['text']}\n\n{g}"
         if ok and not task.wrap_up and task.source != "claude" and (
                 (name == "canal" and str(args.get("accion") or "escribir").lower().startswith("escrib"))
                 or (name == "terminal_escribir"
@@ -2610,7 +2677,9 @@ class Engine:
                 task.wrap_up = f"ya leíste {f} dos veces"  # paging through a file is not an answer
         igual = ""
         # the same look after an action is a new look (a checkbox ticked and unticked reads the same page twice)
-        fp = f"{repeats.get('__gen', 0)}|{name}:{hash(str(res.get('text', ''))[:4000])}"
+        # (and another object of the same action is another thing done: three mails to the bin)
+        otra = same if self._cambia(name, args) else ""
+        fp = f"{repeats.get('__gen', 0)}|{name}{otra}:{hash(str(res.get('text', ''))[:4000])}"
         task.results[fp] = task.results.get(fp, 0) + 1
         if task.results[fp] >= 2 and self._tool_class(name, args) != "hands":
             if task.results[fp] > 2:
@@ -2735,8 +2804,12 @@ class Engine:
             return
         acts = task.actions[-8:] + ([extra] if extra else [])
         note = f"\n(registro interno, no lo repitas: {how}" + (f"; hice: {'; '.join(acts)}" if acts else "") + ")"
-        said = task.text + (f" (luego corrigió: «{'»; «'.join(task.fixes[-3:])}»)" if task.fixes else "")
+        # what he said to it that it never got to read (cancelled, failed or still queued) is his too
+        fixes = task.fixes + [x for k, x in list(task.inbox.queue) if k != "rutina"]
+        said = task.text + (f" (luego corrigió: «{'»; «'.join(fixes[-3:])}»)" if fixes else "")
         with self.hist_lock:
+            if not self.last_turn:
+                self._seed_history()  # a queued one cancelled before any turn ran must not replace what came before
             self.history.append({"role": "user", "content": said + note})
             self.history.append({"role": "assistant", "content": answer})
             if len(self.history) > HISTORY_MAX:

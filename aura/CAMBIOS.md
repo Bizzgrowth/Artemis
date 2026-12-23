@@ -1,9 +1,57 @@
-# Cambios de Aura
+# Cambios de Artemis
 
-Lo que cambió en Aura, lo más reciente arriba. Aura lo lee con su herramienta `novedades` para saber qué
+Lo que cambió en Artemis (hasta la 1.11 se llamó Aura), lo más reciente arriba. Ella lo lee con su herramienta `novedades` para saber qué
 puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). Quien cambie el código
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
+
+## 2.4.0 · 2026-12-23
+- [nombre] Me llamo Artemis también en Windows: en pantalla, al hablar y en lo que escribo. Si me dices «Aura» también contesto. Tus datos, claves y accesos siguen donde estaban.
+- [aura] Lo de Linux 2.2.0–2.3.1 (las secciones «Linux» de abajo) está ya en el mismo código para Linux y Windows: mi nombre por cómo suena, dictado en vivo, guías por app, consolas web que contestan, papelera de Gmail por lotes, respuestas que no se mezclan y la voz que se calla de verdad.
+- [terminal] «Escríbele a Claude que mueva las tareas a en curso» le llega como un mensaje para él («mueve las tareas a en curso»), nunca tu frase entera con la orden que era para mí: si me sale tu frase tal cual, no la escribo y la redacto. Si quieres tus palabras exactas, dímelo.
+- [permisos] Una petición, una pregunta: si ya me dijiste que sí a algo de la misma clase en esa petición, no te lo vuelvo a preguntar en cada intento. Mirar una terminal no pide permiso, y escribirle a la IA de una terminal cuenta igual que escribirle a un agente. Pagos, claves y borrar para siempre se preguntan siempre.
+- [terminal] Reconozco las terminales donde corre Claude Code aunque use otra cuenta (otra carpeta de configuración) y con el título que tú le pusiste.
+- [navegador] Mi extensión 1.5.3 junta la 1.5.2 de Linux (espera la respuesta de una consola web ocupada, escribe las frases de una vez) con la de Windows (dice qué apareció tras la acción).
+- [oído] En Windows el dictado en vivo usa Chrome o Edge en segundo plano, sin ventana, y se cierra conmigo.
+- [navegador] Al escribir un archivo en una página nunca tomo claves ni perfiles (.ssh, .config, .claude…), también con rutas de Windows.
+
+## 2.3.1 · 2026-12-23 · Linux
+- [idioma] Contesto en el idioma en que me hablan aunque la frase lleve el nombre de un programa: «draw a circle in Blender» me sonaba a inglés solo a medias y contestaba en español.
+
+## 2.3.0 · 2026-12-23 · Linux
+- [apps] Una guía puede preguntarle al propio programa qué cambió desde que se escribió («al dia: orden» en su segunda línea): así sigo a un programa que crece cada día sin que nadie reescriba la guía.
+- [navegador] En una página con línea de comandos espero su respuesta aunque esté ocupada (hasta 6 s) y, si no llega, no repito la orden: antes podía hacerla dos veces (extensión 1.5.2).
+
+## 2.2.3 · 2026-12-23 · Linux
+- [ventanas] Cuando me reinicio sola ya no abro mi menú encima de lo que estés haciendo.
+- [navegador] Si me pides algo en una página que se está abriendo, espero a que me pueda contestar en vez de fallar (extensión 1.5.1).
+
+## 2.2.2 · 2026-12-23 · Linux
+- [cerebro] Sé siempre qué versión soy y, si no se me oye, por qué (sin saldo, voz apagada), sin tener que mirarlo.
+
+## 2.2.1 · 2026-12-23 · Linux
+- [voz] «Leer las respuestas en voz alta» en Ajustes ya me calla de verdad, también a media frase; antes no hacía nada.
+
+## 2.2.0 · 2026-12-23 · Linux
+- [nombre] Me llamo Artemis. Me reconozco por cómo suena («arte mis», «Artemiss»), en cualquier idioma, y ya no confundo mi nombre con «ahora» o «Laura». Si dices «Aura» también contesto.
+- [oído] Ves tus palabras mientras hablas y el texto está listo casi al callarte, también en frases largas. Usa el reconocimiento de Google Chrome, gratis; se apaga en Ajustes («Escribir en vivo lo que digo»).
+- [oído] Sin ese dictado, una frase larga ya no se transcribe entera en cada pausa: sale antes y sin perder trozos.
+- [oído] «Claude» ya no se me convierte en «Cloud», ni un «hola, sí» en el nombre de alguien.
+- [conversación] Si preguntas algo mientras te contesto, no corto la respuesta anterior: oyes las dos. Y contesto a lo que me comentas sin decir mi nombre justo después de hablar.
+- [ventanas] «Vamos a la terminal», «llévame al navegador» o «no lo estoy viendo» te la ponen delante, también si pides algo más en la misma frase.
+- [gmail] Mando a la papelera todos los correos de una búsqueda de una vez (hasta 5000) y puedo recuperarlos.
+- [voz] Si estoy callada sé decirte por qué: lectura apagada, altavoz silenciado o sin saldo.
+- [navegador] Escribo las frases de una vez, como un teclado de móvil: en una línea de comandos web ya no se me parte la orden en cada espacio.
+- [navegador] Veo lo que la página me contesta (errores, avisos, la respuesta de una consola) sin tener que volver a leerla entera.
+- [navegador] Puedo escribir en una página el contenido de un archivo, entero o línea a línea con Enter (`navegador escribir`, `archivo=`). Claves y secretos, nunca.
+- [guías] Aprendo a usar una app concreta con una guía: un texto en `~/.local/share/aura/guias/` cuya primera línea dice `cuando: Nombre de la app`. La leo solo cuando trabajo en esa app.
+- [mejoras] Al juntar dos mejoras, la segunda comprobación ya no puede dar por bueno el código anterior.
+- [privacidad] El menú dice la verdad de tu voz: a Google con el dictado en vivo, a Gemini, o solo en este ordenador.
+- [mejoras] Si comentas algo de mis automejoras («me parece increíble verlas») ya no lo tomo por un pedido ni gasto una mejora en ello; solo si me lo pides («automejórate», «haz una automejora de…»), y una sola vez.
+- [conversación] Si me comentas algo sin pedirme nada, te contesto en vez de quedarme callada, también si no dices mi nombre y sigues la charla. En una llamada sigo en silencio.
+- [conversación] Con varias peticiones abiertas a la vez ya no se pierden ni se mezclan los bloques: cada respuesta queda entera en la suya (también la que no llego a decir en voz alta), lo que cancelas en cola se recuerda, y tras reiniciarme no entran en la charla las mejoras ni lo que no era para mí.
+- [sonido] «Pausa el vídeo de YouTube» mientras ves otro vídeo pausa el de YouTube y no el que tienes delante.
+- [sonido] Puedes decir qué es en vez de su título: «silencia la reunión», «calla la llamada», «pausa la música» (si suenan varias, todas), en cualquier idioma.
 
 ## 2.2.0 · 2026-12-23
 - [aura] Todo lo que aprendí en Linux de la 1.0.13 a la 2.1.0 (las secciones «Linux» de abajo) está ya en el mismo código para Linux y Windows. Lo que en Windows funciona distinto va en estas líneas.

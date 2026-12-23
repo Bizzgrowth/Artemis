@@ -5,7 +5,7 @@ Paquete a subir: `aura/browser_ext/dist/aura-navegador-chrome-web-store.zip`
 
 ## Datos de la ficha
 - **Nombre:** Artemis navegador · BizzGrowth (sale del manifest)
-- **Resumen (máx. 132):** Conecta tu navegador con Artemis, la asistente de voz de escritorio de BizzGrowth. Todo ocurre en tu PC: no envía datos a servidores.
+- **Resumen (máx. 132):** Conecta tu navegador con Artemis, la asistente de voz de escritorio de BizzGrowth. Todo ocurre en tu PC: nada va a servidores.
 - **Categoría:** Productividad → Herramientas
 - **Idioma principal:** Español (añadir Inglés con la traducción de abajo)
 - **Sitio web:** https://bizzgrowth.co

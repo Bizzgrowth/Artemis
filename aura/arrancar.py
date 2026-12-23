@@ -134,6 +134,7 @@ def supervisar() -> int:
                 return 1
             with open(LOG, "a", encoding="utf-8") as log:
                 log.write(f"supervisor: Artemis se cayó (código {rc}), la arranco de nuevo\n")
+            os.environ["AURA_MENU"] = "0"  # back after a crash: her menu stays closed
             time.sleep(2)
     finally:
         for p in (PID_SUP, PID_APP):

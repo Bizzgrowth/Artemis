@@ -8,7 +8,7 @@
     "description": "Nombre corto (donde no cabe el largo)."
   },
   "extDescription": {
-    "message": "Conecta tu navegador con Artemis, la asistente de voz de escritorio de BizzGrowth. Todo ocurre en tu PC: no envía datos a servidores.",
+    "message": "Conecta tu navegador con Artemis, la asistente de voz de escritorio de BizzGrowth. Todo ocurre en tu PC: nada va a servidores.",
     "description": "Descripción corta del manifiesto (132 caracteres como mucho)."
   }
 }

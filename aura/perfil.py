@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import nombre  # noqa: E402
 import rutas  # noqa: E402
 
 DIR = rutas.CONFIG
@@ -38,11 +39,11 @@ def load() -> dict:
 def identidad() -> str:
     d = load()
     emp = d.get("empresa") or ""
-    s = f"Eres Artemis, asistente de escritorio{' de ' + emp if emp else ''}."
+    s = f"Eres {nombre.NOMBRE}, asistente de escritorio{' de ' + emp if emp else ''}."
     if emp:
         s += f" Al presentarte di que eres de {emp}."
     if d["creadores"]:
-        # the names are NOT in the prompt: a line telling the model «only when asked» was ignored (20/12,
+        # the names are NOT in the prompt: a line telling the model «only when asked» was ignored (
         # she named them in every self-introduction). She looks them up only when asked: aura_diagnostico origen
         s += " Si te preguntan quién te creó o te dirige, míralo con aura_diagnostico que=origen."
     s += f" Tu propio proyecto (tu código) está en {HOME_DIR}."

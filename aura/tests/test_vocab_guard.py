@@ -1,19 +1,19 @@
-"""The cloud transcriber's vocab hint must not swap a word the local transcript heard (20/12 11:32: «Dani»
-came back as «Dayanne», a name in the hint list, and she talked about the wrong person)."""
+"""The cloud transcriber's vocab hint must not swap a word the local transcript heard («Dani»
+came back as «Daniela», a name in the hint list, and she talked about the wrong person)."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aura_app import vocab_guard  # noqa: E402
 
-V = "Artemis, Claude Code, Jonathan Contreras, Dayanne Rojas, BizzGrowth, Brave"
+V = "Artemis, Claude Code, Martín Cárdenas, Daniela Ruiz, BizzGrowth, Brave"
 cases = [
-    ("Ok, cierra esa pestaña y devuélvete al vídeo de Dayanne que ya lo tenemos abierto.",
+    ("Ok, cierra esa pestaña y devuélvete al vídeo de Daniela que ya lo tenemos abierto.",
      "Okay, ah, Artemis, cierra esa vesta, esa pestaña y devuélvete al vídeo de Dani, que ya lo tenemos abierto.",
      "vídeo de Dani que"),
-    ("Escríbele a Dayanne Rojas", "Escríbele a Dayanne Rojas", "Dayanne Rojas"),  # really said: kept
+    ("Escríbele a Daniela Ruiz", "Escríbele a Daniela Ruiz", "Daniela Ruiz"),  # really said: kept
     ("abre Brave", "abre brave", "abre Brave"),
-    ("play the video from Dayanne", "play the video from Danny", "from Danny"),
+    ("play the video from Daniela", "play the video from Danny", "from Danny"),
     ("Hola Artemis", "", "Hola Artemis"),  # no local transcript: untouched
 ]
 fails = 0

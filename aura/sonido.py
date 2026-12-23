@@ -526,7 +526,7 @@ def actuar(op: str, q: str = "", app: str = "", val=None, solo=None) -> dict | N
     suenan = [f for f in fs if f["suena"]]
     if not ts:
         if not why:
-            why = f"No encuentro «{q}» en ninguna pestaña ni app con sonido."
+            why = f"Ningún título ni app dice «{q}»: no toqué nada. Si no nombró una en concreto («el vídeo»), es la que tiene a la vista: actual. Si es otra, repite con su nombre. Si encajan varias (una app de música y una mezcla son música las dos), todas: una llamada por cada una, a la vez."
             if not suenan or any(f["tipo"] == "navegador" and not f["nav"]["con_ext"] for f in suenan):
                 return None  # a browser without the extension: its tabs are known elsewhere (session files)
         elif op in ("play", "seek"):
@@ -560,5 +560,5 @@ def actuar(op: str, q: str = "", app: str = "", val=None, solo=None) -> dict | N
 
 
 def _siguen(fs: list[dict]) -> str:
-    return "" if not fs else "\nSigue sonando: " + "; ".join(_di(f, False) + (f" ({f['app']}:{f['tab']})" if f["tipo"] == "pestana" else "") for f in fs[:4]) + (
-        f" (+{len(fs) - 4})" if len(fs) > 4 else "") + "."
+    return "" if not fs else "\nSigue sonando: " + "; ".join(_di(f, False) + (f" ({f['app']}:{f['tab']}{', a la vista' if f['delante'] or f.get('foco') else ''})" if f["tipo"] == "pestana" else "") for f in fs[:8]) + (
+        f" (+{len(fs) - 8})" if len(fs) > 8 else "") + "."

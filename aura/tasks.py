@@ -94,6 +94,7 @@ class Task:
     t_first: float = 0.0  # monotonic time of the first LLM token (latency report)
     parent: str | None = None  # a part of another task's request (paralelo): its answer goes to the parent
     named: bool = False  # he called her by name (cut from text): it is for her, never [ignorar]
+    aprobadas: set = field(default_factory=set)  # categories he already said yes to in this task: not asked again
     reaped: bool = False  # ended by the reaper (cancelled but its thread did not come back in time)
     t0: float = field(default_factory=time.monotonic)
     started: float = 0.0
@@ -571,14 +572,17 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
     lab = _fold(label)
     if name in READ_TOOLS:
         return "lectura"
+    if name == "terminal_escribir" and lab.startswith("ia:"):
+        return "agente"  # a message to the AI (Claude Code…) running in that terminal, as agente_terminal decir
     if name in ("comando", "terminal_escribir"):
         cat = classify_command(str(a.get("comando") or a.get("texto") or ""), safe_cmd)
         if name == "comando" and _fold(str(a.get("admin") or "")) in ("si", "true", "1", "yes") \
                 and cat in ("comando", "comando_lectura"):
             cat = "ajustes_sistema"  # as administrator: a system change, whatever the command
         return cat
-    if name == "agente_terminal":
-        return "agente"
+    if name == "agente_terminal":  # reading what an agent's terminal shows changes nothing
+        return "lectura" if act.startswith(("ver", "list", "leer", "estado")) or \
+            _fold(str(a.get("modo") or "")).startswith(("ver", "list", "leer", "estado")) else "agente"
     if name in SELF_TOOLS:
         return "automodificacion"
     if name == "mejora":

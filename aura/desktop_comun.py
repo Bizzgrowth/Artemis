@@ -34,6 +34,61 @@ def yes(v) -> bool:
     return str(v or "").strip().lower() in ("si", "sí", "true", "1", "yes", "y")
 
 
+# ------------------------------------------------------------------ a message for someone else, never his order to her
+def _plano(t: str) -> list[str]:
+    import unicodedata
+    t = unicodedata.normalize("NFD", (t or "").lower())
+    return re.findall(r"\w+", "".join(c for c in t if unicodedata.category(c) != "Mn"))
+
+
+def copia_su_frase(texto: str, dicho: str = "", recientes=None) -> str:
+    """His own sentence to her, typed whole as the message for someone else: the sentence it repeats, else "".
+    «escríbele a Norte en la terminal de Claude que mueva las tareas a en curso» reached Claude word for word, order
+    to her included (23/12), instead of «mueve las tareas a en curso». By shape, in any language: the text holds
+    almost all of one of his recent sentences AND opens the way that sentence opens (a relayed message drops the part
+    that was for her). recientes: his sentences (tests); else his last ones from the store."""
+    try:
+        import nombre  # noqa: PLC0415
+        quita = nombre.sin_nombre  # «Artemis, …» at the start is the call, not the sentence
+    except Exception:  # noqa: BLE001
+        quita = lambda s: s  # noqa: E731
+    t = _plano(quita(texto))
+    if len(t) < 6:
+        return ""
+    frases = [dicho] if dicho else []
+    if recientes is None:
+        try:
+            import store  # noqa: PLC0415
+            frases += [r["text"] for r in store.query(
+                "SELECT text FROM events WHERE kind = 'utterance' AND ts > ? ORDER BY id DESC LIMIT 12",
+                (time.time() - 300,), fresh=False)]
+        except Exception:  # noqa: BLE001
+            pass
+    else:
+        frases += list(recientes)
+    import difflib  # noqa: PLC0415
+    for f in frases:
+        u = _plano(quita(str(f or "")))
+        if len(u) < 6 or t[:3] != u[:3]:
+            continue
+        m = difflib.SequenceMatcher(None, u, t, autojunk=False)
+        if sum(b.size for b in m.get_matching_blocks()) >= 0.85 * len(u):
+            return str(f)
+    return ""
+
+
+def no_copies(texto: str, dicho: str = "", literal=None) -> dict | None:
+    """The refusal when texto is his sentence to her (copia_su_frase), unless he asked for it word for word."""
+    if yes(literal):
+        return None
+    f = copia_su_frase(texto, dicho)
+    if not f:
+        return None
+    return R(f"No lo escribí: es su frase tal cual, con lo que te pedía a ti («{f[:90]}»). Escribe solo el mensaje "
+             "para quien lo recibe, redactado para él (lo que debe hacer, en segunda persona). Si él pidió su frase "
+             "literal, repite con literal=si.", False)
+
+
 # ------------------------------------------------------------------ what an action left on screen (read back)
 def cambio_visible(antes: list | None, despues: list | None) -> str:
     """What a press changed in its window's fields and labels, as ' («Pantalla» dice ahora «12+2»)', or ''.
@@ -129,8 +184,8 @@ SPECS: dict[str, tuple[str, dict]] = {
     "portapapeles": ("Lee o copia (texto) el portapapeles.", P(texto="?")),
     "comando": ("Comando bash; si cambia algo pide confirmación; admin=si como administrador.",
                 P(comando="", carpeta="?", timeout="?", admin="?")),
-    "terminal_escribir": ("Teclea una orden en la terminal que el usuario nombró (+Intro); no mensajes a quien te "
-                          "programa (canal).", P(texto="", ventana="", enter="?no")),
+    "terminal_escribir": ("Teclea en la terminal que él nombró (+Intro); a su IA, el mensaje para ella, no su frase. "
+                          "No a quien te programa (canal).", P(texto="", ventana="", enter="?no")),
 }
 
 # For the scheduler: "hands" = needs the keyboard/mouse/focus (one task at a time); "read" = can run in

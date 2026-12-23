@@ -19,10 +19,33 @@ import time
 from pathlib import Path
 
 ROOT = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+_ROOT0 = ROOT
+OTRAS_CUENTAS = True  # also the other accounts' folders (raices); tests that build their own turn it off
+
+
+def raices() -> list[Path]:
+    """Every Claude Code config's projects folder: the default one, CLAUDE_CONFIG_DIR, and the other accounts kept
+    side by side (a terminal started with its own CLAUDE_CONFIG_DIR, e.g. ~/Documents/<cuenta>/.claude-config): the
+    Claude of a terminal wrote to one of those and she did not know it was Claude (23/12)."""
+    if ROOT != _ROOT0 or not OTRAS_CUENTAS:
+        return [ROOT]  # one folder given on purpose (tests)
+    h, out = Path.home(), [ROOT]
+    for pat in (".claude*/projects", "*/.claude*/projects", "Documents/*/.claude*/projects"):
+        try:
+            out += sorted(h.glob(pat))
+        except OSError:
+            pass
+    seen, uniq = set(), []
+    for r in out:
+        k = os.path.normcase(str(r))
+        if k not in seen and r.is_dir():
+            seen.add(k)
+            uniq.append(r)
+    return uniq
 RECENT_S = 6 * 3600
 EVERY_S = 20
 TAIL = 512 * 1024
-TITLE = re.compile(r'"aiTitle"\s*:\s*"((?:[^"\\]|\\.)*)"')
+TITLE = re.compile(r'"(?:aiTitle|customTitle)"\s*:\s*"((?:[^"\\]|\\.)*)"')  # customTitle: newer versions
 CWD = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
 
 _por_titulo: dict[str, str] = {}
@@ -53,10 +76,12 @@ def _leer(f: Path, desde: int, n: int) -> str:
 def escanear() -> dict[str, str]:
     """title key -> folder, for the sessions written to recently. Any thread except GTK's."""
     ahora, m = time.time(), {}
-    try:
-        files = list(ROOT.glob("*/*.jsonl"))
-    except OSError:
-        files = []
+    files = []
+    for root in raices():
+        try:
+            files += list(root.glob("*/*.jsonl"))
+        except OSError:
+            pass
     for f in files:
         try:
             st = f.stat()
@@ -125,20 +150,21 @@ def _abierta(f: Path) -> dict | None:
 
 def vivas() -> list[dict]:
     """The Claude Code sessions people have open (not the jobs Artemis runs), the last used first."""
-    out = [d for d in map(_abierta, (ROOT.parent / "sessions").glob("*.json")) if d and d.get("kind", "interactive") in ("interactive", "bg")
+    out = [d for d in map(_abierta, (f for r in raices() for f in (r.parent / "sessions").glob("*.json"))) if d and d.get("kind", "interactive") in ("interactive", "bg")
            and str(d.get("entrypoint") or "cli") == "cli"]
     return sorted(out, key=lambda d: -float(d.get("updatedAt") or 0))
 
 
 def de_pid(pid: int) -> dict | None:
     """The session of that process, or None."""
-    return _abierta(ROOT.parent / "sessions" / f"{int(pid)}.json")
+    return next((d for d in (_abierta(r.parent / "sessions" / f"{int(pid)}.json") for r in raices()) if d), None)
 
 
 def ultimo(sesion: str) -> dict:
     """{"pidio", "dijo"}: the last thing somebody wrote to that session and the last thing it answered."""
     out = {"pidio": "", "dijo": ""}
-    f = next(iter(ROOT.glob(f"*/{sesion}.jsonl")), None) if re.fullmatch(r"[\w-]+", sesion or "") else None
+    f = next((g for r in raices() for g in r.glob(f"*/{sesion}.jsonl")), None) if re.fullmatch(r"[\w-]+", sesion or "") \
+        else None
     if f is None:
         return out
     n = f.stat().st_size

@@ -77,7 +77,7 @@ check("lo que el PC oyó (sin nube) y no es eco ni lejano: pasa",
       dr("abre YouTube.", local="abre YouTube.", stt="local", db=-20.0, his_db=-18.0) == "")
 
 # ------------------------------------------------------------------ her name, also as Canary writes it
-check("«Oye, ahora, …» de Canary cuenta como su nombre", voice.is_named("Oye, ahora, ¿por qué no te escucho?"))
+check("«Oye, arte mis, …» cuenta como su nombre, por cómo suena", voice.is_named("Oye, arte mis, ¿por qué no te escucho?"))
 check("«Ahora abre Chrome» no es su nombre", not voice.is_named("Ahora abre Chrome."))
 check("su nombre en el texto local aunque la nube lo cambie",
       voice.is_named("Okay, ahora pausa.", "Okay, Artemis, pausa."))

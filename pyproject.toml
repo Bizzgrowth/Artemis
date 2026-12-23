@@ -1,6 +1,6 @@
 ﻿[project]
 name = "aura"
-version = "2.2.0"
+version = "2.4.0"
 description = "Artemis, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
 readme = "README.md"
 license = { file = "LICENSE" }

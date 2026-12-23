@@ -60,6 +60,8 @@ def caso(name: str) -> None:
         if name == "arranque":
             time.sleep(3)
 
+        n = [0]
+
         def stt(pcm):
             s = len(pcm) / 32000
             if name == "lento":
@@ -68,7 +70,8 @@ def caso(name: str) -> None:
             if name in ("reposo", "tos"):
                 return ""
             if name == "trozos":
-                return "" if s > 4.8 else "una orden."
+                n[0] += 1  # each piece says something else: the pieces are joined, not said twice
+                return "" if s > 4.8 else f"una orden {n[0]}."
             return "abre la carpeta de descargas"
         return None if solo else stt
     stt_models.ear_model = modelo
@@ -88,7 +91,7 @@ def caso(name: str) -> None:
             def close(self): pass
         ew.CloudSTT._conn = lambda self: (C(), False)
     f = tempfile.mktemp(suffix=".wav")
-    frases = {"trozos": ["Listo, mira la página ahora mismo.", "Dale en el botón de desactivar.", "Y luego revisa la anterior."],
+    frases = {"trozos": ["Listo mira la página ahora mismo dale en el botón de desactivar y luego revisa la anterior que te dije esta mañana.", "Y luego revisa la siguiente."],
               "saldo": ["Abre la carpeta de descargas."]}.get(name, ["Artemis, abre la carpeta de descargas."])
     if name == "tos":
         with wave.open(f, "wb") as o:

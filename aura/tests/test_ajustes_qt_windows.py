@@ -255,6 +255,22 @@ r = by.get("Pararla con la tecla Escape")
 check("escape: the switch, on by default", r is not None and r["w"].get_active())
 interfaz.cambiar(r, "no")
 check("escape: off is saved", app.settings["escape_para"] is False)
+
+# «Leer las respuestas en voz alta» (Linux 2.2.1): the key her voice really reads, and off hushes what sounds
+import tts  # noqa: E402
+r = by.get("Leer las respuestas en voz alta")
+v = tts.Speaker({}, app.settings, lambda on: None)
+check("voz: the switch, on, and she speaks", r is not None and r["w"].get_active() and v.enabled())
+interfaz.cambiar(r, "no")
+check("voz: off -> voice.enabled False, she is mute and stops at once",
+      app.settings["voice"]["enabled"] is False and not v.enabled() and "_calla_ya" in app.calls, app.settings.get("voice"))
+interfaz.cambiar(r, "si")
+check("voz: on again", v.enabled())
+# «Escribir en vivo lo que digo» (Linux 2.2.0): saved, and the ear told at once
+r = by.get("Escribir en vivo lo que digo")
+check("dictado: the switch, on by default", r is not None and r["w"].get_active())
+interfaz.cambiar(r, "no")
+check("dictado: off is saved and sent to the ear", app.settings["dictado_vivo"] is False and "_set_dictado" in app.calls)
 check("how to stop her, said", "Para detenerla: di «Artemis, para» o pulsa el botón de parar de su menú."
       in textos_de(win))
 

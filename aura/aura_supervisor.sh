@@ -35,5 +35,6 @@ while :; do
     [ $n -gt 5 ] && exit 1
     echo "supervisor: Artemis se cayó (código $rc), la arranco de nuevo" >> "$LOGDIR/gui.log"
     rotate
+    export AURA_MENU=0  # back after a crash: her menu stays closed
     sleep 2
 done

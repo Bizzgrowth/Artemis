@@ -997,3 +997,46 @@
 {"t": "no hables mientras comparto pantalla", "l": "speech_hush", "lang": "es"}
 {"t": "quédate callada un rato", "l": "speech_hush", "lang": "es"}
 {"t": "no hables, estoy en una llamada", "l": "speech_hush", "lang": "es"}
+{"t": "Artemis, para", "l": "cancel_all", "lang": "es"}
+{"t": "basta ya, Artemis", "l": "cancel_all", "lang": "es"}
+{"t": "párale ya, Artemis", "l": "cancel_all", "lang": "es"}
+{"t": "cancela todo, Artemis", "l": "cancel_all", "lang": "es"}
+{"t": "Artemis, stop", "l": "cancel_all", "lang": "en"}
+{"t": "Artemis, pare com isso", "l": "cancel_all", "lang": "pt"}
+{"t": "Artemis, abre el navegador", "l": "new_task", "lang": "es"}
+{"t": "Artemis, hazme un favor, abre el navegador", "l": "new_task", "lang": "es"}
+{"t": "hola Artemis, ¿cómo estás?", "l": "new_task", "lang": "es"}
+{"t": "hola, Artemis", "l": "new_task", "lang": "es"}
+{"t": "Artemis, necesito que le envíes el último mensaje a Claude", "l": "new_task", "lang": "es"}
+{"t": "Artemis, ¿qué agente delegaste y en qué estado está?", "l": "new_task", "lang": "es"}
+{"t": "Artemis, open the browser please", "l": "new_task", "lang": "en"}
+{"t": "hey Artemis, how are you?", "l": "new_task", "lang": "en"}
+{"t": "hello Artemis", "l": "new_task", "lang": "en"}
+{"t": "Artemis, abre o YouTube por favor", "l": "new_task", "lang": "pt"}
+{"t": "Artemis, ¿qué hora es?", "l": "time_q", "lang": "es"}
+{"t": "Artemis, what time is it right now?", "l": "time_q", "lang": "en"}
+{"t": "Artemis, que horas são agora?", "l": "time_q", "lang": "pt"}
+{"t": "Artemis, ¿qué día es?", "l": "date_q", "lang": "es"}
+{"t": "Artemis, what's today's date?", "l": "date_q", "lang": "en"}
+{"t": "muchas gracias, Artemis", "l": "thanks", "lang": "es"}
+{"t": "gracias, Artemis, eso es todo", "l": "thanks", "lang": "es"}
+{"t": "thank you so much, Artemis", "l": "thanks", "lang": "en"}
+{"t": "obrigada, Artemis", "l": "thanks", "lang": "pt"}
+{"t": "excelente trabajo, Artemis", "l": "praise", "lang": "es"}
+{"t": "bien hecho, Artemis", "l": "praise", "lang": "es"}
+{"t": "te quiero, Artemis", "l": "praise", "lang": "es"}
+{"t": "great work, Artemis", "l": "praise", "lang": "en"}
+{"t": "ótimo trabalho, Artemis", "l": "praise", "lang": "pt"}
+{"t": "Bien, hazme un favor Artemis, vete a la pestaña de Netflix.", "l": "new_task", "lang": "es"}
+{"t": "Eh listo Artemis, ahora sí es que puedes cliquear en la parte donde dice Gmail que está al lado de Imágenes.", "l": "new_task", "lang": "es"}
+{"t": "Artemis, hola, ¿puedes abrir mi navegador Brave, please?", "l": "new_task", "lang": "es"}
+{"t": "Artemis, ¿puedes abrir mi navegador, please?", "l": "new_task", "lang": "es"}
+{"t": "Artemis, entonces envíale el último mensaje.", "l": "new_task", "lang": "es"}
+{"t": "Artemis, hola, del encargo que te mandé de la tarea, ¿qué modelo mandaste a hacer?", "l": "new_task", "lang": "es"}
+{"t": "Hola, Artemis, ¿qué tal? ¿Cómo estás?", "l": "new_task", "lang": "es"}
+{"t": "Artemis, hola, Artemis.", "l": "new_task", "lang": "es"}
+{"t": "vale, Artemis, pero necesito que me confirmes que ambos se comunican", "l": "new_task", "lang": "es"}
+{"t": "Artemis, me voy a dormir ahora, ¿ya sabes por qué canal te vas a comunicar con Claude?", "l": "new_task", "lang": "es"}
+{"t": "Oye Artemis, ¿por qué no puedes hablar otra vez? ¿Qué pasó?", "l": "new_task", "lang": "es"}
+{"t": "Artemis, no puedes hablar otra vez, ¿qué pasó?", "l": "new_task", "lang": "es"}
+{"t": "Hola, Artemis, cuéntame ¿quién eres?", "l": "new_task", "lang": "es"}

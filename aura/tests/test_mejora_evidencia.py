@@ -69,7 +69,7 @@ for _ in range(2):
 check("still broken with the new code: proposed", reason() is not None)
 tool("grok-bot", True, f"ok: Elementos de {WIN}:\n[1] botón «Artemis»")
 
-# his corrections (m13, 21/12: «me corrigió 37 veces» were 12 said to older versions, most of them next steps)
+# his corrections («me corrigió 37 veces» were 12 said to older versions, most of them next steps)
 import intent  # noqa: E402
 import memory  # noqa: E402
 
@@ -118,5 +118,34 @@ for said, want in (("No, ya está bien, por favor, revisa tus cambios", 0), ("No
     store.event("route", {"intent": "new_task", "text": said}, said)
     check(f"said with nothing running, {'a' if want else 'not a'} correction: «{said}»", count() - n == want, count() - n)
     n = count()
+
+# asking for an improvement is not the same as talking about them («me parece increíble» was launched as a job)
+HABLA = ("lo que yo te estaba diciendo ahora era que del tus automejoras, es decir, que me parece supercurioso ver desde la "
+         "oficina cómo discutías con Claude. Me parece increíble.",
+         "Guau, en serio, ahora tienes auto mejoras que se autovalidan.",
+         "Te acabas de mandar automejorar y me acabas de decir lo contrario.",
+         "¡Guau! ¿Ahora te puedes automejorar sin que yo te lo pida?",
+         "¿cuál es tu IA por defecto cuando tienes que automejorarte?",
+         "no te estoy diciendo ahora de la auto mejora que te mandé a su momento, ¿recuerdas cuál fue?",
+         "no quiero que te automejores mientras grabo", "¿cómo va la automejora?")
+PIDE = ("revisa los logs de los últimos 10 mensajes para que puedas hacer tu automejora", "automejórate", "Artemis, mejórate",
+        "auto mejórate con eso", "quiero que te automejores", "haz una automejora de la voz", "mándate a automejorar",
+        "necesito que hagas una automejora", "deberías poder abrir eso", "arréglate", "aprende a usar MiCad")
+for t in HABLA:
+    check(f"only talks about it: «{t[:60]}»", not mejoras.RX_EXPLICIT.search(t), mejoras.RX_EXPLICIT.search(t))
+for t in PIDE:
+    check(f"asks for it: «{t[:60]}»", bool(mejoras.RX_EXPLICIT.search(t)))
+time.sleep(0.05)
+edited(0)
+time.sleep(0.05)
+store.event("startup", {}, "Artemis arranca")  # the corrections above are no longer pending
+store.event("utterance", {}, HABLA[0])
+check("a remark starts no improvement", reason() is None, reason())
+store.event("utterance", {}, "Artemis, automejórate con lo de la voz")
+check("a request does", (reason() or "").startswith("el usuario lo pidió"), reason())
+store.tool("t9", "mejora", {"accion": "lista"}, {"text": "m1", "ok": True})
+check("looking at the list is not doing it", reason() is not None)
+store.tool("t9", "mejora", {"accion": "iniciar", "pedido": "la voz"}, {"text": "Empecé la mejora", "ok": True})
+check("she already sent it when he asked: not paid for twice", reason() is None, reason())
 print("FAILS:", fails)
 sys.exit(bool(fails))

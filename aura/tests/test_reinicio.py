@@ -28,7 +28,8 @@ def check(name, ok, extra=""):
 
 
 runs, said, clock = [], [], [1000.0]
-gui.subprocess = types.SimpleNamespace(Popen=lambda a, **k: runs.append(a), DEVNULL=-3)
+menus = []  # AURA_MENU of each restart: her menu only comes back if it was open
+gui.subprocess = types.SimpleNamespace(Popen=lambda a, **k: (runs.append(a), menus.append((k.get("env") or {}).get("AURA_MENU"))), DEVNULL=-3)
 gui.time = types.SimpleNamespace(**{k: getattr(time, k) for k in dir(time) if not k.startswith("_")})
 gui.time.monotonic = lambda: clock[0]
 gui.log_task = lambda *a, **k: None
@@ -46,7 +47,7 @@ class Fake:
         self.speaking_now = self.voice_speaking = False
         self.confirm_current, self.conversation_until, self.asked = None, 0.0, []
         self.companion = types.SimpleNamespace(say=lambda t: None)
-        self.pop = types.SimpleNamespace(engine_note=types.SimpleNamespace(set_text=lambda t: None))
+        self.pop = types.SimpleNamespace(get_visible=lambda: False, engine_note=types.SimpleNamespace(set_text=lambda t: None))
 
     def _cintillo_vivo(self):
         return self.leyendo
@@ -100,6 +101,7 @@ if MEJORA_POR_REINICIO:
     check("nobody talks: restarts, once", len(runs) == 1 and runs[0][1].endswith("restart_aura.sh"), runs)
     a.tick(5)
     check("and does not repeat the order", len(runs) == 1, runs)
+    check("her menu was closed: it stays closed", menus == ["0"], menus)
 
     reinicio.al_arrancar()
     b = Fake()

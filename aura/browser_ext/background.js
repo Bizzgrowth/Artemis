@@ -399,7 +399,15 @@ async function toPage(tab, msg) {
     if (/^(click|landed|type|key|fill|upload)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
     try { await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }); }
     catch (e2) { throw new Error("esta página no permite leerla (interna o de la tienda)"); }
-    return await send();
+    // a page that is just opening changes its document under us: the message reached nobody, so it is given again
+    for (let i = 0; ; i++) {
+      try { return await send(); }
+      catch (e3) {
+        if (i > 7 || !/Receiving end|establish connection/i.test(String(e3 && e3.message))) throw i > 7 ? new Error("la página todavía está abriéndose: espera y repite") : e3;
+        await sleep(150);
+        await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }).catch(() => {});
+      }
+    }
   }
 }
 
@@ -467,6 +475,7 @@ async function ready(id, since, force, max = 7000, grace = 50) {
   const t2 = await B.tabs.get(id).catch(() => tab);
   const nt = born.filter(x => x.t >= since && x.id !== id).pop();
   return { media, ms: Date.now() - since, navigated, dialog: s.dialog || "", muts: s.muts || 0, added: s.added || "",
+    aviso: s.aviso || "", callada: !!s.callada,
     newTab: made >= since, newId: nt ? nt.id : null, dl: dlAt >= since, title: short(t2 && t2.title, 70), url: short(t2 && t2.url, 90) };
 }
 const yes = v => /^(si|sí|true|1|yes)$/i.test(String(v === undefined || v === null ? "" : v));
@@ -485,9 +494,11 @@ function done(r, rd, extra, act) {
   const verdict = !act ? (rd.dialog ? " (hay dialogo abierto: lee)" : "")
     : ch.length ? " → cambió: " + ch.join(", ") : " → sin cambios" + (r.hint ? ": " + r.hint : "");
   delete r.hint;
-  const now = act && !rd.navigated && rd.added ? " | ahora: «" + rd.added + "»" : "";
+  const now = act && !rd.navigated && rd.added && !rd.aviso ? " | ahora: «" + rd.added + "»" : "";
   if (now) r._ahora = now;  // mirar() drops it when the page's view goes along
-  r.text = (extra || r.text || "") + verdict + now + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
+  r.text = (extra || r.text || "") + verdict + now + " · lista en " + secs(rd.ms) +
+    (act && rd.aviso ? " | la página dice: «" + rd.aviso + "»" : rd.callada ? " | la página está ocupada y aún no contesta: lo hará, no lo repitas" : "") +
+    (rd.media ? " | " + rd.media : "");
   return r;
 }
 
@@ -795,7 +806,7 @@ async function run(cmd, a) {
       }
       if (!fresh && (a.tab === undefined || a.tab === "")) {
         const key = site(url);
-        // the same HOST, not just the same company: mail.google.com is not «open» because a Google search is (20/12
+        // the same HOST, not just the same company: mail.google.com is not «open» because a Google search is (
         // 23:02). A bare domain (netflix.com) still matches the host it leads to.
         const want = host(url), goes = alias.get(want);
         const priv = w !== undefined && !!(await B.windows.get(w).catch(() => ({}))).incognito;  // private and normal never mix

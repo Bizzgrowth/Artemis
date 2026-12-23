@@ -558,7 +558,7 @@ def test_obsidian():
     (v / ".obsidian" / "secreto.md").write_text("no", "utf-8")
     nucleo.conectar("obsidian", carpeta=str(v))
     r = conectores.herramienta({"servicio": "obsidian", "accion": "buscar", "args": '{"q": "conectores"}'})
-    check("obsidian buscar: finds the note and the line, skips .obsidian", r["ok"] and "Proyectos/Aura.md" in r["text"]
+    check("obsidian buscar: finds the note and the line, skips .obsidian", r["ok"] and "Proyectos/Artemis.md" in r["text"]
           and "secreto" not in r["text"], r["text"])
     r = conectores.herramienta({"servicio": "obsidian", "accion": "crear", "args": {"titulo": "Compra", "texto": "pan"}})
     check("obsidian crear", r["ok"] and (v / "Compra.md").read_text("utf-8") == "pan")

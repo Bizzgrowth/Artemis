@@ -100,20 +100,31 @@ def sonando() -> tuple:
 def _autostart_path() -> Path:
     if WINDOWS:
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-        return base / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Aura.lnk"
+        return base / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Artemis.lnk"
     cfg = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return cfg / "autostart" / "aura.desktop"
 
 
+def _autostart_viejo() -> Path | None:
+    """The Startup shortcut of when she was called Aura (until 2.4): it still counts, and leaves when it is set."""
+    return _autostart_path().with_name("Aura.lnk") if WINDOWS else None
+
+
 def arranque_con_sesion() -> bool:
     """Does Artemis start when the user logs in?"""
-    return _autostart_path().exists()
+    viejo = _autostart_viejo()
+    return _autostart_path().exists() or bool(viejo and viejo.exists())
 
 
 def fijar_arranque_con_sesion(on: bool) -> bool:
     """Start Artemis at login (or not): a shortcut in the Startup folder on Windows, an XDG autostart entry on Linux.
     Returns the state it ended in."""
-    p = _autostart_path()
+    p, viejo = _autostart_path(), _autostart_viejo()
+    if viejo is not None:
+        try:
+            viejo.unlink()
+        except OSError:
+            pass
     if not on:
         try:
             p.unlink()
@@ -127,7 +138,7 @@ def fijar_arranque_con_sesion(on: bool) -> bool:
             crear_acceso(p, rutas.VENV / "Scripts" / "pythonw.exe", f'"{HERE / "arrancar.py"}"', rutas.ROOT,
                          HERE / "aura.ico")
         else:
-            p.write_text("[Desktop Entry]\nType=Application\nName=Aura\nComment=Asistente de voz\n"
+            p.write_text("[Desktop Entry]\nType=Application\nName=Artemis\nComment=Asistente de voz\n"
                          f'Exec="{HERE / "restart_aura.sh"}"\nIcon=aura\nTerminal=false\n'
                          "X-GNOME-Autostart-enabled=true\n", encoding="utf-8")
     except Exception:  # noqa: BLE001  (OSError, COM errors)

@@ -399,9 +399,54 @@ def gm_responder(c: Ctx, a: dict) -> str:
     return f"Respuesta enviada (id {j.get('id')})."
 
 
+LOTE = 1000  # Gmail's own limit of one batchModify
+TOPE = 5000  # mails moved by one order; it says so if there are more
+
+
+def _gm_ids(c: Ctx, q: str, tope: int = TOPE) -> tuple[list[str], bool]:
+    """The ids of every mail of a search, and whether there are more than «tope»."""
+    ids, pag = [], None
+    while len(ids) < tope and not _cancelado(c):
+        j = c.json("GET", f"{GM}/messages", params={"q": q, "maxResults": 500, "fields": "nextPageToken,messages/id",
+                                                    **({"includeSpamTrash": "true"} if re.search(r"\bin:(spam|trash)\b", q) else {}),
+                                                    **({"pageToken": pag} if pag else {})})
+        ids += [m["id"] for m in j.get("messages") or []]
+        pag = j.get("nextPageToken")
+        if not pag:
+            return ids, False
+    return ids[:tope], True
+
+
+def _gm_mover(c: Ctx, a: dict, pon: list, quita: list) -> tuple[int, bool]:
+    """id | ids | q: those mails, in as few calls as Gmail allows (one by one it took a minute for 40)."""
+    mas = False
+    if a.get("q"):
+        ids, mas = _gm_ids(c, str(a["q"]))
+    else:
+        ids = _lista(a.get("ids") or _req(a, "id", "ids"))
+    n = 0
+    for k in range(0, len(ids), LOTE):
+        if _cancelado(c):
+            return n, True
+        r = c.pedir("POST", f"{GM}/messages/batchModify",
+                    json_body={"ids": ids[k:k + LOTE], "addLabelIds": pon, "removeLabelIds": quita})
+        if not r.ok:
+            raise ErrorConector((f"Ya van {n}; después: " if n else "") + explica(r, "Gmail"))
+        n += len(ids[k:k + LOTE])
+    return n, mas
+
+
 def gm_papelera(c: Ctx, a: dict) -> str:
-    c.json("POST", f"{GM}/messages/{_req(a, 'id')}/trash")
-    return "Movido a la papelera de Gmail (se puede recuperar 30 días)."
+    n, mas = _gm_mover(c, a, ["TRASH"], ["INBOX"])
+    if not n:
+        return "Ningún correo coincide: no moví nada."
+    return (f"{n} a la papelera de Gmail (30 días para recuperarlos: accion=recuperar con lo mismo; con q, añádele "
+            "in:trash)." + (" Quedan más: repítelo para seguir." if mas else ""))
+
+
+def gm_recuperar(c: Ctx, a: dict) -> str:
+    n, mas = _gm_mover(c, a, ["INBOX"], ["TRASH"])
+    return f"{n} de vuelta en la bandeja." + (" Quedan más: repítelo." if mas else "")
 
 
 def gm_leido(c: Ctx, a: dict) -> str:
@@ -1128,7 +1173,8 @@ ACCIONES: dict[str, dict[str, tuple]] = {
         "borrador": ("cuenta_cambio", gm_borrador, "para, asunto, texto, cc?, responde_a?", "guarda un borrador"),
         "enviar": ("enviar", gm_enviar, "para, asunto, texto, cc? | borrador", "envía un correo o un borrador"),
         "responder": ("enviar", gm_responder, "id, texto", "responde a un correo"),
-        "papelera": ("papelera", gm_papelera, "id", "manda a la papelera"),
+        "papelera": ("papelera", gm_papelera, "id | ids | q (todos los de esa búsqueda, de una vez)", "a la papelera"),
+        "recuperar": ("cuenta_cambio", gm_recuperar, "id | ids | q (con in:trash)", "los saca de la papelera"),
         "marcar_leido": ("cuenta_cambio", gm_leido, "id", "marca como leído"),
     },
     "gcalendar": {

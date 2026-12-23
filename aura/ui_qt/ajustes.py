@@ -112,9 +112,11 @@ class Ajustes(QWidget):
         self.lay.addWidget(row)
         return row
 
-    def switch(self, text: str, key: str, after=None, sub: str = "") -> Interruptor:
+    def switch(self, text: str, key: str, after=None, sub: str = "", en: dict | None = None) -> Interruptor:
+        """en: the dict the key lives in (default the settings themselves; «voice» for the voice switch)."""
         app = self.app
-        sw = Interruptor(bool(app.settings[key]))
+        en = app.settings if en is None else en
+        sw = Interruptor(bool(en.get(key)))
         sw.setAccessibleName(text)
 
         def toggled(value):
@@ -124,7 +126,7 @@ class Ajustes(QWidget):
                 sw.set_active(not value)
                 sw.blockSignals(False)
                 return
-            app.settings[key] = value
+            en[key] = value
             app.save()
 
         sw.toggled.connect(toggled)
@@ -161,13 +163,28 @@ class Ajustes(QWidget):
         self.switch("Mostrar la gota", "show_buddy", lambda v: setattr(app.companion, "enabled", v))
         self.switch("Mostrar la gota también cuando está libre", "follow",
                     lambda v: setattr(app.companion, "follow", v), "Si está apagado, solo aparece mientras trabaja.")
+        voz = app.settings.setdefault("voice", {"provider": "gemini", "voice": "Zephyr", "enabled": True})
+        voz.setdefault("enabled", True)
+        # the setting she really reads (tts: voice.enabled); off also hushes what is sounding
+        def voz_cambia(on: bool) -> None:
+            if not on:
+                getattr(app, "_calla_ya", lambda: None)()
+
+        def dictado_cambia(on: bool) -> None:
+            getattr(app, "_set_dictado", lambda _on: None)(on)
+
+        self.switch("Leer las respuestas en voz alta", "enabled", voz_cambia, en=voz)
         app.settings["arranque_sesion"] = sistema.arranque_con_sesion()  # the real state, not a remembered one
         self.switch("Abrir Artemis al iniciar sesión", "arranque_sesion",
                     lambda v: sistema.fijar_arranque_con_sesion(v) == v, "Arranca sola cuando entras en tu cuenta.")
         self._cintillo()
         self._engine_voice()
         self.switch("Micrófono abierto", "open_mic", lambda v: app.set_open_mic(v),
-                    "Escucha siempre; tu voz se transcribe aquí")
+                    "Escucha siempre, sin pulsar nada")
+        app.settings.setdefault("dictado_vivo", True)
+        self.switch("Escribir en vivo lo que digo", "dictado_vivo", dictado_cambia,
+                    "Con el reconocimiento de Google Chrome, gratis: tu voz va a Google mientras hablas con ella, y los "
+                    "primeros 3 s de lo demás, para saber si la llamas. Apagado, se transcribe aquí y sale más tarde.")
         self.switch("Solo si empiezo con «Artemis»", "wake_word", lambda v: bucle.post(app._update_live) and None,
                     "Opcional, si el ruido o tus conversaciones lanzan tareas.")
         self.section("SEGURIDAD")

@@ -33,6 +33,8 @@ import proc_win  # noqa: E402
 import pty_win  # noqa: E402
 import self_tools as st  # noqa: E402
 import sesiones_claude as sc  # noqa: E402
+
+sc.OTRAS_CUENTAS = False  # only the folder this test builds, never his real sessions
 import terminal_ia as ti  # noqa: E402
 
 VENTANA = os.environ.get("VENTANA") == "1" or "--ventana" in sys.argv

@@ -1,4 +1,4 @@
-"""Hearing 1.6.0 (ported from Linux 1.0.10–1.0.12): her name by sound («Auda, …», «Hola, Laura»), a lone name,
+"""Hearing 1.6.0 (ported from Linux 1.0.10–1.0.12): her name by sound («Arte mis, …»), a lone name,
 short idle phrases confirmed with the cloud, what he said without her name in the last 2 minutes reaching the
 model as context, the LLM router never silencing a named request, and her voice retrying a Gemini 400 then moving
 to the next model / asking for the first sentence alone when only the slow voices are left. No network, no audio.
@@ -26,15 +26,15 @@ def check(name, ok, info=""):
 
 
 # ------------------------------------------------------------------ her name by sound (no word lists)
-for t in ("Artemis", "Oye Artemis.", "Hola, Laura.", "Eh, hola, Artemis"):
+for t in ("Artemis", "Oye Artemis.", "Arte mis.", "Eh, hola, Artemis"):
     check(f"lone name: {t!r}", voice.only_her_name(t))
-for t in ("Artemis, abre YouTube", "Ahora vamos a comer", "hola o", "Hola, ¿qué tal?", "Laurita ven"):
+for t in ("Artemis, abre YouTube", "Ahora vamos a comer", "hola o", "Hola, ¿qué tal?", "Laurita ven", "Hola, Laura."):
     check(f"not a lone name: {t!r}", not voice.only_her_name(t))
 check("«Eh, oye, Artemis, ¿conoces…?» opens with her name",
-      voice.opener_sounds_like_aura("Eh, oye, Artemis, ¿conoces Netflix?") > 0)
-check("«Auda, vamos a Netflix» opens with her name", voice.opener_sounds_like_aura("Auda, vamos a Netflix") == 4)
-check("a long first word is not an opener", voice.opener_sounds_like_aura("Buenísimo, Artemis") == -1)
-check("for_aura sees «Auda, …» (cloud cost gate)", voice.for_aura("Auda, vamos a Netflix", ""))
+      voice.calls_her("Eh, oye, Artemis, ¿conoces Netflix?") > 0)
+check("«Arte mis, vamos a Netflix» opens with her name, by its sound", voice.calls_her("Arte mis, vamos a Netflix") > 0)
+check("a long first word is not an opener", voice.calls_her("Buenísimo, Artemis") == -1)
+check("for_aura sees «Arte mis, …» (cloud cost gate)", voice.for_aura("Arte mis, vamos a Netflix", ""))
 check("the cloud saying only «Artemis» is never an invention",
       not voice.is_stt_hallucination("Artemis.", "", "Artemis, Brave"))
 

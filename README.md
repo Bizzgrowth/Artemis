@@ -45,7 +45,9 @@
 <h3 align="center">Rápida y barata</h3>
 
 <p align="center">
-  Usa las funciones del propio sistema en lugar de mirar capturas de pantalla, y la voz en la nube solo cuando le hablas a ella.
+  Usa las funciones del propio sistema en lugar de mirar capturas de pantalla, y no gasta en transcribir lo que no es para ella.<br>
+  La memoria, la búsqueda, la lectura de ventanas y la detección de voz corren en tu equipo.
+  <a href="docs/PRIVACIDAD.md">Qué sale de él y qué no</a>.
 </p>
 
 ---
@@ -56,8 +58,9 @@
 
 ```sh
 git clone https://github.com/Bizzgrowth/Aura.git
-cd Artemis
-aura/install.sh              # entorno del oído, modelos locales y lanzador del menú
+cd Aura
+aura/install.sh --comprobar  # qué falta; no cambia nada
+aura/install.sh --sistema    # lo instala todo (pide tu contraseña para los paquetes del sistema)
 $EDITOR .env                 # tus claves: al menos DEEPSEEK_API_KEY y GEMINI_API_KEY
 aura/restart_aura.sh         # o ábrela desde el menú: «Artemis»
 ```
@@ -66,7 +69,7 @@ aura/restart_aura.sh         # o ábrela desde el menú: «Artemis»
 
 ```powershell
 git clone https://github.com/Bizzgrowth/Aura.git
-cd Artemis
+cd Aura
 powershell -ExecutionPolicy Bypass -File aura\install.ps1   # entorno, modelos locales, navegador y menú Inicio
 notepad .env                                                  # tus claves: al menos DEEPSEEK_API_KEY y GEMINI_API_KEY
 ```
