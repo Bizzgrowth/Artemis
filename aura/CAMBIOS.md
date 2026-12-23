@@ -5,6 +5,10 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.4 · 2026-12-23
+- [manos] Ahora sí uso pulsar/escribir por nombre: antes, aunque podía, seguía listando los elementos primero (un turno más en cada clic).
+- [manos] «Pulsa Nuevo chat en Chrome» con tres ventanas de Chrome: lo busco en las que encajan, de delante hacia atrás, y pulso en la que lo tiene (antes te pedía cuál). Si la ventana está minimizada la traigo antes de buscar. Si el nombre no está escrito igual («el buscador» por «Buscar un chat») lo busco por el principio de las palabras; si encajan varios, no pulso y digo cuáles hay.
+
 ## 2.5.3 · 2026-12-23
 - [dibujo] «Señálame el botón de enviar» sin decir la ventana: lo busco en la ventana en la que estás trabajando (antes solo buscaba ventanas, iconos de la barra y apps, y decía que no lo encontraba).
 - [oído] Mi oído tiene su propia consola: un Ctrl+C o cerrar la terminal desde la que me arrancaste ya no lo tumba (pasó dos veces el 21/12 y no te oía hasta que volvía).

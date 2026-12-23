@@ -391,6 +391,10 @@ def _sistema() -> str:
 SISTEMA = _sistema()  # fixed per machine: the prefix stays cached
 
 
+BY_NAME = ("elementos\n  (con filtro) y pulsar/escribir por id; buscar: escribir(id, texto, enter=si).",
+           "pulsar/escribir\n  con nombre= del botón o campo (o elementos con filtro e id); buscar: escribir(..., enter=si).")
+
+
 def system_prompt(tools: dict | None = None) -> str:
     """Stable for the whole session (the provider caches the prefix): depends only on the tool set."""
     tools = desktop.TOOLS if tools is None else tools
@@ -401,6 +405,9 @@ def system_prompt(tools: dict | None = None) -> str:
     except Exception:  # noqa: BLE001
         ident = "Eres Artemis, asistente de escritorio."
     head = SYSTEM_HEAD.replace("{identidad}", ident).replace("{sistema}", SISTEMA)
+    pulsar = tools.get("pulsar")
+    if pulsar and "nombre" in ((pulsar[2] if len(pulsar) > 2 else {}) or {}).get("properties", {}):
+        head = head.replace(*BY_NAME)  # a click by its name, in one call (where pulsar takes nombre=)
     return f"{head}\n{video}\n{SYSTEM_TAIL}"
 
 

@@ -52,6 +52,14 @@ campo.setAccessibleName("Asunto del correo")
 lay.addWidget(campo)
 win.resize(360, 280)
 win.move(80, 80)
+win2 = QtWidgets.QWidget()  # a second window whose title also matches: the button is looked for in both
+win2.setWindowTitle(TITLE + " B")
+lay2 = QtWidgets.QVBoxLayout(win2)
+b2 = QtWidgets.QPushButton("Solo en la segunda")
+b2.clicked.connect(lambda: hits.append("Solo en la segunda"))
+lay2.addWidget(b2)
+win2.resize(300, 120)
+win2.move(500, 80)
 
 
 def pressed(want: str) -> bool:
@@ -98,6 +106,10 @@ def body(hwnd: int):
     r = desktop.run("escribir", {"nombre": "asunto", "ventana": x, "texto": "hola ñandú"})
     check("escribir en un campo por su nombre", r["ok"] and st.on_main(campo.text) == "hola ñandú",
           (r["text"], st.on_main(campo.text)))
+    st.on_main(lambda: campo.setText(""))
+    r = desktop.run("escribir", {"nombre": "asuntos", "ventana": x, "texto": "dicho de otra forma"})
+    check("escribir con el nombre dicho de otra forma («asuntos» = «Asunto del correo»)",
+          r["ok"] and st.on_main(campo.text) == "dicho de otra forma", (r["text"], st.on_main(campo.text)))
     check("la confirmación de escribir nombra el campo",
           engine.Engine._label("escribir", {"nombre": "asunto", "ventana": x}) == "asunto")
 
@@ -107,6 +119,15 @@ def body(hwnd: int):
     r = desktop.run("senalar", {"que": TITLE, "ventana": x})
     check("señalar la propia ventana con ventana= marca la ventana", r["ok"] and "ventana" in r["text"].lower(),
           r["text"])
+    r = desktop.run("pulsar", {"nombre": "Solo en la segunda", "ventana": TITLE})
+    check("ventana= que encaja con dos: pulsa en la que lo tiene", r["ok"] and pressed("Solo en la segunda"),
+          (r["text"], hits))
+
+    st.on_main(win.showMinimized)
+    time.sleep(0.6)
+    r = desktop.run("pulsar", {"nombre": "Cancelar", "ventana": x})
+    check("ventana minimizada: la trae y pulsa", r["ok"] and hits.count("Cancelar") >= 2, (r["text"], hits))
+
     desktop.set_target(hwnd)  # the window he is working in
     r = desktop.run("senalar", {"que": "Exportar informe"})
     check("señalar sin ventana= busca en la ventana de trabajo", r["ok"] and "Exportar informe" in r["text"], r["text"])
@@ -127,12 +148,14 @@ def run_tests():
         check("sin excepciones", False, traceback.format_exc())
     finally:
         st.on_main(win.close)
+        st.on_main(win2.close)
         if user_fg and st.user32.IsWindow(user_fg):
             st.activate_verified(user_fg)
         st.on_main(app.quit)
 
 
 win.show()
+win2.show()
 threading.Thread(target=lambda: (time.sleep(0.8), run_tests()), daemon=True).start()
 QtCore.QTimer.singleShot(90_000, app.quit)
 app.exec()

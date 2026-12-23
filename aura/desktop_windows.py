@@ -2205,11 +2205,44 @@ def _elegir(n: int, rec: dict, info: dict, want: str) -> dict:
 _FILA = re.compile(r"^\[(\d+)\][^«\n]*«(.*?)»", re.M)
 
 
-def _por_nombre(a: dict, nombre: str) -> tuple[int, dict | None]:
+def _por_nombre(a: dict, nombre: str, traer: bool = False) -> tuple[int, dict | None]:
     """An element named in a window (nombre=, ventana=): the elementos call runs inside the tool instead of costing a
     model turn (~1 s and a whole prompt) before every click. (id, None) when one element matches, or one has that very
-    name; else (0, what to give back: the candidates with their ids, as elementos lists them)."""
-    r = elementos({**({"ventana": a["ventana"]} if a.get("ventana") else {}), "filtro": nombre, "max": 12})
+    name; else (0, what to give back: the candidates with their ids, as elementos lists them). traer (pulsar,
+    escribir: they act on it anyway): a minimized window is brought back first, else it shows nothing to find."""
+    def tiene(x: dict) -> bool:
+        return x["ok"] and "Nada coincide con" not in x["text"] and bool(_FILA.search(x["text"]))
+
+    def lista(xid: int) -> dict:
+        if traer and st.user32.IsIconic(xid):
+            st.show_window(xid, "restore")
+            t0 = time.monotonic()
+            while st.user32.IsIconic(xid) and time.monotonic() - t0 < 1.5:
+                time.sleep(0.05)
+            st.activate_verified(xid)
+            time.sleep(0.25)  # its controls are laid out again
+        r = elementos({"ventana": hex(xid), "filtro": nombre, "max": 12})
+        # said another way than it is written («el buscador» for «Buscar un chat»): the start of each long word
+        suelto = " ".join(w[:max(4, len(w) - 3)] if len(w) >= 6 else w for w in st.norm(nombre).split())
+        if not tiene(r) and suelto != st.norm(nombre):
+            r2 = elementos({"ventana": hex(xid), "filtro": suelto, "max": 12})
+            return r2 if tiene(r2) else r
+        return r
+
+    if a.get("ventana"):
+        info, err = _resolve({"ventana": a["ventana"]})
+        r = lista(info["xid"]) if info is not None else R(err, False)
+        if not tiene(r) and (info is None and err.startswith("Hay ") or info is not None and not _parse_xid(
+                str(a["ventana"]).lower().replace("xid", "").strip())):
+            # «chrome» with three Chrome windows open: the first, front to back, that has it
+            q = st.norm(str(a["ventana"]))
+            ws = [w for w in st.windows() if st._score(w, q)[0] > 0]  # every one it names, not only the best named
+            r = next((x for x in (elementos({"ventana": hex(w.get_xid()), "filtro": nombre, "max": 12})
+                                  for w in ws[:4] if not st.user32.IsIconic(w.get_xid())
+                                  and (info is None or w.get_xid() != info["xid"])) if tiene(x)), r)
+    else:
+        w = target()
+        r = lista(w.get_xid()) if w is not None else elementos({"filtro": nombre, "max": 12})
     if not r["ok"]:
         return 0, r
     partes = [p for p in r["text"].split("\n\nDetrás: ") if "Nada coincide con" not in p]  # its alternatives: not his
@@ -2228,7 +2261,7 @@ def pulsar(a: dict) -> dict:
     in %, or where a drag ends. Its own UI Automation pattern when it has one (no mouse), else a real click at its
     centre (web elements and list rows are scrolled into view first)."""
     if a.get("id") in (None, "") and str(a.get("nombre") or "").strip():
-        n, bad = _por_nombre(a, str(a["nombre"]).strip())
+        n, bad = _por_nombre(a, str(a["nombre"]).strip(), traer=True)
         if bad is not None:
             return bad
         a = {**a, "id": str(n)}
@@ -2817,7 +2850,7 @@ def escribir(a: dict) -> dict:
     mode, phrase = tk.parse_mode(a.get("reemplazar"))
     enter = tk.enter_kind(a.get("enter"))
     if a.get("id") in (None, "") and str(a.get("nombre") or "").strip():  # the field by its name, in one call
-        n, bad = _por_nombre(a, str(a["nombre"]).strip())
+        n, bad = _por_nombre(a, str(a["nombre"]).strip(), traer=True)
         if bad is not None:
             return bad
         a = {**a, "id": str(n)}
@@ -5406,9 +5439,9 @@ def _privado(name: str, args: dict) -> bool:
 # The hands of Linux 2.1 here too: the same descriptions and parameters as desktop_linux.SPECS_LINUX.
 W = comun.W
 SPECS_MANOS = {
-    "pulsar": ("Pulsa id o nombre= y dice qué cambió.",
+    "pulsar": ("Pulsa id y dice qué cambió; o por nombre=.",
                P(id="?", nombre="?", ventana=W, como="?doble|derecho|encima|arrastrar|marcar|desmarcar", a="?opción, valor, % o destino")),
-    "escribir": ("Escribe en id, nombre= o cursor; reemplazar=frase la cambia. No terminales.",
+    "escribir": ("Escribe en id o cursor; reemplazar=frase la cambia. No terminales. O en nombre=.",
                  P(texto="", id="?", nombre="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
     "teclas": ("Teclas (control t, abajo 5 veces).", P(teclas="", ventana=W)),
     "desplazar": ("Desplaza ventana o id.", P(direccion="?abajo|arriba", cantidad="?", id="?", ventana=W)),
