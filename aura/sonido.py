@@ -9,7 +9,8 @@ not see desktop apps nor the private windows it was not allowed into. What nobod
 in any frame -> the tab's mute -> MPRIS -> the app's stream, this last one only when nothing else of that app sounds.
 Never activates a tab, never moves the focus, never touches the general volume.
 
-Another system: rewrite the functions under «the system» (list/change an app's stream, parents of a process)."""
+Another system: rewrite the functions under «the system» (list/change an app's stream, parents of a process), its players
+and its browser windows. Windows: sonido_win.py (WASAPI sessions per process, the system's media sessions)."""
 from __future__ import annotations
 
 import json
@@ -19,6 +20,10 @@ import select
 import subprocess
 import threading
 import time
+
+import sistema
+
+WINDOWS = sistema.WINDOWS
 
 # ------------------------------------------------------------------ the system (Linux: PulseAudio / PipeWire)
 
@@ -122,6 +127,21 @@ def _suyo(f: dict) -> bool:
         return True
 
 
+if WINDOWS:  # the same, by Windows' own means
+    from sonido_win import cadena, cambiar_so, flujos_so, general_mudo, pasa_sonido  # noqa: F811
+    from sonido_win import suyo as _suyo  # noqa: F811
+
+
+def _so():
+    """Who is asked for the players (MPRIS / media sessions) and the browser windows."""
+    if WINDOWS:
+        import sonido_win
+        return sonido_win, sonido_win
+    import browser_map
+    import system_tools
+    return system_tools, browser_map
+
+
 # ------------------------------------------------------------------ joining the witnesses (any system)
 
 def _n(s) -> str:
@@ -183,6 +203,8 @@ def unir(flujos: list | None, navs: list, mpris: list, padres=cadena, frente: in
         por = "" if oye else "en pausa" if all(f["parado"] for f in fs) else "silenciada" if any(f["mudo"] or not f["vol"] for f in fs) else "abierta, pero callada ahora mismo"
         if oye and p and p["status"] in ("Paused", "Stopped") and not any(f.get("nivel") for f in oye):  # it keeps its stream open, but plays nothing
             por, oye = "en pausa", []
+        if not oye and all(f.get("quieta") for f in fs):  # Windows: a session left open since it last sounded says nothing
+            por = "en pausa" if p and p["status"] == "Paused" else "silenciada" if any(f["mudo"] or not f["vol"] for f in fs) else ""
         out.append({"tipo": "app", "app": p["identity"] if p else fs[0]["app"], "titulo": _titulo(p) if p else fs[0]["nombre"] if " " in fs[0]["nombre"] else "",
                     "suena": bool(oye), "por": por, "mudo": any(f["mudo"] or not f["vol"] for f in fs), "flujos": [f["id"] for f in fs], "pid": fs[0]["pid"],
                     "bus": p["bus"] if p else "", "delante": bool(frente) and frente in pids, "priv": False})
@@ -202,8 +224,8 @@ def _titulo(p: dict) -> str:
 def mirar() -> dict:
     """{fuentes, navs, frente (window in front if it is a browser's), flujos_ok}. ~50 ms, in parallel."""
     import aura_browser as ab
-    import browser_map as bm
     import system_tools as st
+    so, bm = _so()
     box: dict = {}
 
     def one(k, fn):
@@ -216,7 +238,7 @@ def mirar() -> dict:
         t.start()
         return t
     hs = ab.hosts()
-    ths = [one("flujos", flujos_so), one("mpris", st.players), *(one(h["sock"], lambda h=h: ab.call("tabs", sock=h["sock"])) for h in hs)]
+    ths = [one("flujos", flujos_so), one("mpris", so.players), *(one(h["sock"], lambda h=h: ab.call("tabs", sock=h["sock"])) for h in hs)]
     try:
         ws = bm.ventanas()
         frente = st.on_main(lambda: (lambda w: w.get_pid() if w else 0)(st._screen().get_active_window())) or 0
@@ -231,7 +253,10 @@ def mirar() -> dict:
         ya = time.monotonic()
         nv["pest"] += [{**t, "_b": h["label"], "_s": h["sock"], "audible": bool(t.get("audible")) and ya - _callada.get((h["sock"], t["id"]), -9.0) > 3}
                        for t in (r.get("data") or [])] if r.get("ok") else []
-    if any(len([w for w in ws if w["pid"] == nv["pid"]]) > len({(t["_s"], t.get("w")) for t in nv["pest"]}) for nv in navs.values()):
+    if WINDOWS:  # each window shows its active tab's title: the ones no tab of the extension explains
+        for nv in navs.values():
+            nv["ocultas"] = bm.ocultas([w for w in ws if w["pid"] == nv["pid"]], nv["pest"])
+    elif any(len([w for w in ws if w["pid"] == nv["pid"]]) > len({(t["_s"], t.get("w")) for t in nv["pest"]}) for nv in navs.values()):
         try:
             ws = bm.asegurar()  # a window the extension does not tell: which one, and is it private?
         except Exception:  # noqa: BLE001
@@ -388,7 +413,7 @@ def elegir(fs: list[dict], op: str, q: str = "", app: str = "") -> tuple[list[di
         return mine, ""
     if on and q:
         return on[:1], ""
-    can = [f for f in pool if f["tipo"] == "pestana" or f["bus"]]
+    can = [f for f in pool if f["tipo"] == "pestana" or f["bus"] or f in mine]
     can.sort(key=lambda f: (f not in mine, not (f["por"] == "en pausa" or f["bus"]), not f["delante"], not f.get("foco"), not f.get("vista")))
     if not q:
         can = [f for f in can if f["bus"] or f["delante"] or f.get("foco")]
@@ -405,7 +430,7 @@ TAB_OP = {"pause": ("pause", None), "mute": ("silencio", "si"), "unmute": ("sile
 
 
 def _mpris(bus: str, metodo: str, quiere: str) -> bool:
-    import system_tools as st
+    st = _so()[0]
     if not bus or not st.player_call(bus, metodo):
         return False
     end = time.monotonic() + 1.5
@@ -475,6 +500,9 @@ def _app(f: dict, op: str, val) -> tuple[bool, str]:
             return True, "ya estaba en pausa"
         if op == "play" and f["suena"]:
             return True, "ya estaba sonando"
+        if op == "play" and f["mudo"] and not f["bus"] and _clave(f) in _ult["pause"]:  # her pause had to silence it
+            ok, t = _flujo(f, "unmute")
+            return ok, ("no tiene mando de pausa: " + t) if ok else t
         if _mpris(f["bus"], *(("Pause", "Paused") if op == "pause" else ("Play", "Playing"))):
             return True, "en pausa" if op == "pause" else "reproduciendo"
         if op == "play":

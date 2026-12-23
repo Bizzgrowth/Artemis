@@ -1354,7 +1354,7 @@ def navegador(a: dict) -> dict:
             return _fullscreen(base, sock, f"[{h['label']}] " if len(hs) > 1 else "")
         r = call("media", {"op": op, "valor": a.get("valor"), **base}, timeout=9.0, sock=sock)
         o = {"pause": "pause", "pausa": "pause", "volumen": "volume", "silencio": "unmute" if _quien(a.get("valor")) is False else "mute"}.get(op)
-        if not r.get("ok") and o and base and not WINDOWS:  # the page could not: the other ways to that same tab
+        if not r.get("ok") and o and base:  # the page could not: the other ways to that same tab
             import sonido
             q = f"{h['label']}:{tab}"
             r2 = sonido.actuar(o, q, "", a.get("valor"), solo=lambda f: f.get("tab") is not None and f"{f['app']}:{f['tab']}" == q)
