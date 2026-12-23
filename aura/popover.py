@@ -116,6 +116,8 @@ def _css() -> str:
 
 
 CSS = _css()
+# the same rules under the old «ff-» names: windows not renamed yet (ui_gtk.py's approval card) keep their look
+CSS += "\n" + CSS.replace(".au-", ".ff-")
 
 
 # ------------------------------------------------------------------ widget helpers
