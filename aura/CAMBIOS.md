@@ -5,6 +5,11 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.4.0 · 2026-12-23
+- [otras IAs] «Escríbele a Claude que haga X» va en un solo paso a la terminal que ya tienes abierta, dicho con mis palabras y para quien lo lee. Si fuera a copiar tu frase tal cual, me paro y la redacto; lo que me dictas exacto sí va igual.
+- [permisos] Un mensaje para otra IA ya no cuenta como un comando de consola: antes pedía entre 2 y 4 permisos, ahora uno en manual y ninguno en normal ni auto. Mirar una terminal no pide nada. «!orden» y lo que lleve algo peligroso siguen preguntando.
+- [otras IAs] Un mensaje ya entregado no se repite mientras la otra IA piensa.
+
 ## 2.3.1 · 2026-12-23
 - [idioma] Contesto en el idioma en que me hablan aunque la frase lleve el nombre de un programa: «draw a circle in Blender» me sonaba a inglés solo a medias y contestaba en español.
 

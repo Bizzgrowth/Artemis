@@ -87,7 +87,7 @@ aura/restart_aura.sh         # o ábrela desde el menú: «Artemis»
 ```
 
 Funciona en **Linux con escritorio X11** (probada en Linux Mint Cinnamon). La versión de
-Windows va en otro repositorio y en macOS todavía no funciona. Los requisitos y la extensión del navegador están en [Instalación](docs/INSTALACION.md).
+Windows va en otro repositorio ([cómo llevarle lo nuevo](docs/windows/PARA-EL-CLAUDE-DE-WINDOWS.md)) y en macOS todavía no funciona. Los requisitos y la extensión del navegador están en [Instalación](docs/INSTALACION.md).
 
 ---
 

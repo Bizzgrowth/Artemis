@@ -742,7 +742,7 @@ class Engine:
             args = {**args, "_task": task.id}
         elif name == "conector":  # «para» stops an action that waits (gmail codigo waits for the mail)
             args = {**args, "_cancel": task.cancel.is_set}
-        elif name == "terminal_escribir":  # so a message to the programmer is rerouted, not typed
+        elif name in ("terminal_escribir", "agente_terminal"):  # so a message to the programmer is rerouted, not typed
             args = {**args, "_task": task.id, "_dicho": task.text}
         elif name == "comando":  # streamed: live progress on screen, and «para» kills it
             args = {**args, "_task": task.id, "_cancel": task.cancel.is_set,
@@ -848,7 +848,7 @@ class Engine:
     @staticmethod
     def _label(name: str, args: dict) -> str:
         """The name of the element a call acts on («Enviar», «Escribe un mensaje»), for the confirm policy."""
-        if name == "ventana" and str(args.get("accion") or "").strip().lower() == "cerrar":
+        if name == "terminal_escribir" or name == "ventana" and str(args.get("accion") or "").strip().lower() == "cerrar":
             res = getattr(desktop, "_resolve", None)  # the window's real title («● informe.txt - gedit»)
             try:
                 info, _err = res(args) if res is not None else (None, "")
@@ -888,6 +888,8 @@ class Engine:
             return f"Ejecutar: {str(args.get('comando', ''))[:80]}"
         if name == "terminal_escribir":
             return f"Escribir en la terminal: {str(args.get('texto', ''))[:70]}"
+        if name == "agente_terminal" and str(args.get("modo") or "").lower().startswith("decir"):
+            return f"Decirle a {args.get('agente') or 'la IA'}: {str(args.get('mensaje', ''))[:70]}"
         if label and name in ("pulsar", "clic"):
             return f"Pulsar «{label[:50]}»"
         if name == "escribir" and getattr(desktop, "campo_secreto", lambda _a: False)(args):
@@ -1497,6 +1499,15 @@ class Engine:
             task.wrap_up = f"repetías {name} sin avanzar"
             ev("error", {"where": "loop_guard", "tool": name}, task.wrap_up, task=task.id)
             return True
+        dice = args.get("texto") if name == "terminal_escribir" else args.get("mensaje") if name == "agente_terminal" else ""
+        if dice and not repeats.get("__literal"):
+            import canal
+            if canal.copia_literal(str(dice), task.text):  # once: if he did dictate it, the same call goes through
+                repeats["__literal"] = 1
+                task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content":
+                    "No lo escribí: son sus palabras tal cual, lo que te dijo a ti. Dilo tú a quien lo va a leer (en segunda "
+                    "persona, qué hacer, nombres bien escritos). Solo si te dictó ese texto exacto, repite la misma llamada."})
+                return False
         self._emit(task, "tool", (call.get("id"), name, args))
         cls = self._tool_class(name, args)
         bad = self._vault_pre(task, name, args)

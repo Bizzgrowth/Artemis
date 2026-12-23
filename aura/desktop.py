@@ -4009,8 +4009,14 @@ def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict 
              + texto2[:280], True, via="canal")
 
 
+def terminales() -> list[tuple[int, str]]:
+    """(xid, title) of every terminal window open."""
+    return on_main(lambda: [(w.get_xid(), w.get_name() or "") for w in st.windows() if st.is_terminal(w)])
+
+
 def terminal_escribir(a: dict) -> dict:
     """Type a line the user asked for in a terminal he named. Messages to the programming agent go through canal."""
+    import canal
     dicho = str(a.pop("_dicho", "") or "")
     task = a.pop("_task", None)
     text = str(a.get("texto", ""))
@@ -4044,6 +4050,8 @@ def terminal_escribir(a: dict) -> dict:
     if ok and str(a.get("enter", "si")).lower() not in ("no", "false", "0"):
         time.sleep(0.15)
         ok = st.xdo("key", "--clearmodifiers", "--", "Return")
+    if ok and canal.es_agente(info.get("title") or "") and not text.lstrip().startswith(("!", "/")):
+        return R(canal.ENTREGADO)
     return R(f"Escribí en la terminal {info['desc']}. Usa leer para ver la respuesta." if ok else
              "No pude escribir en la terminal.", ok)
 
@@ -4456,6 +4464,9 @@ def tool_class(name: str, args: dict | None = None) -> str:
     if name == "navegador" and "aura_browser" in sys.modules:  # with the extension it needs no keyboard
         return sys.modules["aura_browser"].clase(args)
     if name == "agente_terminal" and st.norm(args.get("modo") or "") in ("ver", "decir", "responder"):
+        import terminal_ia
+        if st.norm(args["modo"]) == "decir" and not args.get("id") and not terminal_ia.abiertas():
+            return "hands"  # typed in the terminal he opened
         return "read"  # it talks to that terminal from inside: no keyboard, no focus
     acts = READ_ACTIONS.get(name)
     if acts is not None:
