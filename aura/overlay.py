@@ -1,17 +1,9 @@
 """Aura's drawing layer: the marks she puts over the screen to show things.
 
-<<<<<<< nuestro
-A full-screen, click-through, always-on-top RGBA window, separate from the
-companion Drop, where Aura circles, boxes, highlights, points and annotates
-things on screen.
-
-Interface (PLAN.md, interfaz 2):
-=======
 One transparent window spans every monitor, stays above everything and lets the
 mouse through. On it Aura circles, boxes, highlights, numbers, points at and
 annotates whatever she is talking about. desktop.py drives it from the
 `senalar`, `dibujar` and `borrar_dibujos` tools.
->>>>>>> linux
 
     import overlay
     overlay.get().draw([{"forma": "circulo", "x": 100, "y": 200, "w": 120, "h": 32, "texto": "Aquí"}])  -> str

@@ -1,11 +1,7 @@
-<<<<<<< nuestro
-"""Aura's look (BizzGrowth): light theme with cool sky blues, soft shapes and calm motion."""
-=======
 """Aura's visual identity (BizzGrowth): an airy palette of sky blues, rounded shapes and quiet animation.
 
 Plain data plus cairo drawing shared by every window (companion, overlay, popover...). The drawing functions take
 the `cairo` module as an argument so this file imports nothing from GTK."""
->>>>>>> linux
 
 from __future__ import annotations
 
@@ -121,16 +117,6 @@ def glow_for(state: str):
 
 
 def draw_glow(cairo, cr, color, blur: float, dy: float) -> None:
-<<<<<<< nuestro
-    """A soft coloured glow under the body (a soft drop shadow)."""
-    r, g, b, a = color
-    grad = cairo.RadialGradient(16, 16 + dy, 2, 16, 16 + dy, 9 + blur * 1.6)
-    grad.add_color_stop_rgba(0, r, g, b, a)
-    grad.add_color_stop_rgba(0.55, r, g, b, a * 0.5)
-    grad.add_color_stop_rgba(1, r, g, b, 0)
-    cr.set_source(grad)
-    cr.arc(16, 16 + dy, 9 + blur * 1.6, 0, 2 * math.pi)
-=======
     """A soft halo of `color` that fades out around (16, 16 + dy)."""
     reach = _BELLY + 1.6 * blur
     cy = _MID + dy
@@ -139,7 +125,6 @@ def draw_glow(cairo, cr, color, blur: float, dy: float) -> None:
         halo.add_color_stop_rgba(at, color[0], color[1], color[2], color[3] * k)
     cr.set_source(halo)
     cr.arc(_MID, cy, reach, 0, _TAU)
->>>>>>> linux
     cr.fill()
 
 

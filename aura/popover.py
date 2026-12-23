@@ -1,13 +1,7 @@
-<<<<<<< nuestro
-"""The command box: header with state, ask field with the mic, the always-open
-mic row (in place of Live), the mode control, the answer, the Now card with
-its steps, and Recent."""
-=======
 """Aura's panel by the tray: status header, the typed-request field with its mic, the always-listening controls and
 voice filters, and below them what is happening (answer, the current task with its steps, the conversation).
 
 Its CSS is also the style sheet of every other Aura window (approval card, settings, vault)."""
->>>>>>> linux
 
 from __future__ import annotations
 
@@ -25,131 +19,6 @@ import textos  # noqa: E402
 import theme  # noqa: E402
 from theme import C, css_rgba  # noqa: E402
 
-<<<<<<< nuestro
-CSS = f"""
-.ff-root {{ background-color: {css_rgba(C['surface'])}; }}
-.ff-root .ff-pop {{ border-radius: 0; }}
-.ff-pop {{
-  background-color: {css_rgba(C['surface'])};
-  border-radius: 14px;
-  border: 1px solid {css_rgba(C['hairlineStrong'])};
-  font-family: {theme.SANS};
-  color: {css_rgba(C['ink'])};
-}}
-.ff-pop label {{ color: {css_rgba(C['ink'])}; }}
-.ff-title {{ font-size: 13px; font-weight: 600; }}
-.ff-caption, .ff-pop label.ff-caption {{ font-size: 11px; font-weight: 500; color: {css_rgba(C['ink2'])}; }}
-.ff-pop label.ff-ink2 {{ color: {css_rgba(C['ink2'])}; }}
-.ff-pop label.ff-ink3 {{ color: {css_rgba(C['ink3'])}; }}
-.ff-callout {{ font-size: 12px; }}
-.ff-body {{ font-size: 13px; }}
-.ff-headline {{ font-size: 13px; font-weight: 600; }}
-.ff-label {{ font-size: 12px; font-weight: 600; }}
-.ff-mono {{ font-family: {theme.MONO}; font-size: 11px; }}
-.ff-section {{ font-size: 11px; font-weight: 500; }}
-.ff-pop label.ff-section {{ color: {css_rgba(C['ink3'])}; }}
-.ff-field {{
-  background-color: {css_rgba(C['sunken'])};
-  border-radius: 8px;
-  border: 1px solid {css_rgba(C['hairline'])};
-}}
-.ff-field.focused {{ border: 1.5px solid rgba(58,168,245,0.6); }}
-.ff-field entry {{
-  background: transparent; border: none; box-shadow: none; outline: none;
-  color: {css_rgba(C['ink'])}; font-size: 13px; caret-color: {css_rgba(C['canopy'])};
-  padding: 0; min-height: 0;
-}}
-.ff-keycap {{
-  font-family: {theme.MONO}; font-size: 11px; color: {css_rgba(C['ink2'])};
-  background-color: {css_rgba(C['surface'])}; border: 1px solid {css_rgba(C['hairlineStrong'])};
-  border-radius: 5px; padding: 1px 6px;
-}}
-.ff-track {{ background-color: {css_rgba(C['sunken'])}; border-radius: 9px; padding: 2px; }}
-.ff-seg {{
-  background: transparent; background-image: none; border: none; box-shadow: none;
-  border-radius: 7px; min-height: 24px; padding: 0; font-size: 12px; color: {css_rgba(C['ink'])};
-  text-shadow: none; -gtk-icon-shadow: none;
-}}
-.ff-seg label {{ font-size: 12px; }}
-.ff-seg:hover {{ background-color: rgba(27,79,128,0.05); }}
-.ff-seg.selected {{
-  background-color: {css_rgba(C['surface'])};
-  box-shadow: 0 1px 1.5px rgba(0,0,0,0.25), inset 0 0 0 1px {css_rgba(C['hairline'])};
-}}
-.ff-seg.selected label {{ font-weight: 600; }}
-.ff-seg:checked {{
-  background-color: {css_rgba(C['surface'])};
-  box-shadow: 0 1px 1.5px rgba(0,0,0,0.25), inset 0 0 0 1px {css_rgba(C['hairline'])};
-}}
-.ff-seg:checked label {{ font-weight: 600; color: rgb(27,79,128); }}
-.ff-seg:disabled label {{ color: {css_rgba(C['ink3'])}; }}
-.ff-card {{ background-color: {css_rgba(C['sunken'])}; border-radius: 10px; padding: 10px 12px; }}
-.ff-filter {{ font-size: 11px; padding: 0 2px; min-width: 0; }}
-.ff-filter label {{ font-size: 11px; }}
-.ff-pop.ff-flat {{ border-radius: 0; border: none; }}
-.ff-pop combobox entry, .ff-pop combobox button {{ min-height: 0; padding-top: 3px; padding-bottom: 3px; }}
-.ff-pop spinbutton {{ min-height: 0; }}
-.ff-divider {{ background-color: {css_rgba(C['hairline'])}; min-height: 1px; }}
-.ff-link {{
-  background: transparent; background-image: none; border: none; box-shadow: none; padding: 0 2px;
-  min-height: 0; min-width: 0; text-shadow: none;
-}}
-.ff-link label {{ font-size: 12px; color: {css_rgba(C['ink2'])}; }}
-.ff-link:hover label {{ color: {css_rgba(C['ink'])}; }}
-.ff-secondary {{
-  background-color: {css_rgba(C['surface'])}; background-image: none;
-  border: 1px solid {css_rgba(C['hairlineStrong'])}; border-radius: 7px; box-shadow: none;
-  min-height: 26px; padding: 0 12px; text-shadow: none;
-}}
-.ff-secondary label {{ font-size: 12.5px; font-weight: 500; color: {css_rgba(C['ink'])}; }}
-.ff-primary {{
-  background-color: {css_rgba(C['canopy'])}; background-image: none;
-  border: 1px solid {css_rgba(C['canopyDeep'])}; border-radius: 7px; box-shadow: none;
-  min-height: 28px; padding: 0 16px; text-shadow: none;
-}}
-.ff-primary:hover {{ background-color: {css_rgba(C['canopyDeep'])}; }}
-.ff-primary label {{ font-size: 12.5px; font-weight: 600; color: #FFFFFF; }}
-.ff-chip {{ background-color: {css_rgba(C['sunken'])}; border-radius: 9px; padding: 2px 8px; }}
-.ff-pop label.ff-chip {{ font-size: 11px; font-weight: 500; color: {css_rgba(C['holdDeep'])}; }}
-.ff-approval {{ padding: 14px 16px 12px 16px; }}
-.ff-who {{ border-radius: 8px; padding: 1px 7px; }}
-.ff-pop label.ff-who {{ font-size: 10.5px; font-weight: 600; }}
-.ff-pop label.ff-who-tu {{ background-color: {css_rgba(C['holdDeep'])}; color: #FFFFFF; }}
-.ff-pop label.ff-who-aura {{ background-color: {css_rgba(C['canopy'])}; color: #FFFFFF; }}
-.ff-pop label.ff-who-omit {{ background-color: {css_rgba(C['sunken'])}; color: {css_rgba(C['ink3'])}; }}
-.ff-pop label.ff-omit {{ color: {css_rgba(C['ink3'])}; font-style: italic; }}
-.ff-approval progressbar trough {{ min-height: 3px; background-color: {css_rgba(C['sunken'])}; border: none; }}
-.ff-approval progressbar progress {{ min-height: 3px; background-color: {css_rgba(C['canopy'])}; border: none; }}
-.ff-stop {{
-  background-color: {css_rgba(C['surface'])}; background-image: none;
-  border: 1px solid {css_rgba(C['hairlineStrong'])}; border-radius: 11px; box-shadow: none;
-  min-height: 20px; padding: 0 7px; text-shadow: none;
-}}
-.ff-stop label {{ font-size: 12px; font-weight: 600; color: {css_rgba(C['ink'])}; }}
-.ff-icon-btn {{
-  background: transparent; background-image: none; border: none; box-shadow: none; padding: 2px;
-  min-height: 0; min-width: 0; color: {css_rgba(C['ink2'])}; -gtk-icon-shadow: none;
-}}
-.ff-icon-btn:hover {{ color: {css_rgba(C['ink'])}; }}
-.ff-scroll, .ff-scroll viewport {{ background: transparent; border: none; }}
-.ff-pop switch {{
-  background-image: none; background-color: rgba(27,79,128,0.16); border: none;
-  border-radius: 10px; min-width: 32px; min-height: 18px;
-}}
-.ff-pop switch:checked {{ background-color: {css_rgba(C['canopy'])}; }}
-.ff-pop switch slider {{
-  background-image: none; background-color: white; border: none; border-radius: 9px;
-  min-width: 16px; min-height: 16px; margin: 1px; box-shadow: 0 0.5px 1px rgba(0,0,0,0.2);
-}}
-"""
-
-
-def label(text: str = "", cls: str | tuple = (), xalign: float = 0.0, wrap: bool = False,
-          lines: int = 0, ellipsize: bool = False) -> Gtk.Label:
-    lb = Gtk.Label(label=text, xalign=xalign)
-    for c in ((cls,) if isinstance(cls, str) else cls):
-        lb.get_style_context().add_class(c)
-=======
 WIDTH = 360
 MARGIN = 14
 
@@ -247,6 +116,8 @@ def _css() -> str:
 
 
 CSS = _css()
+# the same rules under the old «ff-» names: windows not renamed yet (ui_gtk.py's approval card) keep their look
+CSS += "\n" + CSS.replace(".au-", ".ff-")
 
 
 # ------------------------------------------------------------------ widget helpers
@@ -259,7 +130,6 @@ def _classes(widget, cls) -> None:
 def _shape(lb, cls, wrap: bool, lines: int, ellipsize: bool):
     """Style classes and text flow shared by every label made here."""
     _classes(lb, cls)
->>>>>>> linux
     if wrap:
         lb.set_line_wrap(True)
         lb.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -490,18 +360,6 @@ class Popover(Gtk.Window):
         _classes(gear, "au-icon-btn")
         gear.set_tooltip_text(textos.ui("Ajustes"))
         gear.connect("clicked", lambda *_: self.app.open_settings())
-<<<<<<< nuestro
-        st = Gtk.Box(spacing=5)
-        st.pack_start(self.status_dot, False, False, 0)
-        st.pack_start(self.status_text, False, False, 0)
-        hdr.pack_end(gear, False, False, 0)
-        hdr.pack_end(st, False, False, 6)
-        root.pack_start(hdr, False, False, 0)
-
-        # 5. ask field
-        field = Gtk.Box(spacing=8)
-        field.get_style_context().add_class("ff-field")
-=======
         self.status_dot = drawing(6, 6, self._paint_status)
         self.status_dot.set_valign(Gtk.Align.CENTER)
         self.status_text = label("Conectando", "au-caption")
@@ -542,7 +400,6 @@ class Popover(Gtk.Window):
 
         self.field = field = Gtk.Box(spacing=8)
         _classes(field, "au-field")
->>>>>>> linux
         field.set_size_request(-1, 40)
         _margins(field, 0, 0)
         ctx = field.get_style_context()
@@ -576,40 +433,6 @@ class Popover(Gtk.Window):
         live.pack_start(_vbox(0, label("Micrófono abierto", "au-label"), self.live_sub), True, True, 0)
         live.pack_end(self.live_switch, False, False, 0)
         block.pack_start(live, False, False, 0)
-<<<<<<< nuestro
-        # MICRÓFONO: hear yourself live as Aura hears you, and the voice filters (applied at once)
-        mon = Gtk.Box(spacing=8)
-        mt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        mt.pack_start(label("Escucharme en tiempo real", "ff-label"), False, False, 0)
-        mt.pack_start(label("Prueba de micrófono: Aura no responde mientras tanto. Usa audífonos.", "ff-caption", wrap=True),
-                      False, False, 0)
-        self.monitor_switch = Gtk.Switch()
-        self.monitor_switch.set_valign(Gtk.Align.CENTER)
-        self.monitor_switch.connect("notify::active", lambda s, _p: s.get_active() != bool(
-            getattr(self.app, "_monitor_want", False)) and self.app._mic_monitor(s.get_active()))
-        mon.pack_start(mt, True, True, 0)
-        mon.pack_end(self.monitor_switch, False, False, 0)
-        block.pack_start(mon, False, False, 0)
-        filt = Gtk.Box(spacing=2, homogeneous=True)
-        filt.get_style_context().add_class("ff-track")
-        for key, name in (("mic.ruido", "Supresor"), ("mic.puerta", "Puerta"), ("mic.eco", "Cancelar eco"),
-                          ("mic.mejora", "Mejora de voz")):
-            tb = Gtk.ToggleButton(label=name)
-            tb.get_style_context().add_class("ff-seg")
-            tb.get_style_context().add_class("ff-filter")
-            tb.set_active(bool(self.app.settings.get(key, True)))
-            tb.connect("toggled", lambda b, k=key: self.app.mic_toggle(k, b.get_active()))
-            filt.pack_start(tb, True, True, 0)
-        block.pack_start(filt, False, False, 0)
-        # the filter knobs: applied live while he listens to himself (no reload, no gap)
-        self.mic_scales = {}
-        for key, name, lo, hi, step, unit in MIC_KNOBS:
-            self.mic_scales[key] = mic_knob(block, self.app, key, name, lo, hi, step, unit)
-        self.engine_note = opt_label("", ("ff-callout", "ff-ink2"), wrap=True, lines=3)
-        block.pack_start(self.engine_note, False, False, 0)
-        root.pack_start(block, False, False, 0)
-=======
->>>>>>> linux
 
         # Folded: the microphone is set once, and the menu is for what he asks and what she is doing.
         self.mic_mas = link("", lambda: self._mic_plegado(not self.mic_panel.get_visible()))
@@ -878,12 +701,9 @@ class Popover(Gtk.Window):
         for w in (self.status_dot, self.mic):
             w.queue_draw()
 
-<<<<<<< nuestro
-=======
     def set_sending(self, text: str) -> None:
         self.sending.set_text(text)
 
->>>>>>> linux
     def set_live(self, on: bool, sub: str) -> None:
         if self.live_switch.get_active() != on:
             self.live_switch.set_active(on)

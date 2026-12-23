@@ -1,11 +1,3 @@
-<<<<<<< nuestro
-"""The Drop: Aura's on-screen companion.
-
-A small transparent, click-through, always-on-top window that rides with the
-Drop: it follows the pointer with a spring, flies to where Aura acts,
-shows a state pill under it, a speech bubble beside it and, when a step needs
-the user, a confirmation pill with a countdown (time-out means no).
-=======
 """The Drop: Aura's little companion on the screen.
 
 One borderless popup, always on top and transparent to clicks except on its own buttons. The Drop rides a damped
@@ -16,7 +8,6 @@ step needs him (letting the time run out means no).
 
 Everything is painted in screen coordinates; the 760x420 canvas is only a window moved so that the Drop's tip sits
 at ANCHOR inside it.
->>>>>>> linux
 """
 
 from __future__ import annotations
@@ -231,7 +222,8 @@ class Companion(Gtk.Window):
         self.state, self.text = "idle", ""
         now = time.monotonic()
         self.t_change = now
-        self.t_error = self.t_done = self.t_woke = 0.0
+        self.t_error = self.t_done = 0.0
+        self.t_woke = -99.0  # no green flash until she really hears her name
         self.raw_level = self.level = 0.0
         # where the Drop is
         self.tip: tuple[float, float] | None = None
@@ -247,17 +239,6 @@ class Companion(Gtk.Window):
         self._listen: tuple | None = None   # ("open", until, total) | ("busy", 0, 0) | None
         # bookkeeping
         self.origin = (0, 0)
-<<<<<<< nuestro
-        self.hit_rects: dict[str, tuple[float, float, float, float]] = {}
-        # the window to talk without her name: ("open", until, total) counting down after her voice ends,
-        # ("busy", 0, 0) while she listens anyway (working, speaking, a question pending), None when closed
-        self.window: tuple | None = None
-        self.t_woke = -99.0  # she heard her name: a green flash
-        self.timer = GLib.timeout_add(16, self._tick)
-        self.idle_frames = 0
-
-    # ---------------------------------------------------------------- API
-=======
         self._buttons: dict[str, tuple[float, float, float, float]] = {}  # screen rects painted last frame
         self._clock = now
         self._lazy = 0
@@ -265,7 +246,6 @@ class Companion(Gtk.Window):
         self.timer = GLib.timeout_add(FRAME_MS, self._frame)
 
     # ------------------------------------------------------------------------------------------------ public API
->>>>>>> linux
     def set_state(self, state: str, text: str | None = None) -> None:
         now = time.monotonic()
         if state != self.state:
@@ -287,11 +267,7 @@ class Companion(Gtk.Window):
             GLib.timeout_add(4000, settle)
 
     def woke(self) -> None:
-<<<<<<< nuestro
-        """She heard her name: a short green burst on the Drop."""
-=======
         """She heard her name: a green burst around the Drop."""
->>>>>>> linux
         self.t_woke = time.monotonic()
 
     def set_window(self, window: tuple | None) -> None:
@@ -538,20 +514,6 @@ class Companion(Gtk.Window):
         self._shape_input()
         return True
 
-<<<<<<< nuestro
-    def _draw_window(self, cr, now) -> None:
-        """In the Drop's 28 box: the green burst when she hears her name, and the ring of the window to keep
-        talking without it: full while she listens anyway, emptying as the seconds after her voice run out."""
-        k = (now - self.t_woke) / 1.2
-        if 0 <= k < 1:
-            wc = C["wake"]
-            cr.set_source_rgba(wc[0], wc[1], wc[2], 0.75 * (1 - k))
-            cr.set_line_width(2.4)
-            cr.arc(16, 16, 11 * (0.9 + 1.4 * k), 0, 2 * math.pi)
-            cr.stroke()
-        w = self.window
-        if not self._window_open(now):
-=======
     def _paint_trail(self, cr, now: float) -> None:
         g = self._glide
         if g is None:
@@ -614,7 +576,6 @@ class Companion(Gtk.Window):
             _ring(cr, 16, 16, 11 * (0.9 + 1.4 * k), 2.4, (*green, 0.75 * (1 - k)))
             theme.draw_glow(cairo, cr, (*green, 0.6 * (1 - k)), 8, 0)
         if not self._listening_window(now):
->>>>>>> linux
             return
         _ring(cr, 16, 16, 13.5, 2.6, (*green, 0.18))
         mode, until, total = self._listen
