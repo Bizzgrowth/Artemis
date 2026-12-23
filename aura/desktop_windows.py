@@ -3460,6 +3460,10 @@ def senalar(a: dict) -> dict:
     if info is None and re.search(r"\b0x[0-9a-fA-F]+\b", what):
         return R(f"No hay ninguna ventana {re.search(r'0x[0-9a-fA-F]+', what).group(0)}; {_ids_hint()}", False)
     it, _, sim = _taskbar_item(what)
+    if dentro is None and not bar and not (it is not None and sim is None) and not _shown(info):
+        n, dentro = _por_nombre({}, what)  # a button, a field... of the window he is working in («el de enviar»)
+        if dentro is None:
+            return senalar({"id": str(n)})
     if it is not None:
         heard = f" (entendí «{what}»)" if sim is not None else ""
         return _pointed(f"«{it['name']}» está en la barra de tareas{heard}.", (it["x"], it["y"], it["w"], it["h"]),
@@ -3477,7 +3481,7 @@ def senalar(a: dict) -> dict:
             wi = _info(w)
             return _pointed(f"{app.get_name()} está abierta: {wi['desc']}.", wi["geom"], app.get_name(), False)
         return R(f"{app.get_name()} está instalada pero no está en la barra ni abierta. Puedo abrirla.")
-    return dentro or R(f"No encontré «{what}» en pantalla.", False)
+    return dentro if dentro and "elige por id" in dentro["text"] else R(f"No encontré «{what}» en pantalla.", False)
 
 
 # ------------------------------------------------------------------ waiting

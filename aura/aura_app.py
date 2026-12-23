@@ -562,7 +562,10 @@ class Ear:
         try:
             self.proc = subprocess.Popen(
                 cmd, env=env, text=True,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                # Windows: its own hidden console and process group. Sharing ours, a Ctrl+C or a closed console
+                # killed it too (0xC000013A, 21/12 10:00 and 15:40) and he was not heard until it came back.
+                **({"creationflags": 0x08000000 | 0x200} if sys.platform == "win32" else {}))
             threading.Thread(target=self._read_err, args=(self.proc,), daemon=True, name="aura-ear-stderr").start()
             first = json.loads(self.proc.stdout.readline() or '{"error": "el oído no arrancó"}')
         except (OSError, ValueError) as exc:

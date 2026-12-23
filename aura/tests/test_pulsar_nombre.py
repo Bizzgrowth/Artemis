@@ -107,6 +107,9 @@ def body(hwnd: int):
     r = desktop.run("senalar", {"que": TITLE, "ventana": x})
     check("señalar la propia ventana con ventana= marca la ventana", r["ok"] and "ventana" in r["text"].lower(),
           r["text"])
+    desktop.set_target(hwnd)  # the window he is working in
+    r = desktop.run("senalar", {"que": "Exportar informe"})
+    check("señalar sin ventana= busca en la ventana de trabajo", r["ok"] and "Exportar informe" in r["text"], r["text"])
     desktop.run("dibujar", {"accion": "borrar"})
 
     t0 = time.monotonic()

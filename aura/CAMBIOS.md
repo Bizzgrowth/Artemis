@@ -5,6 +5,10 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.3 · 2026-12-23
+- [dibujo] «Señálame el botón de enviar» sin decir la ventana: lo busco en la ventana en la que estás trabajando (antes solo buscaba ventanas, iconos de la barra y apps, y decía que no lo encontraba).
+- [oído] Mi oído tiene su propia consola: un Ctrl+C o cerrar la terminal desde la que me arrancaste ya no lo tumba (pasó dos veces el 21/12 y no te oía hasta que volvía).
+
 ## 2.5.2 · 2026-12-23
 - [navegador] En algunas pestañas de Chrome (tu Linky) no veía ningún botón de la página: Chrome publica además un documento vacío del mismo tamaño y yo leía ese. Ahora leo el de la pestaña.
 - [navegador] Una página que es una imagen (el escritorio remoto de tu Linux, un lienzo, un juego) ya no es un hueco: leo lo que muestra en su imagen, aquí y gratis, y puedo pulsar o señalar esos textos (elementos, leer, pulsar(nombre=)).
