@@ -120,6 +120,16 @@ check("told: under a Spanish header too", "contesta en inglés" in motor.Engine.
 check("Spanish: nothing added", motor.Engine._en_su_idioma(_NS(text="ciérralo", source="voice")), "")
 check("cannot tell: nothing added", motor.Engine._en_su_idioma(_NS(text="Grok Bot", source="voice")), "")
 idioma.of_text = real_of
+real_p = intent.language_probs
+intent.language_probs = lambda t, wait=0: {"draw a circle in Blender": {"en": 0.65, "es": 0.18}, "Grok Bot": {"en": 0.6, "es": 0.3},
+                                          "dibuja un círculo": {"es": 0.99, "pt": 0.01}}.get(t)
+real_c, idioma.configured = idioma.configured, lambda: ["es"]
+dice = lambda t: motor.Engine._en_su_idioma(_NS(text=t, source="voice"))  # noqa: E731
+check("in doubt: she decides by the message", "Parece que te habla en inglés" in dice("draw a circle in Blender"), True)
+check("a name alone: nothing added", dice("Grok Bot"), "")
+check("surely Spanish: nothing added", dice("dibuja un círculo"), "")
+check("detector not ready: nothing added", dice("open the door please"), "")
+intent.language_probs, idioma.configured = real_p, real_c
 # every Ajustes text that is a literal has its English
 src = (HERE.parent / "aura_app.py").read_text()
 a, b = src.index('section("IDIOMA")'), src.index("def _quota_line")

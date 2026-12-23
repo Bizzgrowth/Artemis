@@ -122,6 +122,14 @@ def main():
         fuera.append(name)
         return {"text": "Esa herramienta no está disponible ahora.", "ok": False}
     desktop.run = run
+    import intent, idioma  # as in the app, where the language detector is loaded long before the first order
+    intent.warm()
+    for _ in range(60):
+        if idioma.of_text("open the window and close the door", 0.3):
+            break
+        time.sleep(0.25)
+    else:
+        print("A sin detector de idioma")
     eng = engine.Engine(env, {"modo": "auto"}, lambda *a: None, lambda *a: True)
     eng.post = lambda fn: fn()
     call, veces = eng._call, [0]

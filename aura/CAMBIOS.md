@@ -5,6 +5,9 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.3.1 · 2026-12-23
+- [idioma] Contesto en el idioma en que me hablan aunque la frase lleve el nombre de un programa: «draw a circle in Blender» me sonaba a inglés solo a medias y contestaba en español.
+
 ## 2.3.0 · 2026-12-23
 - [apps] Una guía puede preguntarle al propio programa qué cambió desde que se escribió («al dia: orden» en su segunda línea): así sigo a un programa que crece cada día sin que nadie reescriba la guía.
 - [navegador] En una página con línea de comandos espero su respuesta aunque esté ocupada (hasta 6 s) y, si no llega, no repito la orden: antes podía hacerla dos veces (extensión 1.5.2).

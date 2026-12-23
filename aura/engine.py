@@ -1101,6 +1101,10 @@ class Engine:
         try:
             import idioma
             lang = idioma.of_text(dicho, 0.2)
+            duda = idioma.in_doubt(dicho, 0.2)
+            if duda:  # she reads it better than the detector
+                n = idioma.name(duda)
+                return f"\n[Parece que te habla en {n}: si su frase está en {n}, contesta en {n}.]"
         except Exception:  # noqa: BLE001
             return ""
         return f"\n[Te habla en {idioma.name(lang)}: contesta en {idioma.name(lang)}.]" if lang and lang != "es" else ""

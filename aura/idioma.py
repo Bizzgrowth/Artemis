@@ -148,6 +148,15 @@ def of_text(text: str, wait: float = 0.35) -> str:
     return decide(text, intent.language_probs(text, wait))
 
 
+def in_doubt(text: str, wait: float = 0.35) -> str:
+    """The language it sounds like, when it sounds like another language than the one of_text gives, not surely enough to say which («draw a circle in
+    Blender»: English 0.65, and of_text says Spanish). Three words or more: a name alone sounds like anything."""
+    import intent
+    probs = intent.language_probs(text, wait) if len(text.split()) >= 3 and not _script(text) else None
+    best = max(probs, key=probs.get) if probs else ""
+    return best if best and best != decide(text, probs) else ""
+
+
 def installed_canary() -> bool:
     return (MODELS_DIR / "canary-180m-flash/encoder-model.mix.onnx").exists()
 
