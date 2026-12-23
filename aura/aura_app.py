@@ -1093,7 +1093,7 @@ class App:
         try:
             import reabrir  # what was closed, and how to open it again
             reabrir.register(engine.desktop)
-            if sys.platform == "linux":  # it watches windows close through Wnck: Windows has no watcher yet
+            if sys.platform in ("linux", "win32"):  # Wnck tells of windows that close; Windows: a light look every second
                 bucle.post(reabrir.vigilar)
         except Exception as exc:  # noqa: BLE001
             log_task(f"reabrir: no se registró: {exc}")

@@ -1,10 +1,11 @@
 """What was closed (a tab, a window, an app with its document), by her or by him, and how to get it back.
 
 - vigilar(): Wnck tells of every window that closes; what it was (program, folder, document) is noted while it is alive.
+  Windows: reabrir_windows.py does it (a light look at the windows every second) with the same notes.
 - Tabs: the extension keeps the last ones closed by anybody (command «closed»); the windows it does not reach are noted by
   aura_browser / browser_map just before she closes one of their tabs.
 - reabrir(que): the last thing closed, or the one he names. It says what came back and what else was closed before it.
-Kept in ~/.local/share/aura/cerrados.json (0600), so a restart of Aura does not lose it. What was open in a private
+Kept in rutas.DATA/cerrados.json (~/.local/share/aura; owner only), so a restart of Aura does not lose it. What was open in a private
 window stays in memory only and is forgotten after a quarter of an hour."""
 from __future__ import annotations
 
@@ -12,15 +13,22 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from gi.repository import Gio, GLib, Gtk, Wnck
-
 import prioridad
+import rutas
 import system_tools as st
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    _ERRORES: tuple = (OSError, TimeoutError)
+else:
+    from gi.repository import Gio, GLib, Gtk, Wnck
+    _ERRORES = (GLib.Error, OSError, TimeoutError)
 
 MAX, PRIV_S = 60, 900
 CHROMIUM = {"brave", "chrome", "chromium", "edge", "vivaldi", "opera"}
@@ -35,7 +43,7 @@ _buscando = threading.Event()
 
 
 def _ruta() -> Path:
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "aura" / "cerrados.json"
+    return rutas.DATA / "cerrados.json"
 
 
 def _guardar() -> None:
@@ -57,6 +65,9 @@ def _escribir() -> None:
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump(rows, f, ensure_ascii=False)
         os.replace(tmp, p)
+        if WINDOWS:
+            import proc_win
+            proc_win.protect(p)  # the chmod 600 of Windows: an owner-only DACL
     except OSError as exc:
         print(f"reabrir: {exc}", flush=True)
 
@@ -431,7 +442,7 @@ def reabrir(a: dict) -> dict:
     e["ultima"] = not any(r["t"] > e["t"] and r.get("nav") == e.get("nav") and not r.get("priv") for r in rows)
     try:
         ok, note = (_abrir_app(e) if e["k"] == "app" else _abrir_tabs(e, e.get("tabs") or [] if e["k"] == "ventana" else [e]))
-    except (GLib.Error, OSError, TimeoutError) as exc:
+    except _ERRORES as exc:
         ok, note = False, f"No pude: {getattr(exc, 'message', '') or exc}"
     if not ok:
         return {"text": f"No reabrí la {_que_es(e)}: {note}", "ok": False, **({"privado": True} if e.get("priv") else {})}
@@ -443,6 +454,10 @@ def reabrir(a: dict) -> dict:
     rest = [r for r in rows if r["id"] != e["id"] and not r.get("priv")][:3]
     return {"text": f"Reabrí la {_que_es(e)}{', ' + note if note else ''}." + (
         " Antes se cerró: " + "; ".join(_fila(r) for r in rest) + "." if rest else ""), "ok": True, **({"privado": True} if e.get("priv") else {})}
+
+
+if WINDOWS:  # what Wnck, Gio and the GTK recent files do here, Windows does its own way
+    from reabrir_windows import _abrir_app, _navegador_cerrado, vigilar  # noqa: E402, F401, F811
 
 
 def register(desktop) -> None:
