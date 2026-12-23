@@ -1,4 +1,4 @@
-"""Aura's router: what an utterance means while Aura is busy (or idle).
+﻿"""Aura's router: what an utterance means while Aura is busy (or idle).
 
 Two stages:
 - `rules(text, ctx)`: deterministic, < 5 ms. Confirm yes/no, a bare stop word, status, repeat, speech
@@ -25,7 +25,6 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 import intent
-import textos
 
 INTENTS = ("set_mode", "cancel_all", "cancel_one", "pause", "resume", "modify", "add_step", "new_task", "quick_answer",
            "status", "chitchat", "not_for_aura", "repeat", "speech_ctl", "undo", "clarify", "priority",
