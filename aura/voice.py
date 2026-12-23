@@ -1,18 +1,11 @@
-<<<<<<< nuestro
-"""Hearing helpers shared by the ear (ear_worker.py) and the app: what is a real request, what is noise or an
-invented transcript, the adaptive end of a turn. Pure functions, stdlib only."""
-=======
 """What was heard, judged without a model: is it for her, is the thought complete, is it an invention of the
-transcriber; plus the voice spectrum the waves draw. Used by the ear (ear_worker.py) and the app."""
->>>>>>> linux
+transcriber, the adaptive end of a turn; plus the voice spectrum the waves draw. Used by the ear (ear_worker.py)
+and the app, on every system. Pure functions, stdlib only."""
 
 from __future__ import annotations
 
 import re
-<<<<<<< nuestro
 import unicodedata
-=======
->>>>>>> linux
 
 RATE = 16_000
 FRAME = RATE // 50 * 2  # 20 ms of PCM16
@@ -225,16 +218,10 @@ def _lev1(a: str, b: str) -> bool:
 
 
 def opener_sounds_like_aura(text: str) -> int:
-<<<<<<< nuestro
     """If the utterance opens (after up to two short openers: «hola», «oye», «eh, oye») with a word that SOUNDS like
     «Aura» (one sound off: «Auda», «Ahora», «Laura», «Aula»), the index where the rest starts; else -1. The
     transcribers write her name so when it is said fast (20/12 20:30: «Auda, vamos a Netflix» / «Ahora vamos a
     Netflix»). By sound, not a word list."""
-=======
-    """If the utterance opens (after an optional «hola/oye/eh») with a word that SOUNDS like «Aura» (one sound
-    off: «Auda», «Ahora», «Laura», «Aula»), the index where the rest starts; else -1. The transcribers write her
-    name so when it is said fast («Auda, vamos a Netflix» / «Ahora vamos a Netflix»)."""
->>>>>>> linux
     words = list(re.finditer(r"[^\W\d_]+", text or ""))
     for k, m in enumerate(words[:3]):
         p = _phon(m.group(0))
@@ -255,21 +242,12 @@ def calls_aura(text: str) -> bool:
     if not looks_real(rest):
         return False
     m = _intent()
-<<<<<<< nuestro
-    if m is None:
-        return False
-    r = m.classify(rest, {}, wait=0.35)
-    # after a name-like opener the bar is lower than for a bare order: only clear chatter stays out (the router
-    # still decides what it is)
-    return r is not None and not (r.label == "not_for_aura" and r.p >= 0.8)
-=======
     r = m.classify(rest, {}, wait=0.35) if m is not None else None
     if r is None:  # the PC is too busy to judge it: he may be calling her, the router decides
         return True
     # after a name-like opener the bar is lower than for a bare order: only clear chatter stays out (the
     # router still decides what it is)
     return not (r.label == "not_for_aura" and r.p >= 0.8)
->>>>>>> linux
 
 
 def only_her_name(text: str) -> bool:

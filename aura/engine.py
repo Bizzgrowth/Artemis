@@ -12,6 +12,7 @@ answer is handed to the voice as soon as it arrives ("say" events).
 from __future__ import annotations
 
 import http.client
+import itertools
 import json
 import os
 import queue
@@ -105,7 +106,6 @@ PROVIDERS = {
                    "model": "deepseek/deepseek-flash", "extra": {}},
 }
 ROUTER_MODEL = {"deepseek": "deepseek-flash", "openrouter": "deepseek/deepseek-flash"}
-<<<<<<< nuestro
 # The mix: a task starts on the fast, cheap model and moves to a more capable one (for the rest of that task) when it
 # needs many steps or its actions keep failing. settings["engine"]["escalate"] = {"provider", "model", "after_steps",
 # "after_fails"} overrides it; False turns it off. None here = no mix by default.
@@ -114,15 +114,10 @@ ESCALATE_STEPS = 4  # model calls on the fast model before a task that is still 
 ESCALATE_FAILS = 2  # failed tool calls in the task that move it up
 
 MAX_STEPS = 10  # model calls per task that only looks or answers (one response with several tool calls is one step)
-MAX_STEPS_ACTING = 30  # one that acts (Ajustes «pasos_max», 5–80): deleting 5 cloud projects stopped at step 10
+MAX_STEPS_ACTING = 30  # one that acts (Ajustes «pasos_max», 5–80): 20/12 deleting 5 GCP projects stopped at step 10
+#                        again and again with «falta confirmar…», though he had ordered all of it in auto mode
 MAX_STEPS_PROGRESS = 16  # ceiling of a task that has not acted: past MAX_STEPS one more step at a time, only while it
 #                          makes progress (one that acts: max_steps(), Ajustes «pasos_max»)
-=======
-
-MAX_STEPS = 10  # a task that only looks or answers
-MAX_STEPS_ACTING = 30  # one that acts (Ajustes «pasos_max»): 20/12 deleting 5 GCP projects stopped at step 10
-#                        again and again with «falta confirmar…», though he had ordered all of it in auto mode
->>>>>>> linux
 TOKEN_CAP = 15_000  # prompt tokens per task: past this it answers with what it knows (cost is priority #1)
 TOKEN_CAP_ACTING = 60_000  # a task already driving the desktop (a chain of 20-30 steps is normal; cost-weighted)
 TOKEN_CAP_DEEP = 60_000  # the user asked for a deep investigation
@@ -172,14 +167,9 @@ ACK_TOOLS: dict[str, tuple | None] = {
     "abrir_app": None, "abrir_web": None, "pantalla_completa_video": None, "pulsar": None, "teclas": None,
     "desplazar": None, "clic": None, "escribir": None, "notificar": None,
     "ventana": ("enfocar", "maximizar", "minimizar", "restaurar", "pantalla_completa", "salir_pantalla_completa",
-<<<<<<< nuestro
                 "mitad_izquierda", "mitad_derecha", "mover", "cerrar", "ir_escritorio", "mover_escritorio"),
     "pestanas": ("cambiar", "cerrar"),
-=======
-                "mitad_izquierda", "mitad_derecha", "mover"),
-    "pestanas": ("cambiar",),
     "navegador": ("abrir", "ir pestana", "ir_pestana", "atras", "adelante", "recargar", "cerrar pestana", "cerrar_pestana"),
->>>>>>> linux
     "media": ("play", "pause", "toggle", "next", "prev", "seek", "reproducir", "pausar", "siguiente", "anterior"),
     "volumen": ("subir", "bajar", "fijar", "silenciar", "activar"),
     "barra_tareas": ("anclar", "desanclar", "mover"),
@@ -193,6 +183,12 @@ ACK_ARG = {"archivos": "abrir", "portapapeles": "texto"}  # tools that act when 
 # Several calls in one response: these only look (no keys, no mouse, nothing changes) and may run at the same time.
 PARALLEL_READS = {"ventanas", "elementos", "leer", "apps_instaladas", "procesos", "archivos", "comando", "memoria",
                   "volumen", "media", "pestanas", "aura_diagnostico", "uso_membresia"}
+
+
+def _alias(name: str, args):
+    """The argument names she is given -> the ones the code uses (desktop.alias, where this system has one)."""
+    fn = getattr(desktop, "alias", None)
+    return fn(name, args) if fn is not None and isinstance(args, dict) else args
 
 
 def ack_action(name: str, args: dict) -> bool:
@@ -328,30 +324,18 @@ escritorio como texto (ventanas, barra, elementos con id).
 - Apps de escritorio: abrir_app. Webs: abrir_web con URL directa (youtube.com/results?search_query=...,
   google.com/search?q=..., web.whatsapp.com); si nombra un navegador, pásalo. Dentro de una app o web: elementos
   (con filtro) y pulsar/escribir por id; buscar: escribir(id, texto, enter=si). leer(web) da la página con ids.
-<<<<<<< nuestro
-  elementos y leer sirven en toda ventana, también juegos (antes que ver_pantalla); si no, teclas (ctrl+l, Tab,
+  elementos y leer sirven en toda ventana, también juegos: antes que ver_pantalla; si no, teclas (ctrl+l, Tab,
   Return...). Mejor teclas que clics. Usa la interfaz de la app, no sus archivos ni su chat.
-  Carrusel o fotos: Left/Right; Up/Down cambia de post o reel.
-- Nunca afirmes algo que no hiciste o no comprobaste. Si una acción cambia la página y su resultado no lo
-  confirma («Ahora dice…»), compruébalo (leer) antes de darla por hecha.
-- Si existe la herramienta navegador, úsala para toda página web en vez de ver_pantalla/leer_pagina: leer →
-  pulsar/escribir con el n de esa lectura; relee solo si su resultado no muestra ya el cambio («ahora: …», ✓,
-  navegó) o te faltan los n de una página nueva; avisos para cerrar diálogos y avisos (nunca
-  cierres la ventana ni la pestaña); desplazar si falta algo. Un vídeo o canción que abres suena solo: no
-  pulses play, k ni espacio para arrancarlo. Qué suena: navegador pestañas (♪), no media estado. Para bajar
-=======
-  elementos y leer sirven en toda ventana, también juegos: antes que ver_pantalla. Mejor teclas que clics.
-  Usa la interfaz de la app, no sus archivos ni su chat.
   Carrusel, galería o fotos: Left/Right (anterior/siguiente); Up/Down cambia de post o reel. Archivos:
   archivos(buscar=...) o archivos(abrir=ruta).
 - Nunca afirmes algo que no hiciste o no comprobaste. Antes de abrir una web mira si ya está abierta y ve a esa
-  pestaña.
+  pestaña. Si una acción cambia la página y su resultado no lo confirma («Ahora dice…»), compruébalo antes de
+  darla por hecha.
 - Toda página web, también en incógnito: navegador, si existe. n = el número leído o el
   texto que se ve en el elemento. Cada acción devuelve cómo quedó la página: míralo ahí, sin volver a leer, y
   sigue. Los pasos que ya sabes van juntos con pasos (un formulario entero, varios mensajes). «Vuelve», «atrás» = atras. Pestaña nueva, ventana
   nueva y privada son cosas distintas; avisos cierra diálogos. Un vídeo
   que abres suena solo: no lo arranques. Qué suena: media estado. Para bajar
->>>>>>> linux
   vídeo, audio o álbumes de una página usa medios con su url. Si él lo va a ver («vamos a ver…»),
   al_frente=si; pantalla completa: navegador media op=pantalla_completa.
 - Tu interfaz (menú del icono y Ajustes): aura_interfaz; ver da cada control con id; cambiar(id, valor) lo
@@ -375,12 +359,8 @@ SYSTEM_TAIL = """- Barra: barra_tareas(accion=listar|anclar|desanclar|mover). «
   escribí?»: agente_terminal modo=ver.
 - terminal_escribir solo si nombró esa terminal y pidió teclear una orden.
 - Lo largo o lo que hay que esperar: rutina/descargar/instalar; avisan solas, no consultes el estado en bucle.
-<<<<<<< nuestro
-  Partes independientes de un pedido: paralelo. Programar o investigar a fondo: encargo (un agente, de fondo).
-- Si el usuario dice «dile» o te falta una herramienta (cualquier entorno, app o página): canal(accion=escribir,
-=======
+  Partes independientes de un pedido: paralelo.
 - Si te falta una herramienta (cualquier entorno, app o página): canal(accion=escribir,
->>>>>>> linux
   tipo=capacidad, texto=lo que TÚ necesitas, en primera persona; nunca «el usuario dice»). Nada de secretos ni
   contenido privado: descríbelo. La respuesta llega sola: di «se lo envié, te aviso
   cuando responda» y termina.
@@ -393,15 +373,12 @@ SYSTEM_TAIL = """- Barra: barra_tareas(accion=listar|anclar|desanclar|mover). «
   herramientas; no leas tu código para eso. Si pide un cambio concreto, propónlo en una frase."""
 
 
-<<<<<<< nuestro
-SISTEMA = "Windows" if sys.platform == "win32" else "Linux (Cinnamon, X11)"  # fixed per machine: the prefix stays cached
-=======
 def _tiempo(s: float) -> str:
     return f"{int(s)} s" if s < 90 else f"{round(s / 60)} min" if s < 5400 else f"{s / 3600:.1f} h"
 
 
 def _sistema() -> str:
-    """The computer she drives, as it says itself: «Linux Mint 22 (X-Cinnamon)»."""
+    """The computer she drives, as it says itself: «Linux Mint 22 (X-Cinnamon)», «Windows»."""
     import platform
     if platform.system() != "Linux":
         return {"Darwin": "Mac"}.get(platform.system(), platform.system())
@@ -411,7 +388,9 @@ def _sistema() -> str:
         name = "Linux"
     de = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")[0]
     return ("" if "linux" in name.lower() else "Linux ") + name + (f" ({de})" if de else "")
->>>>>>> linux
+
+
+SISTEMA = _sistema()  # fixed per machine: the prefix stays cached
 
 
 def system_prompt(tools: dict | None = None) -> str:
@@ -423,12 +402,8 @@ def system_prompt(tools: dict | None = None) -> str:
         ident = perfil.identidad()
     except Exception:  # noqa: BLE001
         ident = "Eres Aura, asistente de escritorio."
-<<<<<<< nuestro
     head = SYSTEM_HEAD.replace("{identidad}", ident).replace("{sistema}", SISTEMA)
     return f"{head}\n{video}\n{SYSTEM_TAIL}"
-=======
-    return f"{SYSTEM_HEAD.replace('{identidad}', ident).replace('{sistema}', _sistema())}\n{video}\n{SYSTEM_TAIL}"
->>>>>>> linux
 
 
 # ------------------------------------------------------------------ text hygiene
@@ -990,20 +965,11 @@ class Engine:
         return rows
 
     def status_text(self) -> str:
-<<<<<<< nuestro
         act = [t for t in self.sched.active() if not t.parent]
-        bg = self.background_rows()
+        bg = self.background_rows()  # routines, mejoras, encargos and commands that went on by themselves
+        fondo = ""
         if not act and not bg:
-            return "Ahora mismo no estoy haciendo nada."
-=======
-        act = self.sched.active()
-        mod = sys.modules.get("rutinas")
-        jobs = mod.en_marcha() if mod is not None and hasattr(mod, "en_marcha") else []
-        fondo = "; ".join(f"«{j['name']}» ({_tiempo(j['secs'])}" + (f": {j['last'][:60]})" if j["last"] else ")") for j in jobs[:3])
-        fondo = textos.t("status_background", what=fondo) if jobs else ""
-        if not act:
-            return fondo or textos.t("idle_status")
->>>>>>> linux
+            return textos.t("idle_status")
         run = [t for t in act if t.state == "running"]
         paused = [t for t in act if t.state == "paused" or (t.state == "running" and not t.resume.is_set())]
         run = [t for t in run if t not in paused]
@@ -1015,8 +981,7 @@ class Engine:
         if paused:
             parts.append(textos.t("status_paused", what=", ".join(f"«{t.short()}»" for t in paused)))
         if queued:
-<<<<<<< nuestro
-            parts.append("luego tengo " + ", ".join(f"«{t.short()}»" for t in queued))
+            parts.append(textos.t("status_next", what=", ".join(f"«{t.short()}»" for t in queued)))
         if bg:
             word = {"rutina": "rutina", "mejora": "mejora", "encargo": "encargo", "fondo": "comando"}
             items = []
@@ -1031,9 +996,6 @@ class Engine:
             parts.append("de fondo: " + ", ".join(items) + more)
         if not act:
             parts.insert(0, "nada delante")
-=======
-            parts.append(textos.t("status_next", what=", ".join(f"«{t.short()}»" for t in queued)))
->>>>>>> linux
         s = "; ".join(parts)
         return (s[:1].upper() + s[1:] + ". " + fondo).strip()
 
@@ -1132,12 +1094,17 @@ class Engine:
         return text or ""
 
     def _context(self, text: str) -> tuple[str, str]:
-<<<<<<< nuestro
         """The desktop snapshot (cached 1 s) and the name hint for text, both on the task's own thread: snapshot()
         may run on any thread (Windows natively, Linux hops to GTK only for Wnck) and the hint is pure Python over
         the names already gathered. Before, both went to the interface thread (Windows: 176 ms + 52 ms of it per
         request, and the whole 1.9 s gather when the names were not built yet). Names not built yet: they are
         gathered in the background and this request goes without the hint (it is only a help)."""
+        bm = getattr(desktop, "browser_map", None)  # Linux: which browser windows are private, before the snapshot
+        if bm is not None:
+            try:
+                bm.refrescar()
+            except Exception:  # noqa: BLE001
+                pass
         s = self._snapshot_any()
         if vocab is None:
             return s, ""
@@ -1146,37 +1113,6 @@ class Engine:
         if isinstance(c, dict) and not c.get("items"):
             self._vocab_refresh()
             return s, ""
-=======
-        """The desktop snapshot (cached 1 s; GTK thread) and the name hint for text (pure text: this thread. On the
-        interface's it stopped the pointer 0.7 s with a long message)."""
-        def both():  # on the GTK thread, one task at a time: a second task reuses the first one's snapshot
-            t, snap = self._snap
-            if snap and time.monotonic() - t < SNAPSHOT_TTL:
-                s = snap
-            else:
-                s = desktop.snapshot()
-                self._snap = (time.monotonic(), s or "")
-            return s
-
-        try:  # which browser windows are open, private or not: known before the GTK thread writes the snapshot
-            desktop.browser_map.refrescar()
-        except Exception:  # noqa: BLE001
-            pass
-        if vocab is None:
-            return self._snapshot(), ""
-        s, h = self._main(both), ""
-        try:
-            h = vocab.hint(text) or ""
-        except Exception:  # noqa: BLE001
-            pass
-        return s or "", h
-
-    @staticmethod
-    def _vault_pre(task: Task, name: str, args: dict) -> str:
-        """Vault checks before any approval: why this call cannot run, or ''."""
-        if name not in ("boveda", "ver_pantalla") or (name == "boveda" and task.source == "claude"):
-            return ""
->>>>>>> linux
         try:
             h = vocab.hint(text) or ""
         except Exception:  # noqa: BLE001
@@ -1207,9 +1143,9 @@ class Engine:
         elif name == "terminal_escribir":  # so a message to the programmer is rerouted, not typed
             args = {**args, "_task": task.id, "_dicho": task.text}
         elif name == "comando":  # streamed: live progress on screen, and «para» kills it
-<<<<<<< nuestro
             job = args.get("_job")
             args = {k: v for k, v in args.items() if k != "_job"}
+            args["_task"] = task.id  # Linux: a command that goes on by itself becomes a routine of this task
             if job is None:
                 args.update(_cancel=task.cancel.is_set,
                             _progress=lambda secs, line: self._emit(task, "progress", (name, float(secs), line)))
@@ -1222,10 +1158,6 @@ class Engine:
                     if not job["detached"]:
                         self._emit(task, "progress", (name, float(secs), line))
                 args.update(_cancel=stop, _progress=progress)
-=======
-            args = {**args, "_task": task.id, "_cancel": task.cancel.is_set,
-                    "_progress": lambda secs, line: self._emit(task, "progress", (name, float(secs), line))}
->>>>>>> linux
 
         def call():
             return desktop.run(name, args, confirm, task=task.id)  # task: ver_pantalla's per-task budget
@@ -1245,7 +1177,6 @@ class Engine:
         return res
 
     @staticmethod
-<<<<<<< nuestro
     def _vault_pre(task: Task, name: str, args: dict) -> str:
         """Vault checks before any approval: why this call cannot run, or '' (boveda.previo looks at the page and
         leaves its plan in args["_plan"], which the approval then names and categoria() reads)."""
@@ -1265,7 +1196,8 @@ class Engine:
             return ("No miro la pantalla: hace poco escribí una tarjeta y la captura iría a la nube. Usa navegador leer "
                     "o elementos.")
         return ""
-=======
+
+    @staticmethod
     def _look(task: Task, call):
         """A tool that only looks or waits, in its own thread: «para» or a correction does not wait for it."""
         box: dict = {}
@@ -1285,7 +1217,6 @@ class Engine:
         if "e" in box:
             raise box["e"]
         return box.get("v")
->>>>>>> linux
 
     def _tool_class(self, name: str, args: dict | None = None) -> str:
         refine = getattr(desktop, "tool_class", None)  # MANOS: refined per action (pestanas listar = read)
@@ -1302,7 +1233,7 @@ class Engine:
     def _is_hands(self, call: dict) -> bool:
         fn = call.get("function") or {}
         try:
-            args = desktop.alias(fn.get("name") or "", json.loads(fn.get("arguments") or "{}"))
+            args = _alias(fn.get("name") or "", json.loads(fn.get("arguments") or "{}"))
         except ValueError:
             args = {}
         return self._tool_class(fn.get("name", ""), args if isinstance(args, dict) else {}) == "hands"
@@ -1369,15 +1300,6 @@ class Engine:
 
     def _describe(self, name: str, args: dict, label: str) -> str:
         what = next((str(v) for k, v in args.items() if k not in ("id", "enter", "reemplazar", "doble") and v), "")
-<<<<<<< nuestro
-=======
-        if name == "boveda":
-            import boveda
-            return boveda.describir(args)
-        if name == "conector":  # «Gmail · enviar: para ana@x.com»
-            import conectores
-            return conectores.describir(args)
->>>>>>> linux
         if name == "comando":
             return f"Ejecutar: {str(args.get('comando', ''))[:80]}"
         if name == "conector":  # «Gmail · enviar: para ana@x.com»
@@ -1435,7 +1357,7 @@ class Engine:
         for c in calls:
             f = c.get("function") or {}
             try:
-                args = desktop.alias(f.get("name") or "", json.loads(f.get("arguments") or "{}"))
+                args = _alias(f.get("name") or "", json.loads(f.get("arguments") or "{}"))
                 if self._is_hands(c) and isinstance(args, dict):
                     out |= set(fn(f.get("name", ""), args))
             except Exception:  # noqa: BLE001
@@ -1519,12 +1441,8 @@ class Engine:
 
     def _recent_omitted(self, secs: float = 120, keep: int = 5) -> str:
         """What he said in the last minutes that did not go to her (no «Aura», outside the window): so «te lo dije
-<<<<<<< nuestro
         sin decir Aura, léelo» works (20/12 22:34: she answered from memory instead). Context, never orders. Only
         real words (not her echo, not a cloud invention, not a far voice)."""
-=======
-        sin decir Aura, léelo» works (she answered from memory instead). Context, never orders."""
->>>>>>> linux
         if store is None:
             return ""
         try:
@@ -1557,15 +1475,10 @@ class Engine:
 
     def _seed_history(self, live=()) -> None:
         """The last turns (within IDLE_RESET_S) from the store, so a restart or a crash does not make her forget
-<<<<<<< nuestro
         what he just said (20/12 10:59: «¿recuerdas el último mensaje?» right after a restart). A request that
         was cut by the restart is kept, marked as unanswered. live: ids of this process's tasks still running (the
         request being answered now is already in the store: it is not a turn from before). Called with hist_lock
         held."""
-=======
-        what he just said («¿recuerdas el último mensaje?» right after a restart). A request that
-        was cut by the restart is kept, marked as unanswered. Called with hist_lock held."""
->>>>>>> linux
         if store is None:
             return
         try:
@@ -1644,7 +1557,7 @@ class Engine:
         return f"\n[Te habla en {idioma.name(lang)}: contesta en {idioma.name(lang)}.]" if lang and lang != "es" else ""
 
     def _loop(self, task: Task) -> None:
-        self._checkpoint(task)
+        self._checkpoint(task, redirect=False)  # a correction that came before the start is read by the loop
         task.calls_log = []
         with self.hist_lock:
             if not self.last_turn:  # first turn of this process: the conversation goes on across restarts
@@ -1694,33 +1607,8 @@ class Engine:
         omit = self._recent_omitted()
         block += f"\n\n{omit}" if omit else ""
         hint = f"\n{hint}" if hint else ""
-<<<<<<< nuestro
         if getattr(task, "named", False):
             hint += "\n[Te llamó por tu nombre: es para ti, contesta; nunca [ignorar]]"
-        user = {"role": "user", "content": f"{task.text}{hint}{block}\n\n[Estado del escritorio ahora] (modo: {self.mode()})"
-                                           f"\n{state}"}
-        task.messages = [{"role": "system", "content": self.system()}, *hist, user, *replayed]
-        nudged = False
-        self._emit(task, "thinking")
-        # MAX_STEPS counts model calls (a response with ten presses is one step). At the last one, a task that is
-        # still advancing (one of its last two steps did something new and it worked) gets one more, up to
-        # MAX_STEPS_PROGRESS, or up to pasos_max (Ajustes, 30) once it acts (20/12: deleting 5 cloud projects
-        # stopped at step 10); the loop guards (same call 4 times, token caps) stop it before that if it goes round.
-        limit, step, progress, seen, last_new = MAX_STEPS, -1, False, set(), -9
-        while step + 1 < limit:
-            step += 1
-            self._checkpoint(task)
-            self._drain(task)
-            ceiling = self.max_steps() if task.acted else MAX_STEPS_PROGRESS
-            if task.acted and limit > ceiling:
-                limit = max(ceiling, step + 1)  # pasos_max set below 10
-            if not task.wrap_up and step == limit - 1:
-                if (progress or (task.acted and step - last_new <= 2)) and limit < ceiling:
-                    limit += 1
-                    self.log(f"  [{task.id}] sigue avanzando: un paso más ({limit})")
-                else:
-                    task.wrap_up = "es el último paso"
-=======
         otro = self.toma_oido() if task.source == "voice" else ""
         hint = f"\n{otro}{hint}" if otro else hint
         hist, otra = self._otra_vez(task, hist)
@@ -1730,21 +1618,32 @@ class Engine:
         hint += self._en_su_idioma(task)
         user = {"role": "user", "content": f"{task.text}{hint}{block}\n\n[Estado del escritorio ahora] (modo: {self.mode()}; "
                                            f"{ahora()}{cuentas()})\n{state}"}
-        task.messages = [{"role": "system", "content": self.system()}, *hist, user]
-        repeats: dict[str, int] = {}
+        task.messages = [{"role": "system", "content": self.system()}, *hist, user, *replayed]
         nudged = checked = False
         base = 0  # the step of his last correction: from there on it is a new plan with its own steps
         self._emit(task, "thinking")
+        # MAX_STEPS counts model calls (a response with ten presses is one step). At the last one, a task that is
+        # still advancing (one of its last two steps did something new and it worked) gets one more, up to
+        # MAX_STEPS_PROGRESS, or up to pasos_max (Ajustes, 30) once it acts (20/12: deleting 5 cloud projects
+        # stopped at step 10); the loop guards (same call 4 times, no progress, token caps) stop it before that if it
+        # goes round. A correction starts a new plan with its own steps (step counts from it).
+        limit, progress, seen, last_new = MAX_STEPS, False, set(), -9
         for total in itertools.count():
             self._checkpoint(task, redirect=False)
             if self._drain(task):
                 base, nudged = total, False
                 repeats.clear()
+                limit, progress, last_new = MAX_STEPS, False, -9
             step = total - base
-            limit = self.max_steps() if task.acted else MAX_STEPS
+            ceiling = self.max_steps() if task.acted else MAX_STEPS_PROGRESS
+            if task.acted and limit > ceiling:
+                limit = max(ceiling, step + 1)  # pasos_max set below 10
             if not task.wrap_up and step >= limit - 1:
-                task.wrap_up = "es el último paso"
->>>>>>> linux
+                if (progress or (task.acted and step - last_new <= 2)) and limit < ceiling:
+                    limit += 1
+                    self.log(f"  [{task.id}] sigue avanzando: un paso más ({limit})")
+                else:
+                    task.wrap_up = "es el último paso"
             cap = TOKEN_CAP_DEEP if DEEP.search(task.text) else TOKEN_CAP_ACTING if task.acted else TOKEN_CAP
             if task.acted and not task.stall:
                 cap = max(cap, TOKEN_CAP_ADVANCING)  # it is getting somewhere: a long chain is not cut
@@ -1802,14 +1701,9 @@ class Engine:
                 stream.feed(hold["buf"])  # a short plain answer: it was only held until the end of the turn
                 hold["buf"] = ""
             if not calls:
-<<<<<<< nuestro
                 if not task.inbox.empty() and step < limit - 1:
-                    # a correction arrived while it was answering: keep going with it
-=======
-                if not task.inbox.empty() and step < MAX_STEPS - 1:
                     # something arrived while it was answering: keep going with it
                     stream.stop()
->>>>>>> linux
                     task.messages.append({"role": "assistant", "content": content or "…"})
                     continue
                 if not final and ((INTENT.match(content) and not nudged and step < limit - 2)
@@ -1860,36 +1754,13 @@ class Engine:
             task.gain, task.looked = 0, False
             asked_at = len(task.messages)
             hands = any(self._is_hands(c) for c in calls)
-<<<<<<< nuestro
-            if hands:  # the windows it will touch are its own until it ends; the hands only per step (_one_tool)
-                task.needs_hands = True
-                wins = self._windows_of(calls)
-                self._wait_windows(task, wins)
-                task.windows |= wins
-            self._run_calls(task, calls, repeats)
-            new = {f"{n}{sorted((str(k), str(v)) for k, v in a.items())}" for n, a, ok in task.turn if ok} - seen
-            progress, seen = bool(new), seen | new
-            last_new = step if new else last_new
-=======
             try:
-                if hands:
+                if hands:  # the windows it will touch are its own until it ends; the hands only per step (_one_tool)
                     task.needs_hands = True
                     wins = self._windows_of(calls)
                     self._wait_windows(task, wins)
-                    self._take_hands(task)
                     task.windows |= wins
-                for call in calls:
-                    self._checkpoint(task)
-                    if task.wrap_up:  # every tool call needs its answer, even the ones not run
-                        task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
-                                              "content": "No ejecutado: responde ya con lo que tienes."})
-                        continue
-                    self._one_tool(task, call, repeats, total)
-                if hands:
-                    w = getattr(desktop, "_target_xid", 0)
-                    if w:
-                        task.window = w
-                        task.windows.add(f"{w:#x}")
+                self._run_calls(task, calls, repeats, total)
             except Redirected:
                 told = {m.get("tool_call_id") for m in task.messages[asked_at:]}
                 left = [c for c in calls if c.get("id", "") not in told]
@@ -1898,35 +1769,31 @@ class Engine:
                                           "content": "No ejecutado: él te corrigió antes."})
                 self.log(f"  [{task.id}] corrección: suelto {len(left)} pasos del plan anterior")
                 continue
-            finally:
-                if hands:
-                    self.sched.hands.release(task)
+            new = {f"{n}{sorted((str(k), str(v)) for k, v in a.items())}" for n, a, ok in task.turn if ok} - seen
+            progress, seen = bool(new), seen | new
+            last_new = step if new else last_new
             self._advance(task, repeats)
->>>>>>> linux
             if self._closes(task, calls, content):
                 # one call instead of two: the actions worked and the model already wrote the short final answer
                 answer = clean_speech(content)
                 ev("one_call", {"tools": [n for n, _a, _o in task.turn], "step": step}, answer, task=task.id)
                 self.log(f"  [{task.id}] una sola llamada: {answer[:60]}")
-<<<<<<< nuestro
-                self._finish(task, answer, " ".join(stream.spoken) if speak else "")
-                return
+                if self._finish(task, answer, " ".join(stream.spoken) if speak else ""):
+                    return
+                task.messages.append({"role": "assistant", "content": answer})
+                continue
             answer = "" if content else self._closes_alone(task, calls)
             if answer:
                 # no second call either: the request was this one action and its tool already confirmed it
                 ev("one_call" if step == 0 else "tool_closes", {"tools": [n for n, _a, _o in task.turn], "step": step,
                                                                 "auto": True}, answer, task=task.id)
                 self.log(f"  [{task.id}] cerrada por el resultado de la herramienta: {answer[:60]}")
-                self._finish(task, answer, "")
-                return
-            self._hint(task, calls)
-            self._escalate_if(task, step)
-        self._finish(task, self._summary(task), "")
-=======
-                if self._finish(task, answer, " ".join(stream.spoken) if speak else ""):
+                if self._finish(task, answer, ""):
                     return
                 task.messages.append({"role": "assistant", "content": answer})
->>>>>>> linux
+                continue
+            self._hint(task, calls)
+            self._escalate_if(task, step)
 
     def _closes_alone(self, task: Task, calls: list) -> str:
         """The confirmation to say when the response was ONE action that checks its own effect (AUTO_CLOSE), it
@@ -2028,6 +1895,12 @@ class Engine:
                     why = str(task.messages[-1].get("content") or "")[:200]
                     break
                 done += 1
+        except Redirected:  # he corrected it while it was repeating: the model goes on with his words
+            why = "él corrigió mientras la repetía"
+            last = task.messages[-1] if task.messages else {}
+            if last.get("role") == "assistant" and last.get("tool_calls"):  # every call needs its answer
+                task.messages.append({"role": "tool", "tool_call_id": last["tool_calls"][0].get("id", ""),
+                                      "content": "No ejecutado: él te corrigió antes."})
         finally:
             self.sched.hands.release(task)
             msgs, task.messages = task.messages, outer
@@ -2042,8 +1915,9 @@ class Engine:
             if not answer or len(answer) > ACK_MAX or INTENT.match(answer) or SILENT.match(answer):
                 answer = "Listo."
             self.log(f"  [{task.id}] receta repetida sin el modelo ({done} pasos, {ms:.0f} ms): {answer[:60]}")
-            self._finish(task, answer, "")
-            return True, [], plan["id"]
+            if self._finish(task, answer, ""):
+                return True, [], plan["id"]
+            return False, msgs, plan["id"]  # he said something meanwhile: the model goes on with it
         self.log(f"  [{task.id}] receta: falló el paso {done + 1}; sigue el modelo")
         msgs.append({"role": "user", "content": f"[Memoria] Repetí lo que funcionó la otra vez y el paso {done + 1} "
                                                 "no salió: sigue desde ahí sin repetir lo que ya salió bien."})
@@ -2056,7 +1930,7 @@ class Engine:
         if name not in PARALLEL_READS or name not in self._thread_safe() or task.source == "claude":
             return False
         try:
-            args = json.loads(fn.get("arguments") or "{}")
+            args = _alias(name, json.loads(fn.get("arguments") or "{}"))
         except ValueError:
             return False
         if not isinstance(args, dict) or self._tool_class(name, args) != "read":
@@ -2070,17 +1944,17 @@ class Engine:
         except Exception:  # noqa: BLE001
             return False
 
-    def _run_calls(self, task: Task, calls: list, repeats: dict) -> None:
+    def _run_calls(self, task: Task, calls: list, repeats: dict, turn: int = 0) -> None:
         """Every tool call of one model response, in order. The hands go one after another (the model already knows
         the steps: elementos → escribir + pulsar); a run of reads that need no approval starts at once and their
         results go back in order. After a step fails, the hands steps left in that response are not run (they
         probably depended on it); every call still gets its answer."""
         try:
-            self._run_calls_in(task, calls, repeats)
+            self._run_calls_in(task, calls, repeats, turn)
         finally:
             self.sched.hands.release(task)  # never past the response (nor after an error or a cancel)
 
-    def _run_calls_in(self, task: Task, calls: list, repeats: dict) -> None:
+    def _run_calls_in(self, task: Task, calls: list, repeats: dict, turn: int = 0) -> None:
         failed = ""
         i = 0
         while i < len(calls):
@@ -2112,7 +1986,7 @@ class Engine:
                 i += 1
                 n0 = len(task.turn)
                 keep = i < len(calls) and self._is_hands(calls[i]) and not task.wrap_up
-                if self._one_tool(task, c, repeats, p, keep_hands=keep):
+                if self._one_tool(task, c, repeats, p, keep_hands=keep, turn=turn):
                     break  # loop guard: wrap_up is set, the calls left get «No ejecutado» above
                 if len(task.turn) == n0 or not task.turn[-1][2]:  # failed, or not run (not approved, not allowed)
                     failed = failed or (c.get("function") or {}).get("name", "")
@@ -2121,7 +1995,7 @@ class Engine:
         """Start one read now in its own thread; _one_tool takes its result (and still does all the bookkeeping)."""
         fn = call.get("function") or {}
         try:
-            args = json.loads(fn.get("arguments") or "{}")
+            args = _alias(fn.get("name") or "", json.loads(fn.get("arguments") or "{}"))
         except ValueError:
             args = {}
         box: dict = {}
@@ -2469,13 +2343,6 @@ class Engine:
             return "Miré lo que pude pero no saqué una respuesta clara; dime si sigo por otro lado."
         return "No conseguí avanzar con esto; dime si lo intento de otra forma."
 
-<<<<<<< nuestro
-    def _one_tool(self, task: Task, call: dict, repeats: dict, pre=None, keep_hands: bool = False) -> bool:
-        """Run one tool call; True when the task must stop (loop guard). pre: (thread, box) from _prefetch, a read
-        already started in parallel (its result is taken here, after the same checks). A keyboard/mouse step takes
-        the hands right before it runs and frees them right after, unless keep_hands (the next call of the same
-        response is another keyboard/mouse step: a burst like escribir + pulsar is not split)."""
-=======
     @staticmethod
     def _failed(task: Task, n: int = 4) -> str:
         return "; ".join(f"{what}: «{why}»" for what, why in task.fails[-n:])
@@ -2575,13 +2442,17 @@ class Engine:
                                   "pudiste hacer y por qué."})
             ev("sin_avance", {"n": task.stall, "tokens_in": task.tokens_in}, bad or "lo mismo otra vez", task=task.id)
 
-    def _one_tool(self, task: Task, call: dict, repeats: dict, turn: int = 0) -> bool:
-        """Run one tool call; True when the task must stop (loop guard)."""
->>>>>>> linux
+    def _one_tool(self, task: Task, call: dict, repeats: dict, pre=None, keep_hands: bool = False,
+                  turn: int = 0) -> bool:
+        """Run one tool call; True when the task must stop (loop guard). pre: (thread, box) from _prefetch, a read
+        already started in parallel (its result is taken here, after the same checks). A keyboard/mouse step takes
+        the hands right before it runs and frees them right after, unless keep_hands (the next call of the same
+        response is another keyboard/mouse step: a burst like escribir + pulsar is not split). turn: the loop's turn (the same call twice in one response is
+        one decision, not a loop)."""
         fn = call.get("function") or {}
         name = fn.get("name", "")
         try:
-            args = desktop.alias(fn.get("name") or "", json.loads(fn.get("arguments") or "{}"))
+            args = _alias(fn.get("name") or "", json.loads(fn.get("arguments") or "{}"))
             if not isinstance(args, dict):
                 args = {}
         except ValueError:
@@ -2603,6 +2474,7 @@ class Engine:
                     "que pide ahora.")
             ev("repetido", {"tool": name}, f"{name}: lo mismo que él corrigió", task=task.id)
             task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": text})
+            self._log_call(task, name, args, False, "", {"text": text})
             return False
         if repeats.get("__" + key) != turn:  # «pasa cinco fotos» in one message is one decision, not a loop
             repeats["__" + key] = turn
@@ -2623,21 +2495,13 @@ class Engine:
             res = {"text": bad, "ok": False}
             _store("tool", task.id, name, args, res, 0.0)
             task.actions.append(f"{name} falló")
-<<<<<<< nuestro
+            task.fails.append((name, bad[:160]))
             self._log_call(task, name, args, False, cls, res)
             self._emit(task, "tool_done", (call.get("id"), name, args, res))
             task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": bad})
             return False
-=======
-            task.fails.append((name, bad[:160]))
-            self._emit(task, "tool_done", (call.get("id"), name, args, res))
-            task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": bad})
-            return False
-        label = self._label(name, args)
-        mode = self.mode()
         if name == "navegador" and "aura_browser" in sys.modules:
             sys.modules["aura_browser"].MODO[0] = mode
->>>>>>> linux
         why = needs_confirm(name, args, mode, cls, label, self._safe_cmd)
         rule = rule_key(name, args, why, label) if why else ""
         if task.source == "claude" and (why or not claude_allowed(name, args, label, self._safe_cmd, cls)):
@@ -2668,6 +2532,7 @@ class Engine:
             if not ok and task.redirect.is_set():  # he answered with a correction, not with a no
                 res = {"text": "No ejecutado: él te corrigió en vez de aprobarlo.", "ok": False}
                 task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": res["text"]})
+                self._log_call(task, name, args, False, cls, res)
                 self._emit(task, "tool_done", (call.get("id"), name, args, res))
                 return False
             if not ok:
@@ -2689,7 +2554,6 @@ class Engine:
         if cls == "hands":
             self._take_hands(task)  # only now: the model call, the approval and the window wait are over
         t_tool = time.monotonic()
-<<<<<<< nuestro
         ran = False
         try:
             if pre is not None:
@@ -2699,7 +2563,7 @@ class Engine:
                 res = self._long_tool(task, name, args)  # may go on in the background (fondo) if it takes long
                 ms = (time.monotonic() - t_tool) * 1000
             else:
-                res = self._tool(task, name, args, asked=True)  # the policy above already decided (asked or not)
+                res = self._tool(task, name, args, asked=True, acting=acting)  # the policy above already decided
                 ms = (time.monotonic() - t_tool) * 1000
             if cls == "hands":
                 w = getattr(desktop, "_target_xid", 0)
@@ -2711,22 +2575,13 @@ class Engine:
             if cls == "hands" and (not keep_hands or not ran):
                 self.sched.hands.release(task)
         _store("tool", task.id, name, args, res, ms)
-=======
-        res = self._tool(task, name, args, asked=True, acting=acting)  # the policy above already decided (asked or not needed)
-        _store("tool", task.id, name, args, res, (time.monotonic() - t_tool) * 1000)
->>>>>>> linux
         if cls == "hands":
             self._snap = (0.0, "")  # the desktop changed
         if res.get("settle"):
             # Wait at most 1 s here: the window usually shows up by then. If not, keep waiting in the background
-<<<<<<< nuestro
-            # and let the model answer now (09:27 20/12: "abre mi navegador" waited 6 s here before speaking);
+            # and let the model answer now (20/12: "abre mi navegador" waited 6 s here before speaking);
             # only a later hands step waits for it (above). Without the hands: waiting is not typing.
             self.sched.hands.release(task)
-=======
-            # and let the model answer now (20/12: "abre mi navegador" waited 6 s here before speaking);
-            # only a later hands step waits for it (above).
->>>>>>> linux
             th = threading.Thread(target=self._settle, args=(task, name, args, res), daemon=True,
                                   name=f"settle-{task.id}")
             th.start()
@@ -2753,13 +2608,9 @@ class Engine:
             task.results[f"file:{f}"] = task.results.get(f"file:{f}", 0) + 1
             if task.results[f"file:{f}"] >= 2 and not DEEP.search(task.text):
                 task.wrap_up = f"ya leíste {f} dos veces"  # paging through a file is not an answer
-<<<<<<< nuestro
-        fp = f"{name}:{hash(str(res.get('text', ''))[:4000])}"
-=======
         igual = ""
         # the same look after an action is a new look (a checkbox ticked and unticked reads the same page twice)
         fp = f"{repeats.get('__gen', 0)}|{name}:{hash(str(res.get('text', ''))[:4000])}"
->>>>>>> linux
         task.results[fp] = task.results.get(fp, 0) + 1
         if task.results[fp] >= 2 and self._tool_class(name, args) != "hands":
             if task.results[fp] > 2:
@@ -2773,17 +2624,12 @@ class Engine:
         task.actions.append(f"{name}({', '.join(f'{k}={v}' for k, v in shown.items())[:80]}) "
                             f"{'bien' if ok else 'interrumpido' if res.get('cut') else 'falló'}")
         self._emit(task, "tool_done", (call.get("id"), name, args, res))
-<<<<<<< nuestro
-        task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": str(res["text"])})
-        self._log_call(task, name, args, ok, cls, res)
-=======
         task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": igual or str(res["text"])})
->>>>>>> linux
+        self._log_call(task, name, args, ok, cls, res)
         if hasattr(task, "turn"):
             task.turn.append((name, args, ok and not res.get("contar")))  # «contar»: it went well but not as she expected; she must say it
         return False
 
-<<<<<<< nuestro
     @staticmethod
     def _log_call(task: Task, name: str, args: dict, ok: bool, cls: str, res: dict) -> None:
         """Every tool outcome of the task (the result dict itself: a launch's window line lands in it later)."""
@@ -2792,13 +2638,10 @@ class Engine:
             log = task.calls_log = []
         log.append((name, args, ok, cls, res))
 
-    def _drain(self, task: Task) -> None:
-=======
     def _drain(self, task: Task) -> bool:
         """Read the inbox. True when he corrected the task or added to it: from here it has its steps again."""
         task.redirect.clear()  # before reading: one that arrives now sets it again
         fixes, more = [], False
->>>>>>> linux
         while True:
             try:
                 kind, text = task.inbox.get_nowait()
@@ -2811,16 +2654,9 @@ class Engine:
             elif kind == "rutina":  # a routine of this task reported (done/failed/match...): facts, not the user
                 note = f"[Aviso de rutina] {text}. Úsalo para seguir; no consultes su estado otra vez."
             else:
-<<<<<<< nuestro
                 task.corrected = True  # what was asked is no longer only task.text: never closed by the tool alone
-                note = (f"[Corrección del usuario mientras trabajas] {text}. Revisa lo que ya hiciste y corrige si "
-                        "hace falta.")
-                if task.acted:
-                    note += " Si ya hiciste algo distinto, deshazlo o corrígelo."
-=======
                 fixes.append(text)
                 continue
->>>>>>> linux
             task.messages.append({"role": "user", "content": note})
         if not fixes:
             return more
@@ -2907,16 +2743,12 @@ class Engine:
                 self.history = self.history[-HISTORY_KEEP:]
             self.last_turn = time.monotonic()
 
-<<<<<<< nuestro
-    def _finish(self, task: Task, answer: str, spoken: str, extra: str = "") -> None:
-        if task.cancel.is_set():
-            raise Cancelled()  # «para» came while it was finishing: it is cancelled, not done
-=======
     def _finish(self, task: Task, answer: str, spoken: str, extra: str = "") -> bool:
         """The last answer. False (nothing said) when he corrected her in the meantime: the loop goes on."""
+        if task.cancel.is_set():
+            raise Cancelled()  # «para» came while it was finishing: it is cancelled, not done
         if task.state != "done" and not self.sched.seal(task):
             return False
->>>>>>> linux
         task.result = answer
         self._record(task, answer, "hecha", extra)
         task.state = "done"

@@ -16,19 +16,12 @@ import sys
 import time
 from pathlib import Path
 
-<<<<<<< nuestro
+import prioridad  # noqa: E402  (Linux cgroups/PipeWire; does nothing elsewhere)
 import rutas  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CONF = rutas.CONFIG
-=======
-import prioridad
-
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-CONF = Path.home() / ".config" / "aura"
->>>>>>> linux
 TASKS_LOG = CONF / "tasks.log"
 GUI_LOG = CONF / "gui.log"
 MEJORAS = CONF / "mejoras"
@@ -764,17 +757,15 @@ def aura_mejorar(a: dict) -> dict:
 
 
 def aura_reiniciar(_a: dict) -> dict:
-<<<<<<< nuestro
     import sistema
-    if not sistema.reiniciar():
-        return R("No pude reiniciarme.", False)
-    return R("Me reinicio en un segundo.")
-=======
+    if sistema.WINDOWS:  # the deferred restart (reinicio.py) waits on the GTK app's tick: Windows restarts at once
+        if not sistema.reiniciar():
+            return R("No pude reiniciarme.", False)
+        return R("Me reinicio en un segundo.")
     import reinicio  # noqa: PLC0415
     reinicio.pedir("usuario", "Listo, ya me reinicié.", pronto=True)
     return R("Reinicio pedido: ocurre solo cuando termines de hablar. No digas que ya está hecho; al volver lo "
              "confirmas tú.")
->>>>>>> linux
 
 
 def P(**props):

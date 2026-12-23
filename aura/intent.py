@@ -47,16 +47,10 @@ sys.path.insert(0, str(HERE))
 import idioma  # noqa: E402
 
 EXAMPLES = Path(os.environ.get("AURA_INTENT_EXAMPLES", HERE / "intent_examples.jsonl"))
-<<<<<<< nuestro
+LANG_EXAMPLES = HERE / "idioma_ejemplos.jsonl"
 CACHE_DIR = Path(os.environ.get("AURA_INTENT_DIR", rutas.data("intent")))
 MODEL_DIR = Path(os.environ.get("AURA_EMBED_DIR", rutas.model("multilingual-e5-small")))
 CONFIG_DIR = Path(os.environ.get("AURA_CONFIG_DIR", rutas.CONFIG))
-=======
-LANG_EXAMPLES = HERE / "idioma_ejemplos.jsonl"
-CACHE_DIR = Path(os.environ.get("AURA_INTENT_DIR", Path.home() / ".local/share/aura/intent"))
-MODEL_DIR = Path(os.environ.get("AURA_EMBED_DIR", Path.home() / ".local/share/aura/models/multilingual-e5-small"))
-CONFIG_DIR = Path(os.environ.get("AURA_CONFIG_DIR", Path.home() / ".config/aura"))
->>>>>>> linux
 PREFIX = "query: "
 VERSION = "intent-v1"
 AURA_NAMES = ("aura", "ura")  # her own name (STT often drops the "a")

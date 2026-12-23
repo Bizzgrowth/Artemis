@@ -71,8 +71,6 @@ def _words(text: str) -> list[str]:
     return _fold(text).split()
 
 
-<<<<<<< nuestro
-=======
 # «¿te puedes automejorar sola?» — a yes/no about her own code. A complaint («acabas de… lo contrario»)
 # or a why («¿por qué?») is not this: the engine looks at the log.
 _SELF_TOPIC = re.compile(
@@ -145,7 +143,6 @@ def ground(dec: Decision, ctx: dict | None = None) -> Decision:
     return dec
 
 
->>>>>>> linux
 # ------------------------------------------------------------------ stage 0
 def rules(text: str, ctx: dict | None = None) -> Decision | None:
     """Semantic routing, no LLM: intent.verdict() embeds the utterance (local e5, ~10 ms) and a small trained
@@ -233,14 +230,11 @@ def build_user(text: str, ctx: dict) -> str:
             + (f"Aura dijo hace {int(ctx.get('since_said') or 0)} s: {json.dumps(ctx['last_said'][:200], ensure_ascii=False)}\n"
                if ctx.get("last_said") else "")
             + (f"Trabajos de fondo de Aura (mejoras de su código, encargos): {ctx['fondo']}\n" if ctx.get("fondo") else "")
-<<<<<<< nuestro
             + (f"Modo de Aura: {ctx['mode']}\n" if ctx.get("mode") else "")
-=======
             + (f"Él está en una llamada (el micrófono también lo usa {ctx['llamada']}): lo que dice sin nombrar a Aura "
                "suele ser para las personas de la llamada (explica, comenta, pide a otros): not_for_aura salvo que "
                "conteste a Aura o le pida algo claramente a ella. Nunca escribas ni hables por él en la llamada sin que "
                "lo pida.\n" if ctx.get("llamada") else "")
->>>>>>> linux
             +
             f"Frase: {json.dumps(text, ensure_ascii=False)}"
             + ("\nLa dijo sin nombrar a Aura y un rato después de que ella hablara: solo es para ella si continúa eso o "
@@ -259,16 +253,12 @@ def fallback(text: str, ctx: dict, why: str = "") -> Decision:
     if rid and ctx.get("recent_source") == "voice" and not ctx.get("recent_acted") \
             and (ctx.get("recent_age") or 99) < 8:
         return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
-<<<<<<< nuestro
-    return Decision("new_task", mode="parallel", text=text, source="fallback", conf=0.5, extra={"why": why})
-=======
     task = next((t for t in ctx.get("tasks") or [] if t.get("id") == rid and t.get("state") == "running"), None)
     if task is not None:  # «te estoy diciendo incógnito» and no router: a complaint about what she is doing goes to it
         if intent.es_queja(intent.relacion(text, ctx.get("last_said") or "", (task.get("text") or "")[:300], wait=0.2)):
             return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
     mode = "queue" if ctx.get("hands_owner") else "parallel"
     return Decision("new_task", mode=mode, text=text, source="fallback", conf=0.5, extra={"why": why})
->>>>>>> linux
 
 
 def parse(raw: str, text: str, ctx: dict) -> Decision:

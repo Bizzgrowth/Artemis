@@ -75,13 +75,8 @@ LINGER_S = 1.5  # the turn's pacat stays open this long for streamed sentences
 LEVEL_HZ = 20
 SPEC_N = 768  # 32 ms at 24 kHz: one HUD spectrum frame
 GEMINI_HOST = "generativelanguage.googleapis.com"
-<<<<<<< nuestro
 ACK_DIR = str(rutas.cache("acks"))
-ACKS = {"voy": "Dale, ya voy.", "listo": "Listo.", "vale": "Vale.", "un momento": "Un momento."}
-=======
-ACK_DIR = os.path.expanduser("~/.cache/aura/acks")
 ACKS = {"voy": "ack_voy", "listo": "ack_listo", "vale": "ack_vale", "un momento": "ack_momento"}  # keys of textos.py
->>>>>>> linux
 ACK_ALIASES = {"momento": "un momento", "ok": "vale", "hecho": "listo"}
 
 VOICES = {
@@ -129,7 +124,6 @@ class QuotaError(RuntimeError):
         self.model, self.until, self.daily = model, until, daily
 
 
-<<<<<<< nuestro
 _PACIFIC: list = []  # the zone, looked up once (on Windows the lookup searches tzdata: ~0.7 s)
 
 
@@ -145,7 +139,8 @@ def _pacific_zone():
 
 
 threading.Thread(target=_pacific_zone, daemon=True, name="aura-tz").start()  # warm it off the interface thread
-=======
+
+
 class SaldoError(QuotaError):
     """402: the project has no credit left (or the key was refused). Every model of the voice is out at once."""
 
@@ -156,7 +151,6 @@ class SaldoError(QuotaError):
 
 SIN_SALDO = "se acabó el saldo de Gemini; se recarga en aistudio.google.com/billing"
 SIN_CLAVE = "Gemini rechazó la clave de la voz"
->>>>>>> linux
 
 
 def _pacific_day_and_midnight() -> tuple[str, float]:
@@ -987,6 +981,7 @@ class Speaker:
         def alive() -> bool:
             return gen == self.gen
 
+        played = False
         same_turn = self.proc is not None and time.monotonic() <= self._ends + LINGER_S  # (Windows keeps proc)
         self.said = (self.said + " " + item.text).strip() if same_turn else item.text
         try:
@@ -994,6 +989,7 @@ class Speaker:
             for chunk in src:
                 if not alive() or not self._write(chunk, gen):
                     return
+                played = True
             self._flush(gen)
         except Exception as exc:  # noqa: BLE001  (quota or network: she stays silent, never another voice)
             if not alive():

@@ -966,8 +966,6 @@
 {"t": "Ese caballero no sabe con quién se está metiendo.", "l": "not_for_aura", "lang": "es"}
 {"t": "La poción de nivel te convertirá en guerrero de élite, solo dame a la niña.", "l": "not_for_aura", "lang": "es"}
 {"t": "Lord Kaelen", "l": "not_for_aura", "lang": "en"}
-<<<<<<< nuestro
-=======
 {"t": "vamos a Netflix", "l": "new_task", "lang": "es"}
 {"t": "vamos al navegador, por favor", "l": "new_task", "lang": "es"}
 {"t": "vamos a YouTube", "l": "new_task", "lang": "es"}
@@ -999,4 +997,3 @@
 {"t": "no hables mientras comparto pantalla", "l": "speech_hush", "lang": "es"}
 {"t": "quédate callada un rato", "l": "speech_hush", "lang": "es"}
 {"t": "no hables, estoy en una llamada", "l": "speech_hush", "lang": "es"}
->>>>>>> linux
