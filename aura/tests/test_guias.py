@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 T = tempfile.mkdtemp()
@@ -36,6 +37,21 @@ check("a guide without «cuando» is ignored", list(guias.todas()) == ["cad.md"]
 pon("cad.md", "cuando: MiCad\nNueva versión, más larga que antes.\n")
 os.utime(os.path.join(T, "cad.md"), (1, 1))
 check("changed on disk: read again, no restart", "Nueva versión" in guias.para("micad", set()))
+pon("dia.md", "cuando: OtroCad\nal dia: cat {AQUI}/hoy.txt\nDibuja así.\n")
+pon("hoy.txt", "Ahora MOVE se llama MUEVE.\n")
+g = guias.para("otrocad", set())
+check("what the app says of itself today goes at the end", g.endswith("Dibuja así.\nAhora MOVE se llama MUEVE."), g)
+check("and its line is not shown", "al dia" not in g, g)
+pon("dia.md", "cuando: OtroCad\nal dia: sh -c 'sleep 1; echo tarde'\nDibuja así.\n")
+os.utime(os.path.join(T, "dia.md"), (2, 2))
+t0 = time.monotonic()
+g = guias.para("otrocad", set())
+check("a slow one does not hold the task", time.monotonic() - t0 < 0.95 and g.endswith("Dibuja así."), g)
+time.sleep(1.2)
+check("and is there the next time", guias.para("otrocad", set()).endswith("tarde"))
+pon("dia.md", "cuando: OtroCad\nal dia: /no/existe\nDibuja así.\n")
+os.utime(os.path.join(T, "dia.md"), (3, 3))
+check("one that fails leaves the guide as it is", guias.para("otrocad", set()).endswith("Dibuja así."))
 check("a missing folder is not an error", (os.environ.__setitem__("AURA_GUIAS", T + "/no"), guias.para("micad", set()))[1] == "")
 
 p = os.path.join(T, "ordenes.txt")

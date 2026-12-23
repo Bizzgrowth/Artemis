@@ -5,6 +5,10 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.3.0 · 2026-12-23
+- [apps] Una guía puede preguntarle al propio programa qué cambió desde que se escribió («al dia: orden» en su segunda línea): así sigo a un programa que crece cada día sin que nadie reescriba la guía.
+- [navegador] En una página con línea de comandos espero su respuesta aunque esté ocupada (hasta 6 s) y, si no llega, no repito la orden: antes podía hacerla dos veces (extensión 1.5.2).
+
 ## 2.2.3 · 2026-12-23
 - [ventanas] Cuando me reinicio sola ya no abro mi menú encima de lo que estés haciendo.
 - [navegador] Si me pides algo en una página que se está abriendo, espero a que me pueda contestar en vez de fallar (extensión 1.5.1).

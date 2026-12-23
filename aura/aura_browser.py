@@ -1072,7 +1072,7 @@ def navegador(a: dict) -> dict:
                 if not r.get("ok"):
                     return _fail("\n".join([*hechas, f"línea {i} de {len(textos)}: {r.get('error')}"]))
                 dijo = re.search(r"la página dice: «(.*?)»(?: \||$)", str((r.get("data") or {}).get("text") or ""), re.S)
-                hechas.append(f"línea {i} «{texto[:40]}»" + (f": la página dice «{dijo[1][:200]}»" if dijo else ": escrita"))
+                hechas.append(f"línea {i} «{texto[:40]}»" + (f": la página dice «{dijo[1][:200]}»" if dijo else ": escrita, la hará cuando pueda"))
             else:
                 r["data"]["text"] = f"escritas las {len(textos)} líneas de {os.path.basename(str(a['archivo']))}:\n" + "\n".join(hechas)
     elif acc == "tecla":

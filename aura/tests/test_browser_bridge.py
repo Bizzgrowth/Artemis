@@ -295,7 +295,7 @@ def start_site():
     (SITE / "page2.html").write_text(page(2))
     (SITE / "orden.html").write_text("""<!doctype html><meta charset=utf-8><title>Consola</title><h1>Dibujo</h1><div role=log aria-live=off id=l></div>
 <label>Orden <input id=o></label><button>Otro</button><script>const di=t=>{const p=document.createElement('p');p.textContent=t;l.append(p)};
-function corre(){const t=o.value;o.value='';if(!t.trim())return;if(t==='nada')di('error: no existe');else if(t.startsWith('json'))di('{"added":3,'+'"x":1,'.repeat(200)+'}');else di('hecho: '+t)}
+function corre(){const t=o.value;o.value='';if(!t.trim())return;if(t==='nada')di('error: no existe');else if(t==='mudo')0;else if(t==='lento')setTimeout(()=>di('hecho: lento'),3500);else if(t.startsWith('json'))di('{"added":3,'+'"x":1,'.repeat(200)+'}');else di('hecho: '+t)}
 o.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();corre()}}</script>""")
     (SITE / "page3.html").write_text(page(3))
     (SITE / "netflix.html").write_text(NETFLIX)
@@ -1247,6 +1247,11 @@ class Base(unittest.TestCase):
         r = self.nav(accion="escribir", n="Orden", archivo=str(p), enter="si")
         self.assertIn("escritas las 2 líneas", r)
         self.assertIn("hecho: LINE 3,3 4,4", r)
+        self.assertIn("la página dice: «hecho: lento", self.nav(accion="escribir", n="Orden", texto="lento", enter="si"))  # busy: its answer is waited for
+        t0 = time.time()
+        r = self.nav(accion="escribir", n="Orden", texto="mudo", enter="si")
+        self.assertIn("no lo repitas", r)  # never an order given twice because it did not answer
+        self.assertLess(time.time() - t0, 8.5)
         self.home()
 
     def test_98_extension_reloads_itself(self):

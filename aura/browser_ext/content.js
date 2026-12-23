@@ -553,12 +553,18 @@
     for (const rt of roots().slice(0, 80)) w.obs.observe(rt, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "aria-modal", "hidden"] });
     return w;
   }
+  // a command line answers in its log, and late when it is busy: an order given with Enter waits for that answer, longer where
+  // the page is known to answer
+  let paciencia = 1500;
   function settle(a) {
     const w = cur || watch();
+    const espera = w.orden && document.querySelector("[role=log]") ? Math.min(paciencia, a.max - 300) : 0;
     let asked = 0, fin = false;
     return new Promise(res => {
       const mira = () => {
         const now = Date.now(), quiet = now - w.last;
+        const callada = espera && !dice(w);
+        if (callada && now - w.t0 < espera) return;
         // it went quiet with «Loading…» on it, and that was not there before the action: what he wants is still to come
         if (w.muts && quiet >= a.quiet && now - w.t0 < Math.min(a.max, 4000)) {
           if (now - asked < 120) return;
@@ -569,8 +575,10 @@
         if (fastOk || (quiet >= a.quiet && document.readyState === "complete") ||
           (a.loose && quiet >= 500 && now - w.t0 >= 600 && document.readyState !== "loading") || now - w.t0 >= a.max) {
           fin = true; w.obs.disconnect(); if (cur === w) cur = null;
+          const contestaba = paciencia > 1500;
+          if (espera) paciencia = callada ? (contestaba ? 2500 : 1500) : 6000;
           const dl = openDialogs();
-          res({ dialog: dl.length ? dlgTitle(dl[dl.length - 1]) || "si" : "", muts: w.muts, aviso: w.muts ? dice(w) : "" });
+          res({ dialog: dl.length ? dlgTitle(dl[dl.length - 1]) || "si" : "", muts: w.muts, aviso: w.muts ? dice(w) : "", callada: !!callada && contestaba });
         }
       };
       (async () => { while (!fin) { await sleep(30); mira(); } })();
@@ -824,6 +832,7 @@
     }
     if (a.enter) {
       const rich = (el.isContentEditable || el.tagName === "TEXTAREA") && !!norm(txt), val = () => el.isContentEditable ? el.innerText || el.textContent : el.value;
+      if (cur && !rich) cur.orden = true;
       const end = fold(txt).slice(-60), prevented = pressKey(el, "Enter");
       if (!prevented && el.form) { el.form.requestSubmit(); }
       extra += " + Enter";
