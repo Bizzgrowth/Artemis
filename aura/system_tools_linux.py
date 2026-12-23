@@ -40,7 +40,6 @@ gi.require_version("Wnck", "3.0")
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gdk, GdkX11, Gio, GLib, Gtk, Wnck  # noqa: E402
 
-<<<<<<< nuestro
 # The pure-Python helpers are shared with the other systems (system_tools_comun); imported here so st.norm,
 # st.site_of, st.EXACT_MIN... keep working.
 from system_tools_comun import (  # noqa: E402,F401
@@ -48,41 +47,7 @@ from system_tools_comun import (  # noqa: E402,F401
     _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like, strip_browser)
 from system_tools_comun import (  # noqa: E402,F401
     RENDERER_A11Y, _is_secret, editor_window_text, has_a11y_flag, workspaces_from_open)
-=======
-BROWSERS = ("brave", "chrome", "chromium", "firefox", "vivaldi", "opera", "edge", "librewolf", "epiphany")
 MORE_BROWSERS: set[str] = set()  # programs of the other browsers in his menu (browser_map.instalados)
-TERMINALS = ("terminal", "konsole", "tilix", "kitty", "alacritty", "terminator", "xterm", "urxvt", "wezterm",
-             "foot", "guake", "tilda", "sakura", "lxterminal", "qterminal")
-# Common words people use for an app, in Spanish and English -> categories / names.
-ALIASES = {
-    "navegador": "WebBrowser", "browser": "WebBrowser", "internet": "WebBrowser",
-    "terminal": "TerminalEmulator", "consola": "TerminalEmulator",
-    "archivos": "FileManager", "carpetas": "FileManager", "explorador": "FileManager", "files": "FileManager",
-    "editor de texto": "TextEditor", "bloc de notas": "TextEditor", "notas": "TextEditor",
-    "calculadora": "Calculator", "correo": "Email", "email": "Email", "música": "Audio", "musica": "Audio",
-    "video": "Video", "vídeo": "Video", "configuración": "Settings", "ajustes": "Settings",
-}
-
-
-class Msg(str):
-    """A tool result text that also says whether it worked."""
-
-    ok: bool = True
-
-    def __new__(cls, text: str, ok: bool = True):
-        m = super().__new__(cls, text)
-        m.ok = ok
-        return m
-
-
-def fail(text: str) -> Msg:
-    return Msg(text, False)
-
-
-def norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9 ]+", " ", s).strip()
->>>>>>> linux
 
 
 def proc_name(pid: int) -> str:
@@ -955,8 +920,6 @@ def _esperar_ventana(name: str, before: set, pids: list, es_suya, oculta: bool =
                 "fallado). No digas que está abierta sin comprobarlo.")
 
 
-<<<<<<< nuestro
-=======
 def _appimage(query: str) -> tuple[str, bool] | None:
     """(path, may run) of a downloaded AppImage that is called like that and has no menu entry."""
     toks = [t for t in norm(query).split() if t not in STOP]
@@ -992,11 +955,6 @@ def _abrir_appimage(path: str) -> str:
     return _esperar_ventana(name, before, [p.pid], lambda w: norm(w.get_class_group_name() or "-") in stem)
 
 
-def _yes(v) -> bool:
-    return str(v or "").strip().lower() in ("1", "true", "si", "sí", "yes")
-
-
->>>>>>> linux
 def apps_instaladas(a: dict) -> str:
     q = norm(a.get("filtro", ""))
     names = sorted({x.get_name() for x in installed_apps() if not q or q in norm(x.get_name() + " " + (

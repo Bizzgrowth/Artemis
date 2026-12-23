@@ -13,11 +13,8 @@ from urllib.parse import urlsplit
 
 import desktop  # first: it loads the GTK/AT-SPI versions this module uses
 import system_tools as st
-<<<<<<< nuestro
-from gi.repository import Atspi, GLib  # noqa: E402
-=======
 import teclado
->>>>>>> linux
+from gi.repository import Atspi, GLib  # noqa: E402
 
 Role = Atspi.Role
 FIELDS = (Role.ENTRY, Role.PASSWORD_TEXT, Role.TEXT, Role.SPIN_BUTTON, Role.COMBO_BOX)
