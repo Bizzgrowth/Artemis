@@ -379,9 +379,9 @@ def _example_vectors(rows):
     f = CACHE_DIR / "emb.npz"
     cache: dict[str, object] = {}
     try:
-        z = np.load(f, allow_pickle=False)
-        for k, v in zip(z["keys"].tolist(), z["vecs"]):
-            cache[k] = v
+        with np.load(f, allow_pickle=False) as z:  # closed at once: Windows cannot replace an open file
+            for k, v in zip(z["keys"].tolist(), z["vecs"]):
+                cache[k] = v
     except Exception:  # noqa: BLE001
         pass
     key = lambda t: hashlib.sha1((VERSION + "|" + t).encode()).hexdigest()  # noqa: E731
@@ -399,9 +399,25 @@ def _example_vectors(rows):
 
 
 def _atomic_npz(path: Path, **arrs) -> None:
+    """Write then rename. On Windows a file another process (the ear, the app) has open cannot be replaced for a
+    moment: a few retries, and the temporary file never stays behind."""
     tmp = path.with_suffix(f".{os.getpid()}.tmp.npz")
     np.savez(tmp, **arrs)
-    os.replace(tmp, path)
+    try:
+        for i in range(20):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == 19:
+                    raise
+                time.sleep(0.1 * (i + 1))
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def _signature() -> str:
@@ -450,8 +466,9 @@ def build(force: bool = False) -> bool:
     f = CACHE_DIR / "head.npz"
     if not force:
         try:
-            if str(np.load(f)["sig"]) == _signature():
-                return False
+            with np.load(f) as z:
+                if str(z["sig"]) == _signature():
+                    return False
         except Exception:  # noqa: BLE001
             pass
     head = train()
@@ -469,10 +486,10 @@ class _State:
 
 def _load_head() -> dict | None:
     try:
-        z = np.load(CACHE_DIR / "head.npz", allow_pickle=False)
-        if str(z["sig"]) != _signature():
-            return None
-        return {k: z[k] for k in z.files}
+        with np.load(CACHE_DIR / "head.npz", allow_pickle=False) as z:
+            if str(z["sig"]) != _signature():
+                return None
+            return {k: z[k] for k in z.files}
     except Exception:  # noqa: BLE001
         return None
 
@@ -772,10 +789,10 @@ def _seg_build() -> None:
     try:
         f = CACHE_DIR / "seguir.npz"
         try:
-            z = np.load(f, allow_pickle=False)
-            if str(z["sig"]) == _seg_sig():
-                _seg["head"] = {k: z[k] for k in z.files}
-                return
+            with np.load(f, allow_pickle=False) as z:
+                if str(z["sig"]) == _seg_sig():
+                    _seg["head"] = {k: z[k] for k in z.files}
+                    return
         except Exception:  # noqa: BLE001
             pass
         head = _seg_train()
