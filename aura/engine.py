@@ -1296,6 +1296,8 @@ class Engine:
                     return str(info.get("title") or "")
             except Exception:  # noqa: BLE001
                 pass
+        if name in ("pulsar", "escribir") and args.get("id") in (None, "") and args.get("nombre"):  # by name: that name
+            return " ".join(str(x) for x in (args.get("nombre"), args.get("a")) if x)
         if args.get("id") in (None, "") or name not in ("pulsar", "escribir", "clic", "desplazar", "teclas"):
             return str(args.get("ventana") or args.get("titulo") or "")
         el = getattr(desktop, "_element", None)

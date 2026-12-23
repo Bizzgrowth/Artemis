@@ -69,11 +69,23 @@ function une(p,q){const a=hs(p);let b=hs(q);if(!a)return b;if(!b)return a;const 
 </script>"""
 
 
+_VISTO: tuple[float, str] | None = None
+
+
 def navegador() -> str:
     """A browser whose speech recognition works: Google Chrome (Edge brings its own). Chromium and Brave have the
-    function but no service behind it. "" when there is none."""
+    function but no service behind it. "" when there is none. Remembered for a minute: looking it up walks the PATH
+    (on Windows 100–400 ms), and the menu asks on every turn from the UI thread."""
+    global _VISTO
     if os.environ.get("AURA_DICTADO_NAVEGADOR"):
         return os.environ["AURA_DICTADO_NAVEGADOR"]
+    if _VISTO and time.monotonic() - _VISTO[0] < 60:
+        return _VISTO[1]
+    _VISTO = (time.monotonic(), _busca())
+    return _VISTO[1]
+
+
+def _busca() -> str:
     for n in ("google-chrome", "google-chrome-stable", "chrome", "microsoft-edge", "microsoft-edge-stable", "msedge"):
         if p := shutil.which(n):
             return p

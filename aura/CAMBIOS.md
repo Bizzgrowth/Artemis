@@ -5,6 +5,10 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.1 · 2026-12-23
+- [manos] Pulso, escribo o señalo algo de una ventana por su nombre en un solo paso («dale a Guardar», «escribe el asunto», «¿dónde está Exportar?»): pulsar(nombre=, ventana=), escribir(nombre=), senalar(que=, ventana=). Antes tenía que listar los elementos y luego pulsar por id (un turno más, ~1 s). Si varios encajan no pulso nada y digo cuáles hay; si uno se llama exactamente así, ese.
+- [oído] La interfaz ya no se congela 0,1–0,4 s cada vez que hablas: buscaba Chrome por todo el PATH en cada frase; ahora lo recuerda un minuto.
+
 ## 2.5.0 · 2026-12-23
 - [agentes] Ventana «Agentes» (menú del icono, o «enséñame tus agentes»): cada agente que mando a trabajar con el nombre que le di (m1 · Claude Code, e2 · Codex), su modelo, para qué está y cuánto lleva, y en vivo lo que piensa, qué usa, qué edita, qué me pregunta y qué le digo yo. Puedes escribirle tú al que está trabajando: le llega en la misma sesión.
 - [otras IAs] Lo de Linux 2.4.0: el mensaje para la IA de una terminal va en un paso a la que tienes abierta, cuenta como «escribir» (uno en manual, ninguno en normal ni auto) y no se repite mientras piensa. Reconozco la terminal de Claude también por su sesión, aunque el título se lo pusieras tú, y el seguro contra copiar tu frase mira también lo que dijiste en los últimos minutos.

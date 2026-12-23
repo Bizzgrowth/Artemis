@@ -2177,11 +2177,36 @@ def _elegir(n: int, rec: dict, info: dict, want: str) -> dict:
 
 
 # ------------------------------------------------------------------ pulsar
+_FILA = re.compile(r"^\[(\d+)\][^«\n]*«(.*?)»", re.M)
+
+
+def _por_nombre(a: dict, nombre: str) -> tuple[int, dict | None]:
+    """An element named in a window (nombre=, ventana=): the elementos call runs inside the tool instead of costing a
+    model turn (~1 s and a whole prompt) before every click. (id, None) when one element matches, or one has that very
+    name; else (0, what to give back: the candidates with their ids, as elementos lists them)."""
+    r = elementos({**({"ventana": a["ventana"]} if a.get("ventana") else {}), "filtro": nombre, "max": 12})
+    if not r["ok"]:
+        return 0, r
+    partes = [p for p in r["text"].split("\n\nDetrás: ") if "Nada coincide con" not in p]  # its alternatives: not his
+    filas = [(int(n), nm) for p in partes for n, nm in _FILA.findall(p)]
+    if not filas:
+        return 0, {**r, "ok": False}
+    mismas = [n for n, nm in filas if st.norm(nm) == st.norm(nombre)]
+    if len(mismas) == 1 or len(filas) == 1:
+        return (mismas or [filas[0][0]])[0], None
+    return 0, R(f"Hay {len(filas)} que encajan con «{nombre}»; elige por id. {r['text']}", False)
+
+
 def pulsar(a: dict) -> dict:
-    """Press an element by id and say what changed. como= doble, derecho, encima, arrastrar, marcar/desmarcar, raton (a
+    """Press an element by id (or by its name in a window: nombre=, ventana=) and say what changed. como= doble, derecho, encima, arrastrar, marcar/desmarcar, raton (a
     real click even if the app offers its own action). a= the choice of a drop-down, a slider's value, a spot inside it
     in %, or where a drag ends. Its own UI Automation pattern when it has one (no mouse), else a real click at its
     centre (web elements and list rows are scrolled into view first)."""
+    if a.get("id") in (None, "") and str(a.get("nombre") or "").strip():
+        n, bad = _por_nombre(a, str(a["nombre"]).strip())
+        if bad is not None:
+            return bad
+        a = {**a, "id": str(n)}
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -2766,6 +2791,11 @@ def escribir(a: dict) -> dict:
     text = str(a.get("texto", ""))
     mode, phrase = tk.parse_mode(a.get("reemplazar"))
     enter = tk.enter_kind(a.get("enter"))
+    if a.get("id") in (None, "") and str(a.get("nombre") or "").strip():  # the field by its name, in one call
+        n, bad = _por_nombre(a, str(a["nombre"]).strip())
+        if bad is not None:
+            return bad
+        a = {**a, "id": str(n)}
     if a.get("id") in (None, ""):
         info, err = _resolve(a)
         if info is None:
@@ -3387,6 +3417,11 @@ def senalar(a: dict) -> dict:
     if not what:
         return R("Dime qué señalar (que=...) o un id.", False)
     info, sure = _window_named(what)
+    dentro = None
+    if a.get("ventana") and not (sure and _shown(info)):  # something inside that window, by name: a button, a row...
+        n, dentro = _por_nombre(a, what)
+        if dentro is None:
+            return senalar({"id": str(n)})
     bar = comun.yes(a.get("icono"))  # its taskbar icon only when that is what he asked for (by meaning: the model)
     if _shown(info) and sure and not bar:
         return at_window(info)
@@ -3410,7 +3445,7 @@ def senalar(a: dict) -> dict:
             wi = _info(w)
             return _pointed(f"{app.get_name()} está abierta: {wi['desc']}.", wi["geom"], app.get_name(), False)
         return R(f"{app.get_name()} está instalada pero no está en la barra ni abierta. Puedo abrirla.")
-    return R(f"No encontré «{what}» en pantalla.", False)
+    return dentro or R(f"No encontré «{what}» en pantalla.", False)
 
 
 # ------------------------------------------------------------------ waiting
@@ -5332,12 +5367,14 @@ def _privado(name: str, args: dict) -> bool:
 # The hands of Linux 2.1 here too: the same descriptions and parameters as desktop_linux.SPECS_LINUX.
 W = comun.W
 SPECS_MANOS = {
-    "pulsar": ("Pulsa id y dice qué cambió.",
-               P(id="", como="?doble|derecho|encima|arrastrar|marcar|desmarcar", a="?opción, valor, % o destino")),
-    "escribir": ("Escribe en id o cursor; reemplazar=frase la cambia. No terminales.",
-                 P(texto="", id="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
+    "pulsar": ("Pulsa id o nombre= y dice qué cambió.",
+               P(id="?", nombre="?", ventana=W, como="?doble|derecho|encima|arrastrar|marcar|desmarcar", a="?opción, valor, % o destino")),
+    "escribir": ("Escribe en id, nombre= o cursor; reemplazar=frase la cambia. No terminales.",
+                 P(texto="", id="?", nombre="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
     "teclas": ("Teclas (control t, abajo 5 veces).", P(teclas="", ventana=W)),
     "desplazar": ("Desplaza ventana o id.", P(direccion="?abajo|arriba", cantidad="?", id="?", ventana=W)),
+    "senalar": ("Señala y marca algo; con ventana=, algo suyo.",
+                P(que="?", id="?", icono="?si", ventana=W)),
     "clic": ("Clic en x,y.", P(x="", y="", como="?", a="?")),
 }
 
