@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QComboBox, QLabel, QPushButton, QScrollArea,
-                               QToolButton, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QComboBox, QLabel, QLineEdit, QPushButton,
+                               QScrollArea, QToolButton, QWidget)
 
 from . import piezas
 from .piezas import Etiqueta, Interruptor, Numero
@@ -79,6 +79,8 @@ def _kind(w: QWidget) -> str | None:
         return "deslizador"
     if isinstance(w, QComboBox):
         return "lista"
+    if isinstance(w, QLineEdit) and w.objectName() != "aura-pide":  # a setting typed in (Idiomas que hablas)
+        return "texto"
     if isinstance(w, QPushButton) and w.isCheckable():
         return "botón conmutable"
     if isinstance(w, (QPushButton, QToolButton)) and w.objectName() != "aura-quit":
@@ -87,7 +89,7 @@ def _kind(w: QWidget) -> str | None:
 
 
 def _control(w: QWidget) -> bool:
-    return isinstance(w, (Interruptor, Numero, QAbstractSlider, QComboBox))
+    return isinstance(w, (Interruptor, Numero, QAbstractSlider, QComboBox)) or _kind(w) == "texto"
 
 
 def _text(w) -> str:
@@ -173,12 +175,18 @@ def valor(r: dict) -> str:
     if isinstance(w, QComboBox):
         opts = [w.itemText(i) for i in range(w.count())]
         return f"«{w.currentText() or ''}» (opciones: {', '.join(opts)})"
+    if isinstance(w, QLineEdit):
+        return f"«{w.text()}»" + (f" (vacío = {w.placeholderText()})" if w.placeholderText() else "")
     return ""
 
 
 def cambiar(r: dict, val: str) -> str:
     """Change one control as a click would; returns its new value."""
     w = r["w"]
+    if isinstance(w, QLineEdit):
+        w.setText((val or "").strip())
+        w.editingFinished.emit()
+        return valor(r)
     val = (val or "").strip().lower()
     if isinstance(w, Interruptor) or (isinstance(w, QPushButton) and w.isCheckable()):
         w.setChecked(val in YES if val else not w.isChecked())

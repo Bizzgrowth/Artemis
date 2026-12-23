@@ -315,16 +315,28 @@ def _navegador(cmd: str, args: dict, a: dict) -> dict:
 
 def _fuera(a: dict) -> dict | None:
     """The window to fill without the extension: a private one (it does not enter there) or a desktop app."""
-    if a.get("tab") or a.get("navegador"):
+    try:
+        import browser_map  # the map of every browser window (browser_map_linux / browser_map_windows)
+    except Exception:  # noqa: BLE001
+        browser_map = None
+    v = re.search(r"(?:^|:)v(\d+)$", str(a.get("tab") or "")) if browser_map is not None else None
+    if a.get("tab") and not v or (a.get("navegador") and browser_map is None):
         return None
     try:
+        if v or a.get("navegador"):  # the tab or the browser he named may be a window the extension does not reach
+            import desktop
+            t = browser_map.ventana_de_tab(int(v.group(1))) if v else browser_map.elegir(a["navegador"])[0]
+            if t is None or not (t["priv"] or not browser_map.hosts_de(t["pid"])) or (v and not browser_map._ir(t, int(v.group(1)))[0]):
+                return None
+            return desktop._alive(t["xid"])
         import aura_browser
         import formularios
         info = formularios.ventana_de(a)
         if info is None or info["terminal"]:
             return None
         if info["browser"]:
-            return info if not aura_browser.available() or aura_browser.privada(info["xid"]) else None
+            sin_ext = (not browser_map.hosts_de(info["pid"])) if browser_map is not None else not aura_browser.available()
+            return info if sin_ext or aura_browser.privada(info["xid"]) else None
         return info
     except Exception:  # noqa: BLE001
         return None

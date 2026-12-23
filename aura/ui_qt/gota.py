@@ -83,6 +83,8 @@ class _Lay:
 
 
 class Companion(QWidget):
+    desvio = None  # optional callable(text) -> True when her words are shown elsewhere (the ticker, cintillo.py)
+
     def __init__(self, on_confirm: Callable[[bool], None], on_stop: Callable[[], None]):
         super().__init__(None)
         piezas.floating(self, through=True)
@@ -158,7 +160,7 @@ class Companion(QWidget):
         if state != self.state:
             self.t_change = time.monotonic()
         self.state = state
-        self.text = tema.WORDS.get(state, "") if text is None else text
+        self.text = piezas.tr(tema.WORDS.get(state, "")) if text is None else text
         if state in ("error", "done"):
             stamp = self.t_change
             QTimer.singleShot(4000, lambda: self.state == state and self.t_change == stamp
@@ -186,7 +188,10 @@ class Companion(QWidget):
 
     def say(self, text: str) -> None:
         """Types on at a steady pace. A longer version of the same text (a reply that streams in) keeps typing
-        from where it is, no restart."""
+        from where it is, no restart. When the ticker takes them (desvio), no bubble."""
+        if self.desvio is not None and self.desvio(text):
+            self.bubble = None
+            return
         now = time.monotonic()
         b = self.bubble
         if b and b["kind"] == "say" and text.startswith(b["text"][: max(0, len(b["text"]) - 3)]):
@@ -234,7 +239,7 @@ class Companion(QWidget):
     def ask(self, summary: str, seconds: float) -> None:
         self.confirm = {"summary": summary, "total": max(1.0, seconds), "start": time.monotonic(),
                         "paused": 0.0, "hover": None}
-        self.set_state("waiting", "Esperándote")
+        self.set_state("waiting", piezas.tr("Esperándote"))
 
     def cancel_confirm(self) -> None:
         if self.confirm is not None:

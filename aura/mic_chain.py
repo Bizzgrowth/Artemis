@@ -47,7 +47,7 @@ DEFAULTS = {
     "mic.supresor": 85,           # % strength of the suppressor
     "mic.rn_gracia": 300,         # ms the RNNoise voice detector stays open (only with RNNoise)
     "mic.puerta": True,           # the gate is on
-    "mic.puerta_umbral": -24,     # dBFS: quieter than this is cut (-32 let the TV through: 20/12 22:31)
+    "mic.puerta_umbral": -24,     # dBFS: quieter than this is cut (-32 let the TV through: 20/12)
     "mic.puerta_ataque": 5,       # ms to open
     "mic.puerta_mantener": 250,   # ms it stays open after the voice drops
     "mic.puerta_soltar": 300,     # ms to close

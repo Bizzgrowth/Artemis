@@ -1,10 +1,14 @@
 {
   "extName": {
-    "message": "Aura navegador",
+    "message": "Aura navegador · BizzGrowth",
     "description": "Nombre de la extensión (tiendas y barra del navegador)."
   },
+  "extShortName": {
+    "message": "Aura navegador",
+    "description": "Nombre corto (donde no cabe el largo)."
+  },
   "extDescription": {
-    "message": "Conecta tu navegador con Aura, la asistente de voz de escritorio, para que lea y use tus pestañas. Requiere la app Aura.",
+    "message": "Conecta tu navegador con Aura, la asistente de voz de escritorio de BizzGrowth. Todo ocurre en tu PC: no envía datos a servidores.",
     "description": "Descripción corta del manifiesto (132 caracteres como mucho)."
   }
 }

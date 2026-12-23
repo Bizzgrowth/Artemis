@@ -5,8 +5,8 @@ captures came back as «a floating voice assistant»). It is not brought to the 
 - Linux: X keeps each window's pixels (Gdk on the foreign window), with its open menus (same X client) on top.
 - Windows: PrintWindow(PW_RENDERFULLCONTENT) asks the window to draw itself (also GPU-drawn ones: Chromium, games
   in a window), with its open menus and pop-ups (same process) on top.
-`ventana(xid)` -> (Pic, x, y) in screen pixels; `texto(xid)` reads it with ocr.py, on this PC: for apps that publish
-nothing by accessibility.
+`ventana(xid)` -> (Pic, x, y) in screen pixels; `texto(xid, zona)` reads it (or only a part of it) with ocr.py, on
+this PC: for apps that publish nothing by accessibility.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import ocr
 
 WIN = sys.platform == "win32"
 _lock = threading.Lock()
-_last: dict[int, tuple] = {}  # xid -> (digest, rows): the same picture is not read twice
+_last: dict[tuple, tuple] = {}  # (xid, zone) -> (digest, rows): the same picture is not read twice
 MAX_POPUPS = 6
 
 
@@ -262,6 +262,8 @@ else:
             g = w.get_geometry()
             pb = Gdk.pixbuf_get_from_window(w, 0, 0, g.width, g.height) if w.is_viewable() else None
             o = w.get_origin()
+        except TypeError:  # it was closed meanwhile
+            return None
         finally:
             bad = dpy.error_trap_pop()
         if pb is None or bad:
@@ -300,16 +302,35 @@ else:
                    pb.get_n_channels(), pb), x, y
 
 
-def texto(xid: int) -> list[dict] | None:
+def _zona(pic: Pic, x0: int, y0: int, zona: tuple) -> tuple | None:
+    """(Pic, x, y) of only that screen rectangle of the picture; None = too small to read."""
+    sc = pic.scale
+    x, y = max(0, round((zona[0] - x0) / sc)), max(0, round((zona[1] - y0) / sc))
+    w = min(pic.w, round((zona[0] + zona[2] - x0) / sc)) - x
+    h = min(pic.h, round((zona[1] + zona[3] - y0) / sc)) - y
+    if w < 8 or h < 8:
+        return None
+    st, ch = pic.stride, pic.ch
+    raw = b"".join(pic.raw[(y + r) * st + x * ch:(y + r) * st + (x + w) * ch] for r in range(h))
+    return Pic(raw, w, h, w * ch, ch, scale=sc), x0 + round(x * sc), y0 + round(y * sc)
+
+
+def texto(xid: int, zona: tuple | None = None) -> list[dict] | None:
     """Worker thread, ~0.3-1 s: the texts on the window with their place on SCREEN; None = its picture is not
-    available. Raises RuntimeError if the local reader fails."""
+    available. zona = only that screen rectangle (x, y, w, h: much faster). Raises RuntimeError if the local reader
+    fails."""
     got = ventana(xid)
     if got is None:
         return None
     pic, x0, y0 = got
+    if zona:
+        got = _zona(pic, x0, y0, zona)
+        if got is None:
+            return []
+        pic, x0, y0 = got
     dg = hashlib.blake2b(pic.raw, digest_size=16).digest()
     with _lock:
-        old = _last.get(xid)
+        old = _last.get((xid, zona))
     if old and old[0] == dg:
         rows = old[1]
     else:
@@ -317,7 +338,7 @@ def texto(xid: int) -> list[dict] | None:
         with _lock:
             if len(_last) > 8:
                 _last.clear()
-            _last[xid] = (dg, rows)
+            _last[(xid, zona)] = (dg, rows)
     s = pic.scale
     if s == 1:
         return [{**r, "x": r["x"] + x0, "y": r["y"] + y0} for r in rows]

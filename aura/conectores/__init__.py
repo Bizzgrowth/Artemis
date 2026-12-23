@@ -36,14 +36,19 @@ CODIGO = (" Si una web o app que manejas pide un código que llegó por correo: 
 
 
 def _params_cortos(p: str) -> str:
-    return ",".join(x.strip() for x in _re.sub(r"\s*\([^)]*\)", "", p).split(",") if x.strip())
+    p = _re.sub(r"\s*\((?!AAAA)[^)]*\)", "", p)  # examples go; a date's format stays
+    return ",".join(x.strip().replace(" | ", "|") for x in p.split(",") if x.strip())
+
+
+NINGUNO = (" AHORA NINGUNO ESTÁ CONECTADO: todavía no puedes leer su Gmail, códigos, Drive ni agenda por aquí; dilo así y "
+           "ofrece conectarlo (accion=conectar).")
 
 
 def descripcion() -> str:
-    """The spec's text: the base, plus each connected service with its actions (reads with their arguments), so
+    """The spec's text: the base, plus each connected service with its actions and their arguments, so
     «¿cuántos correos sin leer tengo?» is one call (gmail contar), not list → actions → call. It changes only when a
     service is connected or disconnected (the provider's prompt cache is rebuilt once then); with nothing connected
-    it is the bare base."""
+    it says so: she told him she could already read his Gmail with no account linked."""
     partes = []
     codigo = False
     try:
@@ -51,14 +56,14 @@ def descripcion() -> str:
             tabla = _nativos.ACCIONES.get(svc.get("adaptador") or "") or {}
             codigo = codigo or "codigo" in tabla
             if tabla:
-                acc = " ".join(f"{k}({_params_cortos(f[2])})" if f[0] == "lectura" else k for k, f in tabla.items())
+                acc = " ".join(f"{k}({_params_cortos(f[2])})" for k, f in tabla.items())
                 partes.append(f"{svc['id']}: {acc}")
             else:
                 partes.append(f"{svc['id']}: accion=herramientas")
     except Exception:  # noqa: BLE001  (a broken state file never takes the tool away)
         partes = []
     if not partes:
-        return DESCRIPCION
+        return DESCRIPCION + NINGUNO
     return (DESCRIPCION + " args JSON. Conectados (úsalos, no el navegador) → " + "; ".join(partes) + "."
             + (CODIGO if codigo else ""))
 

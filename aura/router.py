@@ -1,6 +1,6 @@
 """Aura's router: what an utterance means while Aura is busy (or idle).
 
-Two stages (auditorias/concurrencia.md):
+Two stages:
 - `rules(text, ctx)`: deterministic, < 5 ms. Confirm yes/no, a bare stop word, status, repeat, speech
   control, pause/resume, local time/date, "luego…"/"mientras…" and, when nothing runs, a plain request.
 - `llm_route(text, ctx, cfg)`: a small JSON call (deepseek-flash, 1.5 s). On timeout or error it falls back
@@ -70,7 +70,6 @@ def _words(text: str) -> list[str]:
     return _fold(text).split()
 
 
-# ------------------------------------------------------------------ stage 0
 def rules(text: str, ctx: dict | None = None) -> Decision | None:
     """Semantic routing, no LLM: intent.verdict() embeds the utterance (local e5, ~10 ms) and a small trained
     head decides, with the context (confirmation pending, she just asked, busy, speaking, paused, seconds since
@@ -82,7 +81,7 @@ def rules(text: str, ctx: dict | None = None) -> Decision | None:
         return Decision("not_for_aura", text=raw)
     v = intent.verdict(raw, ctx)
     if v is not None and v.intent == "not_for_aura" and ctx.get("conversation"):
-        # Mid-conversation the small head may not drop him on its own (20/12 10:51: «Sí, ábrela, porfa» right
+        # Mid-conversation the small head may not drop him on its own («Sí, ábrela, porfa» right
         # after her «¿Quieres que la abra?» was called not_for_aura at 0.98): the LLM router, which sees what she
         # last said, decides. Idle, its verdict stands (cheap filter for the house's chatter).
         return None
@@ -119,7 +118,9 @@ sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas 
 - Si la frase contesta o sigue a lo último que dijo Aura («Aura dijo»), es para ella: no es not_for_aura.
 - Si una tarea está en curso (running) y la frase habla de ELLA: él repite o aclara su orden («sí, te estoy \
 diciendo, crea…»), la corrige, se queja de cómo la hace o pregunta por lo que está haciendo («¿le escribiste en \
-vez de hacerlo tú?») -> modify con target esa tarea y "text" la instrucción completa corregida. Nunca new_task \
+vez de hacerlo tú?») -> modify con target esa tarea y "text" la instrucción completa corregida. Si se queja o \
+pregunta qué hace SIN dar una orden nueva («¿por qué te metes ahí?», «¿qué haces?»), además "parar":true: Aura \
+se detiene y le contesta. Nunca new_task \
 en cola detrás de ella: sería la misma tarea dos veces y él oiría «después de esto lo hago».
 - Si la frase cambia o repite un paso del MISMO objetivo que la tarea running (misma página, app o trámite: \
 «olvídalo, revisa otra vez el correo», «el código ya lo pego yo») -> modify de esa tarea, no una nueva en cola. Un \
@@ -128,11 +129,13 @@ trozo suelto que por sí solo no pide nada («la ventana») -> modify si complet
 salió otro aviso», «no seleccionas bien») es para ella: new_task que lo arregla, nunca not_for_aura. Si Aura dijo \
 que falta algo y él insiste, confirma o repite la orden («que sí», «te estoy diciendo que…»), new_task que lo \
 termina: nunca clarify ni quick_answer.
+- speech_ctl: cómo habla Aura (más alto, más despacio) o que se calle. «No digas nada», «quédate callada \
+mientras comparto pantalla» -> speech_ctl con "callada":true: no habla hasta que él la vuelva a nombrar.
 - Si hay confirmación pendiente: sí -> confirm_yes, no -> confirm_no; si es ambiguo, confirm_no.
 - Si dudas entre cancelar y otra cosa, NO canceles: usa clarify con una pregunta corta en "reply".
 - "text": la instrucción limpia; para modify/add_step, reescrita como frase completa ("Hazlo en Brave, no en \
 Firefox").
-Formato: {"intent":"","target":null,"mode":null,"text":"","reply":"","conf":0.0}"""
+Formato: {"intent":"","target":null,"mode":null,"text":"","reply":"","conf":0.0,"parar":false}"""
 
 
 def _table(ctx: dict) -> str:
@@ -154,8 +157,15 @@ def build_user(text: str, ctx: dict) -> str:
                if ctx.get("last_said") else "")
             + (f"Trabajos de fondo de Aura (mejoras de su código, encargos): {ctx['fondo']}\n" if ctx.get("fondo") else "")
             + (f"Modo de Aura: {ctx['mode']}\n" if ctx.get("mode") else "")
+            + (f"Él está en una llamada (el micrófono también lo usa {ctx['llamada']}): lo que dice sin nombrar a Aura "
+               "suele ser para las personas de la llamada (explica, comenta, pide a otros): not_for_aura salvo que "
+               "conteste a Aura o le pida algo claramente a ella. Nunca escribas ni hables por él en la llamada sin que "
+               "lo pida.\n" if ctx.get("llamada") else "")
             +
             f"Frase: {json.dumps(text, ensure_ascii=False)}"
+            + ("\nLa dijo sin nombrar a Aura y un rato después de que ella hablara: solo es para ella si continúa eso o "
+               "le pide algo relacionado; si puede ser charla, una llamada, la tele o un vídeo, not_for_aura."
+               if ctx.get("sin_nombre") else "")
             + (f"\n{ctx['hint']}" if ctx.get("hint") else ""))
 
 
@@ -169,7 +179,12 @@ def fallback(text: str, ctx: dict, why: str = "") -> Decision:
     if rid and ctx.get("recent_source") == "voice" and not ctx.get("recent_acted") \
             and (ctx.get("recent_age") or 99) < 8:
         return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
-    return Decision("new_task", mode="parallel", text=text, source="fallback", conf=0.5, extra={"why": why})
+    task = next((t for t in ctx.get("tasks") or [] if t.get("id") == rid and t.get("state") == "running"), None)
+    if task is not None:  # «te estoy diciendo incógnito» and no router: a complaint about what she is doing goes to it
+        if intent.es_queja(intent.relacion(text, ctx.get("last_said") or "", (task.get("text") or "")[:300], wait=0.2)):
+            return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
+    mode = "queue" if ctx.get("hands_owner") else "parallel"
+    return Decision("new_task", mode=mode, text=text, source="fallback", conf=0.5, extra={"why": why})
 
 
 def parse(raw: str, text: str, ctx: dict) -> Decision:
@@ -195,6 +210,10 @@ def parse(raw: str, text: str, ctx: dict) -> Decision:
     mode = d.get("mode") if d.get("mode") in ("parallel", "queue") else None
     dec = Decision(intent, target=target, mode=mode, text=str(d.get("text") or "").strip() or text,
                    reply=str(d.get("reply") or "").strip(), conf=conf, source="llm")
+    if intent == "speech_ctl" and d.get("callada") is True:
+        dec.extra = {**(dec.extra or {}), "callada": True}
+    if intent == "modify" and d.get("parar") is True:
+        dec.extra = {**(dec.extra or {}), "parar": True}
     if intent in ("confirm_yes", "confirm_no") and not ctx.get("confirm"):
         return fallback(text, ctx, "confirm sin confirmación")
     if conf < 0.6 and intent not in ("not_for_aura", "clarify", "confirm_no"):

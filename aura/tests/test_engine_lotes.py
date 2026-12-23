@@ -364,7 +364,8 @@ def test_steps_stop_at_limit_without_progress():
     L.RESULTS["pulsar"] = {"text": "No existe ese id.", "ok": False}
     llm.script = [{"calls": [("pulsar", {"id": str(i)})]} for i in range(30)]
     L.run_task(eng, "pulsa")
-    check("no progress (every step fails): stops at MAX_STEPS", len(llm.bodies) == engine.MAX_STEPS,
+    # Linux 2.1: stops for lack of progress (STALL_MAX turns with nothing new), long before MAX_STEPS
+    check("no progress (every step fails): stops for lack of progress", 2 <= len(llm.bodies) <= engine.STALL_MAX + 1,
           str(len(llm.bodies)))
     eng, llm, _ = fresh()
     llm.script = [{"calls": [("pulsar", {"id": "1"})]} for _ in range(30)]

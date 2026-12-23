@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("AURA_DB", str(Path(tempfile.gettempdir()) / "aura-test-ui-qt.db"))
+os.environ["AURA_LANGUAGES"] = "es"  # the texts checked here are the Spanish sources (textos.ui)
 CLICKS = "--clicks" in sys.argv
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -401,7 +402,7 @@ def test_ajustes(app: FakeApp) -> None:
     rows = interfaz.controles(win)
     secs = [r["section"] for r in rows]
     for s in ("COMPORTAMIENTO", "MOTOR (piensa y actúa)", "VOZ (escucha y habla)", "SEGURIDAD",
-              "MICRÓFONO (lo que oye Aura)", "CLAVES"):
+              "MICRÓFONO (lo que oye Aura)", "MODELO"):
         ok(s in secs, f"ajustes: sección {s}")
     labels = [r["label"] for r in rows]
     for want in ("Mostrar la gota", "Mostrar la gota también cuando está libre", "Proveedor", "Modelo",
@@ -415,7 +416,7 @@ def test_ajustes(app: FakeApp) -> None:
                  "Mejora de voz", "Intensidad del supresor", "Puerta: umbral (más alto = solo voz cercana)",
                  "Puerta: mantener abierta tras hablar", "Volumen del micrófono", "Puerta de ruido",
                  "Solo despierta con su nombre", "Si ella te preguntó algo, esperar tu respuesta, en segundos",
-                 "Escucharme en tiempo real", "▶ Repetir mi última frase", "◀ Anterior", "Cambiar claves (.env)"):
+                 "Escucharme en tiempo real", "▶ Repetir mi última frase", "◀ Anterior", "Cambiar modelo o clave (.env)"):
         ok(want in labels, f"ajustes: control «{want}»")
     ok(any(lb.startswith("Sesión: si le hablaste") for lb in labels), "ajustes: control «Sesión…»")
     quitar = [lb for lb in labels if lb.startswith("Quitar:")]
@@ -478,6 +479,9 @@ def test_interfaz(app: FakeApp) -> None:
 
     def worker():  # the engine calls the tool from its own thread; the work hops onto the interface thread
         out["abrir"] = interfaz.aura_interfaz({"accion": "abrir_menu"})
+        out["ver_plegado"] = interfaz.aura_interfaz({"accion": "ver"})
+        rid = next(k for k, r in interfaz._LAST.items() if r["label"].endswith("Ajustar el micrófono"))
+        interfaz.aura_interfaz({"accion": "cambiar", "id": rid})  # the mic controls are folded: unfold them
         out["ver"] = interfaz.aura_interfaz({"accion": "ver"})
         rid = next(k for k, r in interfaz._LAST.items() if r["label"] == "Micrófono abierto" and k.startswith("m"))
         out["cat"] = interfaz.categoria({"accion": "cambiar", "id": rid})
@@ -496,6 +500,9 @@ def test_interfaz(app: FakeApp) -> None:
     print("---- aura_interfaz ver (menú) ----")
     print(ver)
     ok("Menú: abierto" in ver and "interruptor «Micrófono abierto» = " in ver, "interfaz: lista el menú")
+    plegado = out.get("ver_plegado", {}).get("text", "")
+    ok("Ajustar el micrófono" in plegado and "deslizador" not in plegado,
+       "interfaz: el menú plegado ofrece «Ajustar el micrófono» y esconde las perillas")
     ok("botón conmutable «Supresor»" in ver and "botón conmutable «Puerta»" in ver
        and "deslizador «Puerta: umbral (más alto = solo voz cercana)» = -24" in ver
        and "deslizador «Volumen del micrófono»" in ver,

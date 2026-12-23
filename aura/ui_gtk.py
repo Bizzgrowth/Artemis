@@ -46,17 +46,17 @@ class ApprovalCard(Gtk.Window):
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         self.set_resizable(False)
         self.stick()
-        self.get_style_context().add_class("ff-root")  # opaque, the panel's colours (never the GTK theme grey)
+        self.get_style_context().add_class("au-root")  # opaque, the panel's colours (never the GTK theme grey)
         self.set_size_request(380, -1)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        for c in ("ff-pop", "ff-flat", "ff-approval"):
+        for c in ("au-pop", "au-flat", "au-approval"):
             box.get_style_context().add_class(c)
         head = Gtk.Box(spacing=8)
         title = Gtk.Label(label="¿Lo hago?", xalign=0)
-        title.get_style_context().add_class("ff-headline")
+        title.get_style_context().add_class("au-headline")
         head.pack_start(title, True, True, 0)
         self.risk = Gtk.Label(xalign=1)
-        self.risk.get_style_context().add_class("ff-chip")
+        self.risk.get_style_context().add_class("au-chip")
         self.risk.set_ellipsize(3)
         self.risk.set_max_width_chars(30)
         head.pack_end(self.risk, False, False, 0)
@@ -66,22 +66,22 @@ class ApprovalCard(Gtk.Window):
         self.what.set_lines(3)
         self.what.set_ellipsize(3)  # Pango.EllipsizeMode.END after 3 lines
         self.what.set_max_width_chars(46)
-        self.what.get_style_context().add_class("ff-body")
+        self.what.get_style_context().add_class("au-body")
         row = Gtk.Box(spacing=8)
         self.btn = {}
-        for key, text, cls in (("yes", "_Aprobar", "ff-primary"), ("no", "_Rechazar", "ff-secondary")):
+        for key, text, cls in (("yes", "_Aprobar", "au-primary"), ("no", "_Rechazar", "au-secondary")):
             b = Gtk.Button.new_with_mnemonic(text)
             b.get_style_context().add_class(cls)
             b.connect("clicked", lambda _b, k=key: self._clicked(k))
             row.pack_start(b, False, False, 0)
             self.btn[key] = b
         self.left = Gtk.Label(xalign=1)
-        self.left.get_style_context().add_class("ff-caption")
+        self.left.get_style_context().add_class("au-caption")
         row.pack_end(self.left, False, False, 0)
         always = Gtk.Box(spacing=4)
         for key, text in (("session", "Siempre en esta _sesión"), ("forever", "Siem_pre")):
             b = Gtk.Button.new_with_mnemonic(text)
-            b.get_style_context().add_class("ff-link")
+            b.get_style_context().add_class("au-link")
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.connect("clicked", lambda _b, k=key: self._clicked(k))
             always.pack_start(b, False, False, 0)

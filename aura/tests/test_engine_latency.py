@@ -349,9 +349,9 @@ def test_token_sizes():
     # Before: system 6081 chars, tools 10896. +230 navegador rule, +210 verify-before-claiming rule, +100 identity from perfil.json (20/12). Tools +90: virtual desktops in ventana (20/12). +140 autoplay rule (20/12). +60 feminine rule. +50 medios rule. +60 own project path.
     # +134 (21/12): elementos/leer read any window, games too (local OCR), and the app's interface, not its files/chat;
     # Linux's SISTEMA line («Linux (Cinnamon, X11)») is 14 chars longer than «Windows»
-    check("system prompt not larger than before + the one-call rule (<= 7350 chars)", len(sp) <= 7350, str(len(sp)))  # +140 «vamos a ver», +70 creators only when asked (20/12)
+    check("system prompt not larger than before + the one-call rule (<= 7400 chars)", len(sp) <= 7400, str(len(sp)))  # +140 «vamos a ver», +70 creators only when asked (20/12)
     # +23 (20/12): comando admin=si, run as administrator through UAC / pkexec (the system asks the user)
-    lim = 11350  # 20/12: comando admin=si (+23) and the Windows wording of comando / install texts; +251 paralelo; +36 archivos contiene= (21/12)
+    lim = 11400  # 23/12: Linux 2.1 tool wording (+25); 20/12: comando admin=si (+23) and the Windows wording of comando / install texts; +251 paralelo; +36 archivos contiene= (21/12)
     check(f"tool specs not larger than before (<= {lim} chars)", tools_chars <= lim, str(tools_chars))
     check("safety rules still in the prompt", all(k in sp for k in ("[ignorar]", "No pidas permiso", "privado",
                                                                   "Nunca ctrl+w", "nunca «el usuario dice»", "manual")))

@@ -1,5 +1,6 @@
-"""Hearing helpers shared by the ear (ear_worker.py) and the app: what is a real request, what is noise or an
-invented transcript, the adaptive end of a turn. Pure functions, stdlib only."""
+"""What was heard, judged without a model: is it for her, is the thought complete, is it an invention of the
+transcriber, the adaptive end of a turn; plus the voice spectrum the waves draw. Used by the ear (ear_worker.py)
+and the app, on every system. Pure functions, stdlib only."""
 
 from __future__ import annotations
 
@@ -241,19 +242,18 @@ def calls_aura(text: str) -> bool:
     if not looks_real(rest):
         return False
     m = _intent()
-    if m is None:
-        return False
-    r = m.classify(rest, {}, wait=0.35)
-    # after a name-like opener the bar is lower than for a bare order: only clear chatter stays out (the router
-    # still decides what it is)
-    return r is not None and not (r.label == "not_for_aura" and r.p >= 0.8)
+    r = m.classify(rest, {}, wait=0.35) if m is not None else None
+    if r is None:  # the PC is too busy to judge it: he may be calling her, the router decides
+        return True
+    # after a name-like opener the bar is lower than for a bare order: only clear chatter stays out (the
+    # router still decides what it is)
+    return not (r.label == "not_for_aura" and r.p >= 0.8)
 
 
 def only_her_name(text: str) -> bool:
     """«Aura», «Oye Aura», «Eh, hola, Aura»: her name (or what sounds like it) and nothing after it."""
     i = opener_sounds_like_aura(text)
     return i >= 0 and not _words((text or "")[i:])
-
 
 def is_command(text: str) -> bool:
     """An order or question for her (new task, status, stop...), by meaning: the intent head, not word lists."""
@@ -363,7 +363,7 @@ def is_stt_hallucination(text: str, local: str, vocab: str = "") -> bool:
     if _FILE_EXT.search(t):
         return True
     norm = re.sub(r"[^\wáéíóúñü]+", " ", t.lower()).strip()
-    if _phon(norm) == "aura":  # him calling her, alone, and Canary missed it: never «invented» (20/12 20:37)
+    if _phon(norm) == "aura":  # him calling her, alone, and Canary missed it: never «invented»
         return False
     names = {re.sub(r"[^\wáéíóúñü]+", " ", n.lower()).strip() for n in (vocab or "").split(",")}
     if norm and norm in names:
@@ -371,6 +371,14 @@ def is_stt_hallucination(text: str, local: str, vocab: str = "") -> bool:
     w = _words(t)
     m = _intent()
     return len(w) == 1 and m is not None and not m.meaningful_word(t)
+
+
+def cloud_dropped_words(text: str, local: str) -> bool:
+    """Gemini kept less than half of a sentence Canary heard whole (4+ words): it answered a name of its hint or one
+    stray word for the whole turn (7 s of «…puedes leer bien las terminales y saber dónde…» came back as
+    «Aura»; 19:42 «Ah, sí sabes cuál es mi chat» as «Claude»). Then Canary's text is the one heard."""
+    lw, cw = _words(local or ""), _words(text or "")
+    return len(lw) >= 4 and len(cw) < len(lw) / 2
 
 
 # ------------------------------------------------------------------ voice spectrum for the HUD

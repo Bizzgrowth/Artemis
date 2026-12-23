@@ -1,15 +1,15 @@
-# Aura — lo que Jonathan (CTO de BizzGrowth) ha pedido
+# Requisitos de Aura
 
 Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = hecho pero sin probar en uso real.
 
 ## Identidad y aspecto
 - [x] Se llama **Aura** (no Nova ni Bizzy). Responde a «Aura» (y a «Ura», como a veces lo transcribe).
-- [x] Sabe que es de BizzGrowth; CEO Dayanne Rojas; CTO Jonathan (quien la programa).
+- [x] Sabe que es de BizzGrowth y quién la programa (datos en perfil.json, nunca en el código).
 - [~] Colores azul claro y fríos, tema claro, nada oscuro ni naranja (icono de bandeja y de app incluidos).
 - [x] Habla español, breve y natural.
 
 ## Voz y oído
-- [x] Micrófono siempre abierto; nada de atajos de teclado ni palabra obligatoria.
+- [x] Micrófono siempre abierto; despierta con su nombre.
 - [x] Transcripción local y gratis (Canary 180M).
 - [~] Ruido: toses, golpes, teclado no deben cortar ni mandarse (Silero VAD + supresión de ruido WebRTC de PipeWire).
 - [~] Si el usuario habla mientras Aura habla: ella baja el volumen al instante y se apaga con un fundido corto
@@ -48,7 +48,7 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       empeoraba (44 % → 68 % de errores) y la puerta a −24 dB borraba sus frases bajas. Pendiente: una puerta
       relativa a su nivel aprendido y repetir la medida con su voz en vivo.
 - [x] Voz de respuesta configurable (Gemini Zephyr por defecto, OpenAI, o la local).
-- [x] Cuidar el gasto: nunca streaming de pantalla ni de audio continuo a la nube (recargó 15.000 COP).
+- [x] Cuidar el gasto: nunca streaming de pantalla ni de audio continuo a la nube.
 
 ## Motor
 - [x] Motor configurable aparte de la voz (DeepSeek por defecto; Gemini, OpenAI, Anthropic, OpenRouter).
@@ -80,7 +80,7 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 ## Terminales y agentes
 - [~] Claude Code siempre con `claude --dangerously-skip-permissions`; `-c` para seguir la última; `--resume`
       para elegir; conoce /resume, /clear, /compact, /model, Escape, Shift+Tab.
-- [~] Nunca escribe en una terminal que el usuario no nombró (una vez escribió en la terminal donde él trabajaba).
+- [~] Nunca escribe en una terminal que el usuario no nombró.
       Un mensaje a quien la programa no se teclea: sale por el canal.
 - [~] Puede depurar proyectos: leer salidas, ejecutar comandos, encargar a Claude Code.
 - [~] Lo que Claude Code le escribe por el canal lo atiende por escrito (nunca en voz, sin sonidos): solo mira y
@@ -89,8 +89,11 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 ## Auto-mejora
 - [~] Aura puede ver sus fallos, errores y su código (aura_diagnostico).
 - [~] Aura puede proponer arreglos y mandarlos a Claude Code (mejora, accion=iniciar), que la edita y la reinicia.
+- [~] No se manda a automejorar (ni lo anuncia) mientras le hablan o graban, y si una mejora está en marcha no dice que no se modifica sola.
+- [~] Solo gasta una mejora en correcciones de verdad y del código que corre ahora: no cuenta el paso siguiente, ni
+      «no, ya está bien», ni dos veces la misma, ni lo de versiones anteriores (probado con los eventos reales del 20/12).
 - [~] Si le falta una capacidad (cualquier entorno, app o página), se la pide a quien la programa por el canal,
-      en su voz y de forma general (no «Jonathan dice», no tecleándolo en una terminal).
+      en su voz y de forma general (no tecleándolo en una terminal).
 - [ ] Objetivo: en un sistema nuevo (otro OS, otra app, otra web) construir ella misma las herramientas que falten.
 
 ## Windows, macOS y publicación (20/12)
@@ -364,3 +367,10 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
 - [ ] Microsoft: SoloPvPPro@hotmail.com no tiene directorio; Entra dice «La capacidad de crear aplicaciones fuera de
       un directorio está en desuso. Para obtener su propio directorio, puede unirse al programa para desarrolladores
       de M365 o registrarse en Azure.» Falta un directorio (Microsoft 365 de BizzGrowth o cuenta gratis de Azure).
+- [ ] Varias cuentas de un mismo servicio a la vez (hoy, una por servicio).
+
+## Recuperar lo cerrado y otros sistemas (21/12)
+- [x] Lo que se cierra (pestaña, ventana, app, documento, terminal), lo cierre ella o él, se puede volver a abrir (`reabrir`,
+      tests/test_reabrir.py: apps, Brave, Firefox, con y sin extensión; probado en Linux, en Windows aún no).
+- [ ] Safari: solo existe en macOS. Aquí se reconoce su nombre y se dice la verdad. La versión de macOS debe manejarlo como a
+      los demás: extensión web de Safari (la misma de browser_ext, empaquetada con Xcode) y AXUIElement en lugar de AT-SPI.

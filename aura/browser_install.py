@@ -22,6 +22,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -31,7 +32,8 @@ NAME = "com.aura.browser"
 GECKO_ID = "aura-bridge@bizzgrowth"
 # IDs the Chrome Web Store and Edge Add-ons give the published extension (they refuse the fixed "key", so theirs differ
 # from the unpacked one): listed here, a copy installed from a store reaches the host too. Fill in after publishing
-# (docs/tiendas/README.md) and re-run this script. Firefox keeps GECKO_ID everywhere.
+# (docs/tiendas/README.md) and re-run this script; the Chrome Web Store one may also live in browser_ext/ids.json
+# (store_id). Firefox keeps GECKO_ID everywhere.
 STORE_IDS: tuple[str, ...] = ()
 # browser -> (config dir under $XDG_CONFIG_HOME, executables). Verified on Brave 156: the user-level host dir follows
 # XDG_CONFIG_HOME, NOT --user-data-dir.
@@ -74,13 +76,27 @@ def extension_id(manifest: Path | None = None) -> str:
     return "".join(chr(ord("a") + int(c, 16)) for c in h)
 
 
+def store_id() -> str:
+    """The ID the Chrome Web Store gave the published extension (browser_ext/ids.json), or ""."""
+    try:
+        i = json.loads((HERE / "browser_ext" / "ids.json").read_text(encoding="utf-8")).get("chrome_web_store") or ""
+    except (OSError, ValueError):
+        return ""
+    return i if re.fullmatch(r"[a-p]{32}", i) else ""
+
+
+def extension_ids() -> list[str]:
+    """Every ID the host accepts: the developer build (manifest key) and the store ones, once they exist."""
+    return list(dict.fromkeys(x for x in (extension_id(), *STORE_IDS, store_id()) if x))
+
+
 def host_manifest(kind: str = "chromium", path: str | None = None) -> dict:
     m = {"name": NAME, "description": "Aura browser bridge", "path": path or str(HERE / "browser_host.py"),
          "type": "stdio"}
     if kind == "firefox":
         m["allowed_extensions"] = [GECKO_ID]
     else:
-        m["allowed_origins"] = [f"chrome-extension://{i}/" for i in dict.fromkeys((extension_id(), *STORE_IDS))]
+        m["allowed_origins"] = [f"chrome-extension://{i}/" for i in extension_ids()]
     return m
 
 

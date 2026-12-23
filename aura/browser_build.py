@@ -29,12 +29,12 @@ FILES = ("background.js", "content.js", "popup.html", "popup.js")
 DIRS = ("icons", "_locales")
 STORES_OUT = HERE.parent / "dist" / "extension"  # git-ignored (dist/)
 SIZES = (16, 32, 48, 128)
-SVG = HERE / "icons" / "aura.svg"
+SVG = HERE / "aura_icon.svg"
 GECKO_ID = "aura-bridge@bizzgrowth"
 
 
 def make_icons(force: bool = False) -> bool:
-    """browser_ext/icons/{n}.png from icons/aura.svg (light blues) and off-{n}.png (the same, grey, for 'Aura closed').
+    """browser_ext/icons/{n}.png from aura_icon.svg (light blues) and off-{n}.png (the same, grey, for 'Aura closed').
     Needs GdkPixbuf with the SVG loader (system python); otherwise the PNGs already in the folder are used."""
     d = SRC / "icons"
     if not force and all((d / f"{p}{n}.png").exists() for n in SIZES for p in ("", "off-")):
@@ -107,8 +107,14 @@ def _write(dst: Path, manifest: dict, relay: str | None = None) -> None:
         shutil.copy2(SRC / n, dst / n)
     if relay:
         bg = dst / "background.js"
-        bg.write_bytes((RELAY_SHIM % json.dumps(relay) + bg.read_text(encoding="utf-8")).encode("utf-8"))
+        src = bg.read_text(encoding="utf-8")
+        if "__auraConnect" not in src:  # a background.js without the test hook: the shim takes its connectNative
+            src = src.replace("B.runtime.connectNative(HOST)",
+                              "(globalThis.__auraConnect || (h => B.runtime.connectNative(h)))(HOST)", 1)
+        bg.write_bytes((RELAY_SHIM % json.dumps(relay) + src).encode("utf-8"))
     for d in DIRS:
+        if d == "_locales" and "default_locale" not in manifest:
+            continue  # translations without a default_locale: the browser refuses to load the extension at all
         shutil.copytree(SRC / d, dst / d)
     (dst / "manifest.json").write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
@@ -130,6 +136,11 @@ def build(out: Path | None = None, relay: str | None = None) -> dict[str, Path]:
             if p.is_file():
                 zf.write(p, p.relative_to(res["firefox"]).as_posix())
     res["firefox_zip"] = z
+    if not relay:  # the Chrome Web Store upload too, without "key" (--tiendas makes the three stores' zips)
+        d, zc = out / "chrome-store", out / "aura-navegador-chrome-web-store.zip"
+        _write(d, store_manifest(m, "chrome"))
+        _zip(d, zc)
+        res["chrome_store_zip"] = zc
     return res
 
 

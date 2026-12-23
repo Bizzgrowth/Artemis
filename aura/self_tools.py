@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+import prioridad  # noqa: E402  (Linux cgroups/PipeWire; does nothing elsewhere)
 import rutas  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +35,10 @@ AGENTS = {
                "elegir": "claude --dangerously-skip-permissions --resume"},
     "codex": {"nueva": "codex", "continuar": "codex resume --last", "elegir": "codex resume"},
     "gemini": {"nueva": "gemini", "continuar": "gemini --resume latest", "elegir": "gemini --resume"},
+    "grok": {"nueva": "grok --always-approve", "continuar": "grok --always-approve --continue",
+             "elegir": "grok --always-approve --resume"},
+    "agy": {"nueva": "agy --dangerously-skip-permissions", "continuar": "agy --dangerously-skip-permissions --continue",
+            "elegir": "agy conversations", "mensaje": "--prompt-interactive"},
     "aider": {"nueva": "aider", "continuar": "aider --restore-chat-history", "elegir": "aider --restore-chat-history"},
 }
 SETTINGS: dict = {}  # the app's settings (set by the GUI)
@@ -44,8 +49,13 @@ def R(text: str, ok: bool = True, **kw) -> dict:
     return {"text": text, "ok": ok, **kw}
 
 
-def _terminal_cmd(cwd: str, shell_cmd: str, tab: bool) -> list[str]:
-    """A terminal running shell_cmd in cwd, left open afterwards."""
+def _terminal_cmd(cwd: str, shell_cmd: str | list[str], tab: bool) -> list[str]:
+    """A terminal running shell_cmd in cwd, left open afterwards. Windows: a list is a program and its arguments
+    (terminal_ia's), run in Windows Terminal or else in a console window of its own (conhost, started in cwd)."""
+    if sys.platform == "win32" and isinstance(shell_cmd, list):
+        if shutil.which("wt.exe"):  # «;» separates wt's own commands: escaped
+            return ["wt.exe", *(["-w", "0", "new-tab"] if tab else []), "-d", cwd, *[x.replace(";", "\\;") for x in shell_cmd]]
+        return ["conhost.exe", *shell_cmd]
     if sys.platform == "win32":  # Windows Terminal when installed (a tab or a window), else a PowerShell window
         ps = ["powershell.exe", "-NoExit", "-NoProfile", "-Command", shell_cmd]
         if shutil.which("wt.exe"):
@@ -69,9 +79,31 @@ def _folder(path: str) -> str:
     return p
 
 
+def _id_terminal(a: dict) -> str:
+    """The terminal he means: the id given, else the last one used of those she opened (in that folder, if given)."""
+    import terminal_ia
+    tid = str(a.get("id") or "").strip().lower()
+    if tid:
+        return tid if tid.startswith("t") else f"t{tid}"
+    cwd = _folder(a["carpeta"]) if a.get("carpeta") else ""
+    ts = [t for t in terminal_ia.abiertas() if not cwd or terminal_ia.misma_carpeta(t["cwd"], cwd)]
+    return ts[-1]["id"] if ts else ""
+
+
 def agente_terminal(a: dict) -> dict:
+    import terminal_ia
+    modo = str(a.get("modo") or "").strip().lower()
+    if modo.startswith(("ver", "list", "leer", "estado")):
+        return terminal_ia.ver(_id_terminal(a) if a.get("id") else "", _folder(a["carpeta"]) if a.get("carpeta") else "")
+    if modo.startswith(("decir", "respond", "contest")):
+        tid = _id_terminal(a)
+        if not tid:
+            return R("No tengo abierta ninguna terminal de un agente. Las que abrió él no las manejo por aquí (modo=ver las lee): "
+                     "terminal_escribir si nombra esa terminal, o modo=continuar en su carpeta cuando la cierre.", False)
+        return (terminal_ia.decir if modo.startswith("decir") else terminal_ia.responder)(tid, a.get("mensaje"))
     agent = (a.get("agente") or "claude").lower().strip()
-    agent = {"claude code": "claude", "claude-code": "claude", "gemini cli": "gemini"}.get(agent, agent)
+    agent = {"claude code": "claude", "claude-code": "claude", "gemini cli": "gemini", "grok cli": "grok",
+             "antigravity": "agy"}.get(agent, agent)
     cmds = {**AGENTS, **(SETTINGS.get("agent_cmds") or {})}
     if agent not in cmds:
         return R(f"No conozco el agente {agent}. Conozco: {', '.join(cmds)}.", False)
@@ -79,7 +111,9 @@ def agente_terminal(a: dict) -> dict:
     mode = {"nuevo": "nueva", "seguir": "continuar", "ultima": "continuar", "última": "continuar",
             "resume": "elegir", "reanudar": "elegir"}.get(mode, mode)
     base = cmds[agent].get(mode) or cmds[agent]["nueva"]
-    exe = base.split()[0]
+    win = sys.platform == "win32" and terminal_ia.DISPONIBLE
+    partes = [x[1:-1] if len(x) > 1 and x[0] == x[-1] == '"' else x for x in shlex.split(base, posix=False)] if win else []
+    exe = partes[0] if win else base.split()[0]
     if not shutil.which(exe):
         return R(f"{exe} no está instalado (no está en el PATH).", False)
     cwd = _folder(a.get("carpeta", ""))
@@ -87,13 +121,32 @@ def agente_terminal(a: dict) -> dict:
         return R(f"No existe la carpeta {cwd}. Búscala con buscar_archivos.", False)
     cmd = base
     if a.get("mensaje") and mode != "elegir":
-        cmd += " " + shlex.quote(a["mensaje"])
+        cmd += (" " + cmds[agent]["mensaje"] if cmds[agent].get("mensaje") else "") + " " + shlex.quote(a["mensaje"])
+    tid, otra = "", None
+    if terminal_ia.DISPONIBLE:
+        otra = next((t for t in reversed(terminal_ia.abiertas()) if t["agente"] == agent and
+                     terminal_ia.misma_carpeta(t["cwd"], cwd)), None)
+        tid = terminal_ia.nueva_id()
+        if win:  # the agent's arguments as a list: Windows quoting is done once, by terminal_ia
+            if a.get("mensaje") and mode != "elegir":
+                partes += shlex.split(cmds[agent].get("mensaje") or "", posix=False) + [str(a["mensaje"])]
+            cmd = terminal_ia.lanzador(tid, agent, partes)
+        else:
+            cmd = " ".join(map(shlex.quote, ("/usr/bin/env", f"AURA_TERMINALES_DIR={terminal_ia.base()}", sys.executable,
+                                             str(HERE / "terminal_ia.py"), "--run", tid, agent, "--", cmd)))
     tab = str(a.get("donde", "")).lower().startswith("pesta")
-    subprocess.Popen(_terminal_cmd(cwd, cmd, tab), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
-    return R(f"Abrí {'una pestaña' if tab else 'una terminal nueva'} en {cwd} con: {cmd}. Usa leer una vez para ver "
-             "qué responde. Para pedirle una capacidad usa canal, no terminal_escribir; terminal_escribir solo "
-             "para una orden (/resume, /clear, /compact, /model, /cost).", settle=True)
+    # Windows: the window's program keeps its own console handles (conhost given NUL ones never starts the agent)
+    salida = {"cwd": cwd} if isinstance(cmd, list) else {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    prioridad.suelta(subprocess.Popen(_terminal_cmd(cwd, cmd, tab), start_new_session=True, **salida).pid)
+    if not tid:
+        return R(f"Abrí {'una pestaña' if tab else 'una terminal nueva'} en {cwd} con {base}; aquí no puedo comprobar desde "
+                 "dentro si ya trabaja: míralo con leer.", settle=True)
+    if mode == "elegir":
+        return R(f"Abrí {agent} ({tid}) en {cwd} con la lista de conversaciones para que él elija.", id=tid)
+    r = terminal_ia.arranque(tid, a.get("mensaje") or "")
+    if otra and r["ok"]:
+        r["text"] += f" Es una sesión nueva; en esa carpeta ya había otra abierta ({otra['id']}): si era para seguir aquella, modo=decir."
+    return r
 
 
 # ------------------------------------------------------------------ herself
@@ -194,7 +247,9 @@ def _show_file(a: dict) -> dict:
     name = "ui.json (ajustes, secretos ocultos)" if f == UI_JSON else str(f.relative_to(HERE))
     q = str(a.get("buscar") or "").strip()
     if q:
-        hits = [f"{i}: {ln.strip()[:110]}" for i, ln in enumerate(lines, 1) if q.lower() in ln.lower()]
+        def busca(qs: list[str]) -> list[str]:
+            return [f"{i}: {ln.strip()[:110]}" for i, ln in enumerate(lines, 1) if any(x in ln.lower() for x in qs)]
+        hits = busca([q.lower()]) or busca([x.strip().lower() for x in q.split("|") if x.strip()])  # «a|b»: either
         if not hits:
             return R(f"«{q}» no aparece en {name} ({len(lines)} líneas).")
         head, shown, used = f"{name}: «{q}» en {len(hits)} líneas:", [], 0
@@ -248,7 +303,15 @@ def _ear_status() -> str:
     lines = [f"Oído (transcripción en la nube): {st}."]
     lines.append("Últimos errores del oído:\n" + "\n".join(f"- {str(e)[:200]}" for e in errs[-5:]) if errs else
                  "Últimos errores del oído: ninguno registrado.")
-    return _cap("\n".join(lines))
+    try:
+        import remoto
+        lines.append(remoto.estado())
+    except Exception:  # noqa: BLE001
+        pass
+    if prioridad.sonido_sin_prioridad():
+        lines.append("El sonido corre sin prioridad: con la máquina cargada se pierden trozos de voz. Se arregla con "
+                     "«aura/install.sh --sistema» y volviendo a iniciar sesión.")
+    return _cap("\n".join(x for x in lines if x) + _oido_reciente())
 
 
 def _int(v, default: int, top: int) -> int:
@@ -258,11 +321,11 @@ def _int(v, default: int, top: int) -> int:
         return default
 
 
-def _fit_tail(text: str) -> str:
-    """The newest part of a newest-last text, within MAX_OUT, cut at a line."""
-    if len(text) <= MAX_OUT:
+def _fit_tail(text: str, top: int = MAX_OUT) -> str:
+    """The newest part of a newest-last text, within `top`, cut at a line."""
+    if len(text) <= top:
         return text
-    cut = text[-(MAX_OUT - 30):]
+    cut = text[-(top - 30):]
     return "(…más antiguos omitidos)\n" + cut[cut.find("\n") + 1:]
 
 
@@ -275,29 +338,138 @@ def _ev_line(e: dict) -> str:
     return f"{when} {e.get('kind', '')}{task}: {text[:150]}"
 
 
-def _store_recent(n: int) -> str:
+def _desde(v) -> float | None:
+    """A moment she writes («2026-12-21 20:00», «12-21 20:00», «21:30» = today) as a timestamp; None if it is not one."""
+    v = " ".join(str(v or "").replace("T", " ").split())
+    hoy = time.strftime("%Y-%m-%d")
+    for texto, fmt in ((v, "%Y-%m-%d %H:%M:%S"), (v, "%Y-%m-%d %H:%M"), (v, "%Y-%m-%d"),
+                       (f"{hoy[:5]}{v}", "%Y-%m-%d %H:%M:%S"), (f"{hoy[:5]}{v}", "%Y-%m-%d %H:%M"),
+                       (f"{hoy[:5]}{v}", "%Y-%m-%d"), (f"{hoy} {v}", "%Y-%m-%d %H:%M:%S"), (f"{hoy} {v}", "%Y-%m-%d %H:%M")):
+        try:
+            return time.mktime(time.strptime(texto, fmt))
+        except (ValueError, OverflowError):
+            continue
+    return None
+
+
+def _task_line(t: dict, tools: list[dict]) -> str:
+    """One request: when, what he said, what she did with each hand and how it went, what she answered."""
+    when = time.strftime("%m-%d %H:%M", time.localtime(t.get("created") or 0))
+    ask = " ".join(str(t.get("text") or "").split())
+    did = []
+    for e in tools:
+        d = e.get("data")
+        if not isinstance(d, dict):
+            continue
+        args = d.get("args") if isinstance(d.get("args"), dict) else {}
+        verb = str(args.get("accion") or "")
+        what = " ".join(dict.fromkeys(x for x in (verb, str(d.get("target") or "")) if x and x != d.get("name")))
+        step = f"{d.get('name', '')}({what[:40]})" + ("" if d.get("ok") else " FALLÓ")
+        if not did or did[-1] != step:
+            did.append(step)
+    if len(did) > 5:
+        did = did[:2] + [f"…{len(did) - 4} más…"] + did[-2:]
+    who = {"voice": "dijo", "typed": "escribió"}.get(t.get("source"), "pidió")
+    state = {"done": "", "running": " (en curso)", "cancelled": " (cancelada)", "error": " (error)"}.get(
+        t.get("state"), f" ({t.get('state')})")
+    res = " ".join(str(t.get("result") or "").split())
+    return (f"{when} {who} «{ask[:90]}»{state}" + (f" · hiciste: {', '.join(did)}" if did else " · sin tocar nada")
+            + (f" · respondiste: {res[:90]}" if res else ""))
+
+
+def _store_recent(n: int, desde=None) -> str:
+    """What she was asked and what came of it, one line per request (the raw events were mostly her own
+    looking at the log: eleven looks and 11 s to answer «what was the last thing I asked you?»)."""
+    t0 = _desde(desde) if desde else None
+    if desde and t0 is None:
+        return f"No entiendo desde=«{desde}»: usa una fecha y hora como 2026-12-21 20:00, o solo la hora."
     try:
         import store
 
-        rows = store.recent(limit=n)
+        sql = ("SELECT key, text, source, state, created, result FROM tasks WHERE created IS NOT NULL "
+               "AND COALESCE(source, '') != 'claude'")  # what the people here asked; the channel has its own list
+        rows = store.query(sql + (" AND created >= ? ORDER BY created LIMIT ?" if t0 else " ORDER BY created DESC LIMIT ?"),
+                           (t0, n) if t0 else (n,))
+        if not t0:
+            rows.reverse()
+        tools: dict = {}
+        for e in store.query(f"SELECT task, data FROM events WHERE kind = 'tool' AND task IN "
+                             f"({','.join('?' * len(rows))}) ORDER BY id", [r["key"] for r in rows], fresh=False):
+            tools.setdefault(e["task"], []).append(e)
     except Exception as exc:  # noqa: BLE001
         lines = [ln[:200] for ln in _tail(TASKS_LOG, n)]  # the store is down: the old text log
         return _fit_tail("\n".join(lines))[:MAX_OUT - 90] + f"\n(base de datos no disponible: {str(exc)[:40]}; uso tasks.log)"
-    return _fit_tail("\n".join(_ev_line(e) for e in reversed(rows)) or "El registro está vacío.")
+    lines = [_task_line(r, tools.get(r["key"], [])) for r in rows]
+    sordo = _no_atendido(t0)
+    if not t0:
+        cuerpo = "\n".join(lines) or "Todavía no hay ningún pedido."
+        return _fit_tail(cuerpo, MAX_OUT - len(sordo)) + sordo
+    out, used = [], len(sordo)
+    for r, ln in zip(rows, lines):  # from that moment on, in order; and where to go on
+        if used + len(ln) > MAX_OUT - 80:
+            return "\n".join(out) + time.strftime("\n(sigue con desde=%Y-%m-%d %H:%M:%S)", time.localtime(r["created"])) + sordo
+        out.append(ln)
+        used += len(ln) + 1
+    return ("\n".join(out) or f"Ningún pedido desde {desde}.") + sordo
 
 
-def _store_search(q: str, n: int) -> str:
+def _no_atendido(t0: float | None, n: int = 5) -> str:
+    """What she heard and left out, next to what she did: without it she swore she had ignored nothing."""
     try:
         import store
 
-        rows = store.search(q, limit=n)
+        rows = store.query("SELECT ts, text, json_extract(data, '$.why') AS why FROM events WHERE kind = 'utterance' AND "
+                           "json_extract(data, '$.for_aura') = 0 AND COALESCE(json_extract(data, '$.text'), '') != '' "
+                           "AND ts >= ? ORDER BY id DESC LIMIT ?", (t0 or time.time() - 86400, n), fresh=False)[::-1]
+    except Exception:  # noqa: BLE001
+        return ""
+    if not rows:
+        return ""
+    return "\nOíste y NO atendiste (lo último): " + "; ".join(
+        time.strftime("%H:%M:%S ", time.localtime(r["ts"])) + f"«{str(r['text'] or '')[:50]}» ({str(r['why'] or '?')[:40]})"
+        for r in rows) + "."
+
+
+_RUIDO = ("log", "llm_call", "recall", "canal", "ear_debug", "stt_cloud", "latency")  # copies and measurements
+
+
+def _store_search(q: str, n: int, desde=None) -> str:
+    t0 = _desde(desde) if desde else None
+    try:
+        import store
+
+        rows = store.search(q, limit=max(200, n * 8))
     except Exception as exc:  # noqa: BLE001
         return f"No pude buscar en la base de datos: {exc}"
+    if t0:
+        rows = [e for e in rows if (e.get("ts") or 0) >= t0]
+    mine = [e for e in rows if e.get("kind") == "tool" and str(e.get("text") or "").startswith("aura_diagnostico")]
+    rows = [e for e in rows if e not in mine]  # her own earlier looks at the log are not what happened
+    rows = ([e for e in rows if e.get("kind") not in _RUIDO] or rows)[:n]
     if not rows:
-        return f"Nada en el registro coincide con «{q}»."
+        return f"Nada en el registro coincide con «{q}»" + (f" desde {desde}." if t0 else ".")
     rows.sort(key=lambda e: e.get("ts") or 0)
     return _fit_tail(f"«{q}» en el registro ({len(rows)} eventos, los más relevantes, por hora):\n"
                      + "\n".join(_ev_line(e) for e in rows))
+
+
+def _oido_reciente(n: int = 6) -> str:
+    """The last things heard and why each one was taken as hers or not: «why do you ignore me?» has an answer."""
+    try:
+        import store
+
+        rows = store.recent(kind="utterance", limit=n)[::-1]
+    except Exception:  # noqa: BLE001
+        return ""
+    out = []
+    for e in rows:
+        d = e.get("data")
+        if not isinstance(d, dict):
+            continue
+        out.append(time.strftime("- %H:%M:%S ", time.localtime(e.get("ts") or 0)) +
+                   f"«{str(d.get('text') or '')[:70]}» " + ("atendida" if d.get("for_aura") else
+                                                            f"NO atendida: {d.get('why') or 'sin motivo'}"))
+    return "\nLo último que oíste:\n" + "\n".join(out) if out else ""
 
 
 # ------------------------------------------------------------------ crashes and errors (store first, logs second)
@@ -312,7 +484,13 @@ RX_FRAME = re.compile(r'^\s+File "([^"]+)", line (\d+)(?:,? in (\S+))?')  # Pyth
 def _where(trace: str) -> str:
     """The module of Aura closest to where it broke (last frame in aura), else the last frame's file."""
     frames = []
-    for ln in trace.splitlines():
+    lines = trace.splitlines()
+    # a fatal dump lists every thread; the one that crashed is the «Current thread», rarely the first printed
+    cur = next((i for i, ln in enumerate(lines) if ln.startswith("Current thread")), None)
+    if cur is not None:
+        end = next((i for i in range(cur + 1, len(lines)) if not lines[i].startswith((" ", "\t"))), len(lines))
+        lines = lines[cur:end]
+    for ln in lines:
         m = RX_FRAME.match(ln)
         if m:
             f = m.group(1)
@@ -334,7 +512,7 @@ def _blocks(lines: list[str]) -> list[dict]:
         m = RX_FATAL.match(ln)
         if m:
             j = i + 1
-            while j < len(lines) and j - i < 60 and not lines[j].startswith("Extension modules"):
+            while j < len(lines) and j - i < 400 and not lines[j].startswith("Extension modules"):
                 j += 1
             trace = "\n".join(lines[i:j])
             out.append({"what": "crash", "fatal": True, "cause": m.group(1).strip(), "trace": trace})
@@ -389,7 +567,9 @@ def crash_scan(paths: list[Path] | None = None) -> list[str]:
         for b in found[-10:]:
             where = _where(b["trace"])
             b["cause"] = store.redact(b["cause"])
-            trace = store.redact(b["trace"])[-3500:]
+            trace = store.redact(b["trace"])
+            i = max(0, trace.find("Current thread")) if b["fatal"] else max(0, len(trace) - 3500)
+            trace = trace[i:i + 3500]  # the thread that crashed, or the end of the traceback
             store.event("error", {"where": b["what"], "fatal": b["fatal"], "module": where, "cause": b["cause"],
                                   "log": p.name, "log_time": st.st_mtime, "trace": trace},
                         f"{'CRASH' if b['fatal'] else 'traceback'} ({p.name}, "
@@ -524,6 +704,11 @@ def _resumen() -> str:
             lines.append(f"Mejoras y encargos: {fondo} (detalle: mejora accion=estado id=mN).")
     except Exception:  # noqa: BLE001
         pass
+    try:
+        import agarre
+        lines.append(agarre.frase())
+    except Exception:  # noqa: BLE001
+        pass
     lines.append("Más detalle: que=errores (con trazas), fallos, registro, voz, oido.")
     return _cap("\n".join(lines))
 
@@ -537,16 +722,19 @@ def aura_diagnostico(a: dict) -> dict:
     if what.startswith(("orig", "creador", "quien")):
         import perfil
         return R(perfil.origen())
+    if what.startswith(("tecl", "keyb")):
+        import agarre
+        return R(agarre.frase())
     if what.startswith(("resum", "todo", "estado", "general")):
         return R(_resumen())
     if a.get("buscar") and what != "archivo" and not what.startswith(("error", "requi", "archi")):
-        return R(_store_search(str(a["buscar"]), _int(a.get("lineas"), 15, 40)))
+        return R(_store_search(str(a["buscar"]), _int(a.get("lineas"), 15, 40), a.get("desde")))
     if what.startswith("fallo"):
         errs = [r for r in _store_errors(hours=24) if r["module"] in ("crash", "traceback", "voz", "oído")]
         extra = ("\n\nErrores de voz/oído y cierres (24 h):\n" + "\n".join(_err_line(r) for r in errs[-8:])) if errs else ""
         return R(_fit_tail(recent_failures() + extra))
     if what.startswith("regis"):
-        return R(_store_recent(_int(a.get("lineas"), 20, 60)))
+        return R(_store_recent(_int(a.get("lineas"), 12, 60), a.get("desde")))
     if what.startswith("error"):
         return R(_errors_text(str(a.get("buscar") or "")))
     if what.startswith("requi"):
@@ -582,10 +770,10 @@ def aura_mejorar(a: dict) -> dict:
 
 
 def aura_reiniciar(_a: dict) -> dict:
-    import sistema
-    if not sistema.reiniciar():
-        return R("No pude reiniciarme.", False)
-    return R("Me reinicio en un segundo.")
+    import reinicio  # noqa: PLC0415
+    reinicio.pedir("usuario", "Listo, ya me reinicié.", pronto=True)
+    return R("Reinicio pedido: ocurre solo cuando termines de hablar. No digas que ya está hecho; al volver lo "
+             "confirmas tú.")
 
 
 def P(**props):
@@ -601,12 +789,11 @@ def P(**props):
 
 # Kept short: these specs are sent (and paid) on every model call.
 TOOLS = {
-    "agente_terminal": (agente_terminal, "Agente de IA en terminal nueva: claude (con "
-                                         "--dangerously-skip-permissions), codex, gemini, aider.",
-                        P(agente="?", modo="?nueva|continuar|elegir", carpeta="?", mensaje="?",
-                          donde="?ventana|pestana")),
+    "agente_terminal": (agente_terminal, "IA (claude, grok, codex…) en una terminal a la vista.",
+                        P(agente="?", modo="?nueva|continuar|elegir|ver|decir|responder", carpeta="?", mensaje="?", id="?",
+                          donde="?pestana")),
     "aura_diagnostico": (aura_diagnostico, "Mírate por dentro (resumen basta casi siempre).",
-                         P(que="resumen|fallos|registro|errores|requisitos|codigo|archivo|voz|oido|origen", archivo="?",
+                         P(que="resumen|fallos|registro|errores|requisitos|codigo|archivo|voz|oido|teclado|origen", archivo="?",
                            buscar="?", desde="?", lineas="?")),
     "aura_reiniciar": (aura_reiniciar, "Te reinicias.", P()),
 }

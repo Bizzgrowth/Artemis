@@ -8,12 +8,12 @@ through the clipboard, a command line or a log.
 from __future__ import annotations
 
 import re
-import subprocess
 import time
 from urllib.parse import urlsplit
 
 import desktop  # first: it loads the GTK/AT-SPI versions this module uses
 import system_tools as st
+import teclado
 from gi.repository import Atspi, GLib  # noqa: E402
 
 Role = Atspi.Role
@@ -121,13 +121,9 @@ def probar(info: dict) -> dict:
             "title": info["title"]}
 
 
-def _type(value: str) -> bool:
+def _type(value: str, ritmo: int = 12) -> bool:
     """Through stdin: a command line can be read by any program of the session."""
-    try:
-        return subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "12", "--file", "-"],
-                              input=value.encode(), capture_output=True, timeout=15).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    return teclado.type_stdin(value, ritmo)
 
 
 def _length(acc) -> int:
@@ -135,6 +131,19 @@ def _length(acc) -> int:
         return Atspi.Text.get_character_count(acc)
     except GLib.Error:
         return -1
+
+
+def _llego(acc, largo: int) -> bool:
+    """All its characters are there. A busy PC shows them late, one by one: while they come, it waits."""
+    end, last = time.monotonic() + 1.2, None
+    while time.monotonic() < end:
+        time.sleep(0.06)
+        n = st.atspi(_length, acc)
+        if n in (largo, -1):  # an app that does not say its length: trust the keyboard
+            return True
+        if n != last:
+            last, end = n, time.monotonic() + 1.2
+    return False
 
 
 def rellenar(plan: dict, values: dict) -> dict:
@@ -155,27 +164,25 @@ def rellenar(plan: dict, values: dict) -> dict:
         rec = {"acc": f["acc"], "role": f["role"], "name": desktop._name(f["acc"]), "browser": True, "t": time.monotonic(),
                "pid": plan["pid"], "xid": plan["xid"], "title": info["title"], "geom": info["geom"]}
         foc = {}
-        for i in range(3):
+        end, i = time.monotonic() + 2.0, -1
+        while time.monotonic() < end:  # a loaded PC takes its time to give the focus
+            i += 1
             foc = st.atspi(desktop._focus_ax, rec) or {}
             if foc.get("focused"):
                 break
-            if foc.get("pt") and i:
+            if foc.get("pt") and i in (1, 6):
                 desktop._click(*foc["pt"])
             time.sleep(0.12)
         if not foc.get("focused") or st.on_main(st.active_xid) != plan["xid"]:
             bad.append(k)
             continue
-        st.xdo("key", "--clearmodifiers", "--", "ctrl+a")
-        ok = _type(v)
-        for _ in range(8):
-            time.sleep(0.06)
-            if st.atspi(_length, f["acc"]) == len(v):
+        for ritmo in (12, 35, 80):  # a loaded PC loses a letter now and then: erased and typed again, slower
+            st.xdo("key", "--clearmodifiers", "--", "ctrl+a")
+            ok = _type(v, ritmo) and _llego(f["acc"], len(v))
+            if ok or st.on_main(st.active_xid) != plan["xid"]:
                 break
-        else:
-            n = st.atspi(_length, f["acc"])
-            ok = ok and n < 0  # an app that does not say its length: trust the keyboard
         (done if ok else bad).append(k)
-        if not ok:
+        if not ok and st.on_main(st.active_xid) == plan["xid"]:  # never in the window that took its place
             st.xdo("key", "--clearmodifiers", "--", "ctrl+a")
             st.xdo("key", "--clearmodifiers", "--", "BackSpace")  # half a password is worse than none
     return {"done": done, "bad": bad, "error": ""}

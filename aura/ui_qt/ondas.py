@@ -16,6 +16,7 @@ no fresh spectrum arrives).
     hud.set_user_level(0..1) / hud.set_aura_level(0..1)               # any thread
     hud.set_user_spectrum(bands) / hud.set_aura_spectrum(bands)       # any thread, 8..16 floats 0..1
     hud.set_text(user=None, aura=None)   # accepted for compatibility; not drawn
+    hud.cintillo.say(text)               # her written answer passes under the wave (cintillo.py)
     hud.hide_now()                       # any thread
     hud.spectrum_bands(pcm, rate, n=16)  # helper: int16 mono PCM bytes -> n bands 0..1
 
@@ -32,7 +33,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QLinearGradient, QPainter, QPolygonF
 from PySide6.QtWidgets import QWidget
 
-from . import piezas
+from . import cintillo, piezas
 
 import bucle  # noqa: E402
 
@@ -186,6 +187,7 @@ class Hud:
         self.win: _Window | None = None
         self._timer: QTimer | None = None
         self.composited = True
+        self.cintillo = cintillo.Cintillo(below=self._below)
 
     # ------------------------------------------------------------ public API
     def set_mode(self, mode: str) -> None:
@@ -239,6 +241,7 @@ class Hud:
         with self._lock:
             self.mode = "idle"
             self._idle_since = 0.0
+        self.cintillo.clear()
         self._on_ui(self._hide_now)
 
     spectrum_bands = staticmethod(spectrum_bands)
@@ -263,6 +266,20 @@ class Hud:
             self._timer = QTimer(self.win)
             self._timer.setTimerType(Qt.TimerType.PreciseTimer)
             self._timer.timeout.connect(self._tick)
+
+    def _screen(self):
+        """The screen the wave is on (shown), else the one under the pointer (where it will appear)."""
+        if self.win is not None and self.win.isVisible() and self.win.screen() is not None:
+            return self.win.screen()
+        return piezas.screen_at(QCursor.pos().x(), QCursor.pos().y())
+
+    def _below(self):
+        """Where her written words pass: right under the tallest wave."""
+        scr = self._screen()
+        if scr is None:
+            return None
+        area = scr.availableGeometry()
+        return area, area.y() + (TOP_GAP + 2 * AMP_MAX + 6) * self.k
 
     def _place(self) -> None:
         scr = piezas.screen_at(QCursor.pos().x(), QCursor.pos().y())

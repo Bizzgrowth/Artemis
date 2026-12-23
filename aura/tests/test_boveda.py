@@ -124,11 +124,15 @@ check("no screenshots with a card on screen", boveda.tarjeta_en_pantalla())
 check("a message from Claude Code cannot use it", not tasks.claude_allowed("boveda", {"accion": "listar"}))
 
 # the engine: underscore arguments are ours; the approval comes after the look and is what enables the card
+import tasks as tasks_mod  # noqa: E402
 import engine
 asked = []
-class T:
-    id, source, text, wrap_up, acted, cancel, settle_thread = "t1", "voz", "", "", False, types.SimpleNamespace(is_set=lambda: False), None
-    def __init__(self): self.messages, self.actions, self.results = [], [], {}
+class T(tasks_mod.Task):  # a real task (every field the engine reads), source voz
+    def __init__(self):
+        super().__init__(id="t1", text="", source="voz")
+        self.settle_thread = None
+
+
 E = engine.Engine.__new__(engine.Engine)
 E.mode = lambda: "auto"; E.log = lambda *a: None; E._emit = lambda *a, **k: None
 E.allowed = lambda r: True; E._snap = (0, "")

@@ -14,7 +14,7 @@ gemini-3.8-flash-tts, same voice), per-model quota_until and requests per day ke
 ~/.cache/aura/tts_quota.json (the day resets at midnight Pacific). A network error gets one quick retry
 on a fresh connection.
 
-Public API (PLAN.md, interface 1):
+Public API:
   say(text, level=1, append=False, tag="")
       level 0 = direct answer to the user (cuts anything), 1 = end of a task (cuts 1/2, waits behind a
       playing 0), 2 = progress (dropped if a 0/1 is queued or playing). append=True queues without
@@ -61,6 +61,10 @@ from collections import deque
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import idioma  # noqa: E402
+import textos  # noqa: E402
+
 RATE = 24_000
 PIECE = 480  # 20 ms: the gain can change every piece
 FADE_STEP = 0.12  # per piece: full volume to silence in ~170 ms
@@ -72,7 +76,7 @@ LEVEL_HZ = 20
 SPEC_N = 768  # 32 ms at 24 kHz: one HUD spectrum frame
 GEMINI_HOST = "generativelanguage.googleapis.com"
 ACK_DIR = str(rutas.cache("acks"))
-ACKS = {"voy": "Dale, ya voy.", "listo": "Listo.", "vale": "Vale.", "un momento": "Un momento."}
+ACKS = {"voy": "ack_voy", "listo": "ack_listo", "vale": "ack_vale", "un momento": "ack_momento"}  # keys of textos.py
 ACK_ALIASES = {"momento": "un momento", "ok": "vale", "hecho": "listo"}
 
 VOICES = {
@@ -85,16 +89,19 @@ MODELS = {"gemini": "gemini-3.8-flash-tts", "openai": "gpt-4o-mini-tts", "local"
 # accent, the prefix is not read aloud); flash-lite-tts READS a prefix aloud, so it gets the bare text
 # and is only a fallback (its accent may differ: it is never mixed with flash-tts inside one answer).
 # Each Gemini TTS model has its own 100 requests/day per project, even on a paid tier (AI Studio «Límite de
-# frecuencia», Nivel 1, 20/12): same voice (Zephyr) on four models = 400 a day. Lite last (it sounded deeper).
+# frecuencia», Nivel 1): same voice (Zephyr) on four models = 400 a day. Lite last (it sounded deeper).
 GEMINI_CHAIN = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts",
                 "gemini-3.8-flash-lite-tts"]
 # Gemini's documented style-control form ("Say <how>: <text>"). The Spanish "Lee en voz alta…" prefix was
 # sometimes READ ALOUD by flash-tts too (20/12 live); this English form passed every check.
-# OFF (20/12): flash-tts read BOTH the Spanish and the English prefix aloud live. Aura sends only the bare
+# OFF: flash-tts read BOTH the Spanish and the English prefix aloud live. Aura sends only the bare
 # text, exactly as before; one accent per answer comes from one request per answer. Never re-enable it
 # without a listening test with the user.
 STYLE = ""
-LANG_CODES = {"es": "es-US", "en": "en-US", "pt": "pt-BR", "fr": "fr-FR", "it": "it-IT", "de": "de-DE"}
+LANG_CODES = {"es": "es-US", "en": "en-US", "pt": "pt-BR", "fr": "fr-FR", "it": "it-IT", "de": "de-DE",
+              "ar": "ar-EG", "bn": "bn-BD", "hi": "hi-IN", "id": "id-ID", "ja": "ja-JP", "ko": "ko-KR",
+              "mr": "mr-IN", "nl": "nl-NL", "pl": "pl-PL", "ro": "ro-RO", "ru": "ru-RU", "ta": "ta-IN",
+              "te": "te-IN", "th": "th-TH", "tr": "tr-TR", "uk": "uk-UA", "vi": "vi-VN"}  # Gemini TTS's list
 STYLE_READ_S = 2.5  # audio this much longer than the text needs (and 60% longer): the prefix was read
 SHORT_CHARS = 160  # an answer up to this long (and up to 2 sentences) is ONE request
 SHORT_SENTENCES = 2
@@ -132,6 +139,18 @@ def _pacific_zone():
 
 
 threading.Thread(target=_pacific_zone, daemon=True, name="aura-tz").start()  # warm it off the interface thread
+
+
+class SaldoError(QuotaError):
+    """402: the project has no credit left (or the key was refused). Every model of the voice is out at once."""
+
+    def __init__(self, model: str, until: float, status: int = 402):
+        super().__init__(model, until, False)
+        self.args = (SIN_SALDO if status == 402 else SIN_CLAVE,)
+
+
+SIN_SALDO = "se acabó el saldo de Gemini; se recarga en aistudio.google.com/billing"
+SIN_CLAVE = "Gemini rechazó la clave de la voz"
 
 
 def _pacific_day_and_midnight() -> tuple[str, float]:
@@ -354,6 +373,7 @@ class Speaker:
         self.ducked_at = 0.0
         self.said = ""
         self.error = ""
+        self.on_silent = None  # fn(text): this sentence will not sound (voice off, quota, network): show it instead
         self.on_error = None  # fn(msg): a new reason she cannot speak (quota, network); worker thread
         self._cv = threading.Condition()
         self._q: list[_Item] = []
@@ -381,6 +401,7 @@ class Speaker:
         fp = hashlib.sha1(self._key().encode()).hexdigest()[:10]  # the key's fingerprint, never the key
         if self._quota.get("key") != fp:  # another key = another quota: old blocks and counts do not apply
             self._quota.update({"key": fp, "requests": {}, "until": {}})
+            self._quota.pop("sin", None)
 
     def _key(self) -> str:
         """Her voice's own key (GEMINI_TTS_API_KEY) when there is one: its quota is not the ear's."""
@@ -454,6 +475,8 @@ class Speaker:
     def quota_note(self) -> str:
         req = self.requests_today
         parts = [f"{m.replace('gemini-', '').replace('-preview', '')} {req.get(m, 0)}/{DAILY_LIMIT}" for m in GEMINI_CHAIN]
+        if self._quota.get("sin"):
+            return "sin saldo en Gemini" if self._quota["sin"] == 402 else "clave de Gemini rechazada"
         out = "voz hoy: " + ", ".join(parts)
         if self.quota_until:
             out += f" (cuota agotada hasta {time.strftime('%H:%M', time.localtime(self.quota_until))})"
@@ -508,9 +531,25 @@ class Speaker:
         """Something is playing, being fetched or queued."""
         return self.speaking or self._cur is not None or bool(self._q)
 
+    def muda(self) -> bool:
+        """Known right now: nothing she says will sound (voice off, or no model with quota left)."""
+        if not self.enabled():
+            return True
+        prov, model, _voice = self.cfg()
+        return prov == "gemini" and not any(self._quota_ok(m) for m in (model, *GEMINI_CHAIN))
+
+    def _silent(self, text: str) -> None:
+        if self.on_silent is not None:
+            try:
+                self.on_silent(text)
+            except Exception:  # noqa: BLE001
+                pass
+
     # -------------------------------------------------------------- public API
     def say(self, text: str, level: int = 1, append: bool = False, tag: str = "") -> None:
         text = (text or "").strip()
+        if text and not self.enabled():
+            self._silent(text)
         if not text or not self.enabled():
             return
         level = max(0, min(2, int(level)))
@@ -572,7 +611,7 @@ class Speaker:
     def _whole_only(self) -> bool:
         """Only the voices that send the audio in one piece are left (gemini-2.5-*: 3-5 s before a sound, more
         for a long text; the gemini-3.x ones stream it). Then the first sentence goes alone and at once, and
-        the rest downloads while it plays: one more request per answer, seconds less of silence (20/12 22:10:
+        the rest downloads while it plays: one more request per answer, seconds less of silence (20/12:
         5.8 s before her first word)."""
         try:
             return self.cfg()[0] == "gemini" and not any(
@@ -586,7 +625,7 @@ class Speaker:
         if not self.enabled():
             return False
         kind = ACK_ALIASES.get((kind or "vale").lower(), (kind or "vale").lower())
-        text = ACKS.get(kind, kind)
+        text = textos.t(ACKS[kind]) if kind in ACKS else kind
         path = self._ack_path(kind)
         try:
             with open(path, "rb") as f:
@@ -791,7 +830,7 @@ class Speaker:
                         raise
                     except RuntimeError as exc:
                         # a 400 «Model tried to generate text…» / a 5xx is the service's whim on this sentence:
-                        # once more on the same model (20/12 22:21: three sentences silent in a row)
+                        # once more on the same model (three sentences silent in a row)
                         if pcm or attempt or cancel() or "HTTP " not in str(exc):
                             raise
             except QuotaError as exc:
@@ -827,7 +866,9 @@ class Speaker:
             return
         if quota is None or not quota.until:
             until = min([self._quota["until"].get(x, 0) for x in GEMINI_CHAIN] or [0])
-            quota = QuotaError(item.voice[1], max(until, time.time()), True)
+            sin = self._quota.get("sin")
+            quota = SaldoError(item.voice[1], until, sin) if sin else QuotaError(item.voice[1], max(until, time.time()),
+                                                                                True)
         raise quota
 
     def _style_was_read(self, model: str, text: str, pcm: bytes) -> bool:
@@ -940,6 +981,7 @@ class Speaker:
         def alive() -> bool:
             return gen == self.gen
 
+        played = False
         same_turn = self.proc is not None and time.monotonic() <= self._ends + LINGER_S  # (Windows keeps proc)
         self.said = (self.said + " " + item.text).strip() if same_turn else item.text
         try:
@@ -947,15 +989,20 @@ class Speaker:
             for chunk in src:
                 if not alive() or not self._write(chunk, gen):
                     return
+                played = True
             self._flush(gen)
         except Exception as exc:  # noqa: BLE001  (quota or network: she stays silent, never another voice)
             if not alive():
                 return
-            if isinstance(exc, QuotaError):
+            if isinstance(exc, SaldoError):
+                self._fail(str(exc))
+            elif isinstance(exc, QuotaError):
                 self._fail("cuota de Gemini agotada para la voz" + (
                     f" hasta las {time.strftime('%H:%M', time.localtime(exc.until))}" if exc.until else ""))
             else:
                 self._fail(f"la voz no responde ({type(exc).__name__}: {str(exc)[:120]})")
+            if not played:
+                self._silent(item.text)
             self._flush(gen)
 
     def _player(self, gen: int) -> subprocess.Popen | None:
@@ -1182,7 +1229,9 @@ class Speaker:
         prov, model, voice = self._choose()
         slug = re.sub(r"[^a-z0-9]+", "_", kind.lower()).strip("_") or "ack"
         how = hashlib.sha1(f"{model}|{self.style(model) if prov == 'gemini' else ''}".encode()).hexdigest()[:10]
-        return os.path.join(ACK_DIR, f"{prov}-{how}-{voice.lower()}-{slug}.pcm")
+        lang = idioma.current()
+        tail = "" if lang == "es" else f"-{lang}"  # Spanish keeps the clips it already has
+        return os.path.join(ACK_DIR, f"{prov}-{how}-{voice.lower()}-{slug}{tail}.pcm")
 
     def _prepare_acks_bg(self, kinds: list[str]) -> None:
         todo = [k for k in kinds if k not in self._acks_busy and not os.path.exists(self._ack_path(k))]
@@ -1203,7 +1252,7 @@ class Speaker:
     def _make_ack(self, kind: str) -> None:
         path = self._ack_path(kind)
         prov, model, voice = self._choose()
-        text = ACKS.get(kind, kind)
+        text = textos.t(ACKS[kind]) if kind in ACKS else kind
         if prov == "gemini":
             self.chars += len(text)
             pcm = b"".join(self._gemini(model, voice, text, lambda: False))
@@ -1240,20 +1289,20 @@ class Speaker:
     def lang_code(self) -> str:
         """BCP-47 language for her voice: the language he spoke last (intent's language head), mapped by
         voice.idiomas (UI-editable); without it the model guesses per request and an answer came out in English
-        or half English (20/12 12:02, flash-lite-tts)."""
+        or half English (flash-lite-tts)."""
         v = self.settings.get("voice") or {}
-        try:
-            import intent
-            lang = intent.LAST_LANG or v.get("idioma_base", "es")
-        except Exception:  # noqa: BLE001
-            lang = v.get("idioma_base", "es")
+        base = v.get("idioma_base") or idioma.main_language()
+        lang = idioma.current() if not v.get("idioma_base") else (getattr(sys.modules.get("intent"), "LAST_LANG", "") or base)
         codes = {**LANG_CODES, **(v.get("idiomas") or {})}
-        return codes.get(lang, codes.get(v.get("idioma_base", "es"), "es-US"))
+        if lang in codes:
+            return codes[lang]
+        # a real language her voice has no code for: none is sent (the model reads it as written), never another's
+        return "" if lang in idioma.NAMES else codes.get(base, "es-US")
 
     def _gemini(self, model: str, voice: str, text: str, cancel, fresh: bool = False):
         body = json.dumps({"contents": [{"parts": [{"text": self.style(model) + text}]}],
                            "generationConfig": {"responseModalities": ["AUDIO"],
-                                                "speechConfig": {"languageCode": self.lang_code(), "voiceConfig": {
+                                                "speechConfig": {**({"languageCode": code} if (code := self.lang_code()) else {}), "voiceConfig": {
                                                     "prebuiltVoiceConfig": {"voiceName": voice}}}}}).encode()
         path = f"/v1beta/models/{model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self._key(), "Content-Type": "application/json"}
@@ -1276,10 +1325,27 @@ class Speaker:
                 until = max(until, _pacific_day_and_midnight()[1])
             self._block(model, until)
             raise QuotaError(model, until, daily)
+        if r.status in (401, 402, 403):
+            r.read()
+            conn.close()
+            until = time.time() + 86400  # looked at again every reprobar_min: a top-up gives her voice back by itself
+            now = time.time()
+            with self._qlock:
+                for m in {model, *GEMINI_CHAIN}:
+                    self._quota["until"][m] = until
+                    self._quota.setdefault("probe", {})[m] = now
+                self._quota["sin"] = r.status
+                self._quota_save()
+            raise SaldoError(model, until, r.status)
         if r.status != 200:
             msg = r.read()[:300]
             conn.close()
             raise RuntimeError(f"gemini HTTP {r.status}: {msg!r}")
+        if self._quota.get("sin"):  # the credit is back: every model is usable again
+            with self._qlock:
+                self._quota.pop("sin", None)
+                self._quota["until"] = {}
+                self._quota_save()
         self._count_request(model)
         ok = False
         try:
@@ -1305,7 +1371,7 @@ class Speaker:
 
     def _openai(self, model: str, voice: str, text: str, cancel):
         body = {"model": model, "voice": voice, "input": text, "response_format": "pcm",
-                "instructions": "Habla en español, natural, cálida y con ritmo ágil."}
+                "instructions": f"Habla en {idioma.name(idioma.current())}, natural, cálida y con ritmo ágil."}
         req = urllib.request.Request("https://api.openai.com/v1/audio/speech", data=json.dumps(body).encode(),
                                      headers={"Authorization": f"Bearer {self.env['OPENAI_API_KEY']}",
                                               "Content-Type": "application/json"})

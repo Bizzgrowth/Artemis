@@ -40,6 +40,8 @@ from urllib.parse import quote_plus
 import comtypes
 from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
 
+import manos  # his hands: wait for a pause before using the keyboard or the mouse, tell her input from his
+
 from system_tools_comun import (  # noqa: F401  (re-exported: st.norm, st.site_of, st.EXACT_MIN...)
     ALIASES, BROWSERS, EXACT_MIN, FILLER, FUZZY_MIN, SITES, STOP, SUFFIXES, TERMINALS, Msg, _domain, _host,
     _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like)
@@ -1123,7 +1125,8 @@ def _send(inputs: list[INPUT]) -> bool:
     if not inputs:
         return True
     arr = (INPUT * len(inputs))(*inputs)
-    return user32.SendInput(len(inputs), arr, sizeof(INPUT)) == len(inputs)
+    with manos.mias():  # what arrives now is hers (manos: Escape twice, and his pauses)
+        return user32.SendInput(len(inputs), arr, sizeof(INPUT)) == len(inputs)
 
 
 def parse_combo(combo: str) -> list[int] | None:
@@ -1158,6 +1161,7 @@ def key_combo(*combos: str, delay: float = 0.04) -> bool:
             return False
         seqs.append(vks)
     ok = True
+    manos.ceder()  # he is typing or moving the mouse: after his pause (4 s at most)
     for n, vks in enumerate(seqs):
         ins = [_key_input(v, False) for v in vks] + [_key_input(v, True) for v in reversed(vks)]
         ok = _send(ins) and ok
@@ -1170,6 +1174,7 @@ def type_text(text: str, per_char: float = 0.004) -> bool:
     """Type text as Unicode key events (any language, no keyboard layout involved). \\n = Enter, \\t = Tab."""
     ok = True
     chunk: list[INPUT] = []
+    manos.ceder()
 
     def flush():
         nonlocal ok, chunk
@@ -1214,6 +1219,7 @@ def _mouse(flags: int, data: int = 0) -> INPUT:
 
 def click(x: int, y: int, button: str = "1", double: bool = False, restore: bool = True) -> bool:
     """A real click at (x, y) (screen pixels); the pointer goes back where it was."""
+    manos.ceder()
     before = pointer()
     if not user32.SetCursorPos(int(x), int(y)):
         return False
@@ -1232,6 +1238,7 @@ def click(x: int, y: int, button: str = "1", double: bool = False, restore: bool
 
 
 def wheel(x: int, y: int, notches: int, down: bool = True) -> bool:
+    manos.ceder()
     before = pointer()
     if not user32.SetCursorPos(int(x), int(y)):
         return False
@@ -1467,7 +1474,9 @@ def activate(w: Win) -> None:
 
 def activate_verified(xid: int, timeout: float = 1.2) -> bool:  # noqa: ARG001  (kept for callers)
     """Bring the window to the front and check that it really is the foreground one (any thread). Why it failed:
-    last_front() / front_failure()."""
+    last_front() / front_failure(). If he is typing in another one, his sentence is not cut: it waits for a pause."""
+    if manos.tecla_at and not _is_front(xid):
+        manos.ceder()
     return bring_to_front(xid)["ok"]
 
 

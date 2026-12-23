@@ -1,0 +1,9 @@
+{"a": "Listo, abrí el Grok Bot.", "k": "¿Puedes abrir el Grok Bot?", "s": ["ciérralo", "ciérralo ya", "agrándalo", "muéstramelo", "ponlo a la izquierda"], "q": ["ese no es"]}
+{"a": "Abrí la foto.", "k": "abre la foto", "s": ["gírala", "amplíala", "envíasela", "bórrala ya", "la próxima"], "q": ["otra foto"]}
+{"a": "Listo, el vídeo está puesto.", "k": "pon el vídeo", "s": ["reprodúcelo", "detenlo", "sin sonido", "más rápido"], "q": ["ese vídeo no"]}
+{"a": "I opened the folder.", "k": "open the folder", "s": ["sort it by date", "shut it", "copy it", "go up", "maximize it"], "q": ["wrong folder"]}
+{"a": "The video is on.", "k": "play the video", "s": ["stop it", "mute it", "rewind", "full screen"], "q": ["that's another video"]}
+{"a": "Abri a pasta.", "k": "abre a pasta", "s": ["feche", "apague", "volta", "abre a primeira"], "q": ["pasta errada"]}
+{"a": "La vidéo est lancée.", "k": "lance la vidéo", "s": ["arrête-la", "plus fort", "ferme ça", "la suivante"], "q": ["mauvaise vidéo"]}
+{"a": "Das Bild ist offen.", "k": "öffne das Bild", "s": ["schließen", "löschen", "das nächste", "vergrößern"], "q": ["falsches Bild"]}
+{"n": ["papá", "cariño", "ya casi", "qué calor", "la llave", "el martes", "vaya", "Medellín", "honey", "my keys", "on my way", "whatever", "Tuesday", "so tired", "pai", "tá frio", "a chave", "chéri", "les clés", "mardi", "Schatz", "mir ist kalt", "papà", "le chiavi"]}

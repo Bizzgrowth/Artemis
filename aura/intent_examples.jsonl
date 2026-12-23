@@ -1,4 +1,4 @@
-{"meta": {"personas": ["Jonathan", "Dayanne", "Pedro", "John", "Ana", "Tom", "Sarah"]}}
+{"meta": {"personas": ["Martín", "Danna", "Pedro", "John", "Ana", "Tom", "Sarah"]}}
 {"t": "para", "l": "cancel_all", "lang": "es"}
 {"t": "para ya", "l": "cancel_all", "lang": "es"}
 {"t": "para todo", "l": "cancel_all", "lang": "es"}
@@ -590,8 +590,8 @@
 {"t": "não", "l": "no", "lang": "pt", "ctx": {"asked": 1}}
 {"t": "não, obrigado", "l": "no", "lang": "pt", "ctx": {"asked": 1}}
 {"t": "agora não", "l": "no", "lang": "pt", "ctx": {"asked": 1}}
-{"t": "Oye Jonathan, ¿sabes dónde dejé las llaves?", "l": "not_for_aura", "lang": "es"}
-{"t": "Dayanne, ¿vas a cenar con nosotros?", "l": "not_for_aura", "lang": "es"}
+{"t": "Oye Martín, ¿sabes dónde dejé las llaves?", "l": "not_for_aura", "lang": "es"}
+{"t": "Danna, ¿vas a cenar con nosotros?", "l": "not_for_aura", "lang": "es"}
 {"t": "mira amor, ya llegó el paquete", "l": "not_for_aura", "lang": "es"}
 {"t": "¿qué quieres de cenar, cariño?", "l": "not_for_aura", "lang": "es"}
 {"t": "mamá, ven un momento por favor", "l": "not_for_aura", "lang": "es"}
@@ -966,3 +966,34 @@
 {"t": "Ese caballero no sabe con quién se está metiendo.", "l": "not_for_aura", "lang": "es"}
 {"t": "La poción de nivel te convertirá en guerrero de élite, solo dame a la niña.", "l": "not_for_aura", "lang": "es"}
 {"t": "Lord Kaelen", "l": "not_for_aura", "lang": "en"}
+{"t": "vamos a Netflix", "l": "new_task", "lang": "es"}
+{"t": "vamos al navegador, por favor", "l": "new_task", "lang": "es"}
+{"t": "vamos a YouTube", "l": "new_task", "lang": "es"}
+{"t": "vamos a GCP, porfa", "l": "new_task", "lang": "es"}
+{"t": "let's go to Netflix", "l": "new_task", "lang": "en"}
+{"t": "vamos para o YouTube", "l": "new_task", "lang": "pt"}
+{"t": "¿conoces la serie de Zabu Mafu?", "l": "new_task", "lang": "es"}
+{"t": "¿conoces el grupo Soda Stereo?", "l": "new_task", "lang": "es"}
+{"t": "¿sabes qué es un LLM?", "l": "new_task", "lang": "es"}
+{"t": "¿has oído hablar de Blender?", "l": "new_task", "lang": "es"}
+{"t": "do you know the show Breaking Bad?", "l": "new_task", "lang": "en"}
+{"t": "você conhece a série Dark?", "l": "new_task", "lang": "pt"}
+{"t": "cancela, cancela, cancela", "l": "cancel_all", "lang": "es"}
+{"t": "cancela cancela", "l": "cancel_all", "lang": "es"}
+{"t": "cancela ya", "l": "cancel_all", "lang": "es"}
+{"t": "detente, detente", "l": "cancel_all", "lang": "es"}
+{"t": "basta, para", "l": "cancel_all", "lang": "es"}
+{"t": "para, para, para", "l": "cancel_all", "lang": "es"}
+{"t": "ya, para, cancela", "l": "cancel_all", "lang": "es"}
+{"t": "no, no, para", "l": "cancel_all", "lang": "es"}
+{"t": "cancela eso ya", "l": "cancel_all", "lang": "es"}
+{"t": "stop, stop", "l": "cancel_all", "lang": "en"}
+{"t": "cancel, cancel", "l": "cancel_all", "lang": "en"}
+{"t": "stop it now", "l": "cancel_all", "lang": "en"}
+{"t": "para, para, para", "l": "cancel_all", "lang": "pt"}
+{"t": "no digas nada, voy a compartir pantalla", "l": "speech_hush", "lang": "es"}
+{"t": "no digas nada", "l": "speech_hush", "lang": "es"}
+{"t": "quédate callada", "l": "speech_hush", "lang": "es"}
+{"t": "no hables mientras comparto pantalla", "l": "speech_hush", "lang": "es"}
+{"t": "quédate callada un rato", "l": "speech_hush", "lang": "es"}
+{"t": "no hables, estoy en una llamada", "l": "speech_hush", "lang": "es"}
