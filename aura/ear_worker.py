@@ -660,7 +660,7 @@ def main() -> int:
                 # short, and the local model writes her name as «o», «hola», «ahora» («Hola, o.»,
                 # «Hola, hola.» for «Hola, Artemis» were dropped). A short clip costs ~500 tokens.
                 # and a turn the local model gave NO words for while the voice detector heard speech (idle_ok):
-                # 20/12 he talked 3-19 s at a time and those turns vanished with no trace.
+                # He talked 3-19 s at a time and those turns vanished with no trace.
                 short = ctl.get("idle_short", 4) > 0 and len(voice._words(local or "")) <= ctl.get("idle_short", 4)
                 if gfut is None and (mode == "engaged" or (
                         mode == "idle" and pol.get("idle_ok") and (short or voice.for_aura(local or "", ctl["vocab"])))):

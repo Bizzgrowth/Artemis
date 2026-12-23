@@ -20,8 +20,8 @@ sudo apt install python3-gi python3-gi-cairo python3-numpy gir1.2-gtk-3.0 gir1.2
 ## Instalar
 
 ```sh
-git clone https://github.com/Bizzgrowth/Aura-v2.git
-cd Aura-v2
+git clone https://github.com/Bizzgrowth/Artemis.git
+cd Artemis
 aura/install.sh --comprobar   # solo dice qué falta
 aura/install.sh --sistema     # lo instala todo, también los paquetes del sistema
 ```
@@ -39,11 +39,11 @@ GEMINI_API_KEY=...
 ```
 
 `GEMINI_TTS_API_KEY` es opcional: da a la voz su propio cupo. El motor también puede ser Gemini, OpenAI, Anthropic u
-OpenRouter; se elige en Ajustes y usa su clave de este mismo archivo. Tras cambiar `.env`, reinicia Aura.
+OpenRouter; se elige en Ajustes y usa su clave de este mismo archivo. Tras cambiar `.env`, reinicia Artemis.
 
 ## Abrirla
 
-Desde el menú de aplicaciones, «Aura», o con `aura/restart_aura.sh`. Ese mismo comando la reinicia. Si se cae por un
+Desde el menú de aplicaciones, «Artemis», o con `aura/restart_aura.sh`. Ese mismo comando la reinicia. Si se cae por un
 fallo, vuelve sola en dos segundos.
 
 Para que maneje tus páginas a fondo, instala también la [extensión del navegador](NAVEGADOR.md).

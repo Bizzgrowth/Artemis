@@ -28,7 +28,7 @@ Talk to her as you would to a person; she does it in your programs, your browser
 You need Linux with an **X11** session (tested on Linux Mint, Cinnamon) and Python 3.12 or 3.13, or [`uv`](https://docs.astral.sh/uv/).
 
 ```sh
-git clone https://github.com/Bizzgrowth/Aura-v2.git && cd Aura-v2
+git clone https://github.com/Bizzgrowth/Artemis.git && cd Artemis
 aura/install.sh --comprobar   # what is missing; changes nothing
 aura/install.sh --sistema     # installs everything (asks for your password for system packages)
 ```
@@ -49,7 +49,7 @@ It downloads about 720 MB of voice and memory models once, and verifies each one
 ## Cost and privacy
 
 - Voice detection, a first transcriber, memory and screen reading run on your machine, free.
-- The cloud gets the audio of phrases addressed to her, and the text of each task goes to the engine you choose. A screenshot is sent only when a drawing has to be recognised.
+- Your words appear as you speak through Google Chrome's speech recognition: while you talk with her, and for the first 3 seconds of anything else said near the open microphone, that audio goes to Google. It can be turned off in Settings. Without it, the cloud gets the audio of phrases addressed to her, and the text of each task goes to the engine you choose. A screenshot is sent only when a drawing has to be recognised.
 - Your screen is never streamed.
 - Accounts and cards live in the system keyring; the model never sees them. Passwords you say aloud and what you do in private windows are not stored.
 - Each task has a spending cap, and Settings shows what you have spent.

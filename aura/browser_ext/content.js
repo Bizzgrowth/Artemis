@@ -762,7 +762,7 @@
   }
 
   // where text can really go: a text input, a textarea, an editable box or a list. A number that points at something
-  // else (a message bubble, a button: 21/12 in WhatsApp the native input setter threw «Illegal invocation»)
+  // else (a message bubble, a button: in WhatsApp the native input setter threw «Illegal invocation»)
   // goes to the field inside it or around it; if there is none, the model is told which thing it pointed at.
   const TEXT_INPUT = /^(text|search|email|url|tel|password|number|date|datetime-local|time|month|week|)$/;
   const isField = e => !!e && (e.isContentEditable || e.tagName === "TEXTAREA" || e.tagName === "SELECT" ||

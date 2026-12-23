@@ -1373,7 +1373,7 @@ class App:
         if mejoras is None or getattr(self, "mejora_deciding", False):
             return
         if not self._mejora_quiet():
-            # he is with her (talking, recording): never start or ask about a self-improvement now (20/12
+            # he is with her (talking, recording): never start or ask about a self-improvement now (
             # one started mid-recording); look again later
             self.mejora_check_at = time.monotonic() + 300
             return
@@ -2807,7 +2807,7 @@ class App:
                 self.pop.set_state("idle")
             return False
         words = re.sub(r"[^\wáéíóúñü ]", "", text.lower()).split()
-        # her name in either transcript: 20/12 the cloud wrote «Okay, ahora pausa…» where the local model
+        # her name in either transcript: the cloud wrote «Okay, ahora pausa…» where the local model
         # heard «Okay, Artemis, eh, pausa…», and the playing video's gate dropped his order as its dialogue.
         named = voice.names_her(text) or voice.names_her(getattr(self, "_heard_local", "") or "")
         busy = self.engine.busy
@@ -3231,7 +3231,7 @@ class App:
             else:
                 self.companion.heard(text)
         elif i == "status" and not self.engine.tasks():
-            # with nothing in progress it is not a question about her work: «¿cómo estás?», «estás lenta» (21/12,
+            # with nothing in progress it is not a question about her work: «¿cómo estás?», «estás lenta» (
             # 19:40: both answered «Ahora mismo no estoy haciendo nada»). The model answers it as conversation.
             if d.reply:
                 self._reply(d.reply, show=True)
@@ -3250,7 +3250,7 @@ class App:
                 sev("muda", {"on": True}, text)
                 self.companion.set_state("idle", "Callada hasta que digas «Artemis»")
             elif not any(callable(getattr(self.voice_out, k, None)) for k in ("louder", "softer", "slower", "faster")):
-                # her voice has no such quick knob, and «baja un poco más» may be about what she just did (20/12,
+                # her voice has no such quick knob, and «baja un poco más» may be about what she just did (
                 # a page): the engine has the conversation and the settings
                 self._start_task(text, "parallel", source)
             else:
@@ -4148,7 +4148,7 @@ class App:
         if self.followup_armed and time.monotonic() > self.conversation_until + 2 and not self._real_busy() \
                 and not (self.voice_out.speaking or self.voice_speaking):
             self.followup_armed = False  # the exchange is over: a later notice of hers opens no window
-            self._charla_hasta = self.conversation_until  # but «seguir_s» still counts from here (it never ran: 21/12)
+            self._charla_hasta = self.conversation_until  # but «seguir_s» still counts from here (it never ran)
 
     def _tick(self) -> bool:
         self._watch_errors()

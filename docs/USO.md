@@ -2,14 +2,14 @@
 
 ## Cómo hablarle
 
-Di **«Aura»** y lo que quieras: «Aura, abre WhatsApp y dile a Ana que ya salgo». Si solo la llamas, contesta «¿Sí?» y te
+Di **«Artemis»** y lo que quieras: «Artemis, abre WhatsApp y dile a Ana que ya salgo». Si solo la llamas, contesta «¿Sí?» y te
 escucha.
 
 - **Seguir hablando.** Tras su respuesta tienes 5 segundos para pedir otra cosa sin decir su nombre, y 15 si ella te preguntó
   algo. Hasta 30 segundos después también entiende si continúas con lo mismo. Todo se ajusta.
 - **Saber si te oye.** El puntero destella en verde cuando reconoce su nombre. El anillo verde a su alrededor dura mientras
   puedes seguir sin nombrarla.
-- **Interrumpirla.** Habla y se calla. «Aura, para» detiene lo que esté haciendo, y también Escape dos veces seguidas (tres en una
+- **Interrumpirla.** Habla y se calla. «Artemis, para» detiene lo que esté haciendo, y también Escape dos veces seguidas (tres en una
   terminal).
 - **Tu mano va primero.** Si estás moviendo el ratón o escribiendo, espera a que hagas una pausa (4 segundos como mucho).
 - **Que no hable.** «No digas nada»: contesta solo por escrito hasta que la vuelvas a llamar por su nombre.

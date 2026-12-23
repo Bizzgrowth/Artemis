@@ -104,7 +104,7 @@ PROVIDERS = {
 ROUTER_MODEL = {"deepseek": "deepseek-flash", "openrouter": "deepseek/deepseek-flash"}
 
 MAX_STEPS = 10  # a task that only looks or answers
-MAX_STEPS_ACTING = 30  # one that acts (Ajustes «pasos_max»): 20/12 deleting 5 GCP projects stopped at step 10
+MAX_STEPS_ACTING = 30  # one that acts (Ajustes «pasos_max»): deleting 5 GCP projects stopped at step 10
 #                        again and again with «falta confirmar…», though he had ordered all of it in auto mode
 TOKEN_CAP = 15_000  # prompt tokens per task: past this it answers with what it knows (cost is priority #1)
 TOKEN_CAP_ACTING = 60_000  # a task already driving the desktop (a chain of 20-30 steps is normal)
@@ -1453,7 +1453,7 @@ class Engine:
         except ValueError:
             args = {}
         args = {k: v for k, v in args.items() if not str(k).startswith("_")}  # «_…» are ours, never the model's
-        # a look (leer, pestañas…) repeated after an action is a new look at a changed page, not a loop (20/12
+        # a look (leer, pestañas…) repeated after an action is a new look at a changed page, not a loop (
         # 11:55: «leer» after each click on Netflix tripped this and she stopped before pressing play)
         acc = str(args.get("accion") or "").replace("ñ", "n")
         acting = self._tool_class(name, args) == "hands" or (

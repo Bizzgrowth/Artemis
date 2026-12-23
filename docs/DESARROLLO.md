@@ -32,8 +32,8 @@ correos de verdad.
 1. Toma el candado: `python3 aura/mejoras.py lock <tu-nombre> 30 "qué vas a hacer"`.
 2. Arregla la causa, no el caso. Debe servir para cualquier app, navegador, idioma y persona.
 3. Añade o amplía su prueba y ejecuta las que toque.
-4. Anótalo en `aura/CAMBIOS.md`. La cabecera `## X.Y.Z · AAAA-MM-DD` es la versión de Aura: Z para arreglos, Y para funciones.
-   Aura lee ese archivo para saber qué puede hacer.
+4. Anótalo en `aura/CAMBIOS.md`. La cabecera `## X.Y.Z · AAAA-MM-DD` es la versión de Artemis: Z para arreglos, Y para funciones.
+   Artemis lee ese archivo para saber qué puede hacer.
 5. Reinicia sin cortar a nadie: `aura/restart_aura.sh --cuando-libre "lo que dirá al volver"`.
 6. Suelta el candado: `python3 aura/mejoras.py unlock <tu-nombre>`.
 

@@ -844,7 +844,7 @@ def search(text: str, limit: int = 20, kind=None) -> list[dict]:
 
 def query(sql: str, params=(), fresh: bool = True) -> list[dict]:
     """Read-only SQL (the connection cannot write). fresh=False: without waiting for the writer to commit what is
-    queued (the window's thread must never wait for the disk: 20/12 it froze 0.6-0.8 s)."""
+    queued (the window's thread must never wait for the disk: it froze 0.6-0.8 s)."""
     if fresh:
         _S.flush(0.5)
     return _rows(_S.reader().execute(sql, params))

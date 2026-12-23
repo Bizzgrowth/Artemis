@@ -9,9 +9,9 @@ Lo primero: pregúntale a ella. «¿Qué falló?» revisa sus propios registros.
 | **No habla, pero escribe** | Se acabó el cupo diario de voz de Gemini; vuelve a medianoche del Pacífico, o antes con facturación o una `GEMINI_TTS_API_KEY` propia. |
 | **«Falta DEEPSEEK_API_KEY»** | Pon la clave en `.env` y reiníciala. |
 | **Me oye a trozos con el equipo cargado** | El sonido puede correr sin prioridad. `aura/install.sh --comprobar` lo dice y `aura/install.sh --sistema` lo arregla; después cierra sesión y vuelve a entrar. |
-| **El teclado no escribe en ningún sitio** | Otro programa lo tiene cogido: «Aura, mira qué pasa con el teclado». |
+| **El teclado no escribe en ningún sitio** | Otro programa lo tiene cogido: «Artemis, mira qué pasa con el teclado». |
 | **No maneja mis páginas** | El icono de la extensión debe estar azul. Recárgala en la página de extensiones y ejecuta `python3 aura/browser_install.py`. |
-| **No ve los botones de una app** | Ciérrala del todo y pídele a Aura que la abra: así arranca con accesibilidad. Si no publica nada, leerá su texto. |
+| **No ve los botones de una app** | Ciérrala del todo y pídele a Artemis que la abra: así arranca con accesibilidad. Si no publica nada, leerá su texto. |
 | **No conecta Google** | Falta importar `conectores_clientes.json` en Ajustes → Conectores. |
 | **No arranca** | Ejecuta `aura/install.sh`: dice qué paquete falta. Después mira `~/.config/aura/gui.log`. |
 

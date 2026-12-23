@@ -42,7 +42,7 @@ def identidad() -> str:
     if emp:
         s += f" Al presentarte di que eres de {emp}."
     if d["creadores"]:
-        # the names are NOT in the prompt: a line telling the model «only when asked» was ignored (20/12,
+        # the names are NOT in the prompt: a line telling the model «only when asked» was ignored (
         # she named them in every self-introduction). She looks them up only when asked: aura_diagnostico origen
         s += " Si te preguntan quién te creó o te dirige, míralo con aura_diagnostico que=origen."
     s += f" Tu propio proyecto (tu código) está en {HOME_DIR}."

@@ -1,4 +1,4 @@
-# Documentación de Aura
+# Documentación de Artemis
 
 **Para usarla**
 
@@ -7,7 +7,7 @@
 - [Ajustes](AJUSTES.md): qué hace cada opción, el archivo `.env` y dónde guarda las cosas.
 - [Navegador](NAVEGADOR.md): la extensión, las ventanas privadas y sus límites.
 - [Conectores](CONECTORES.md): Gmail, Calendar, Drive, GitHub, Notion y los demás.
-- [Bóveda](BOVEDA.md): cuentas y tarjetas que Aura usa sin verlas.
+- [Bóveda](BOVEDA.md): cuentas y tarjetas que Artemis usa sin verlas.
 - [Privacidad](PRIVACIDAD.md): qué sale de tu equipo y qué no.
 - [Si algo falla](PROBLEMAS.md): síntomas y soluciones.
 

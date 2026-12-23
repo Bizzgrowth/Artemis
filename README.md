@@ -68,8 +68,9 @@
 <h3 align="center">Rápida y barata</h3>
 
 <p align="center">
-  Usa las funciones del propio sistema en lugar de mirar capturas de pantalla, y la voz en la nube solo cuando le hablas a ella.<br>
+  Usa las funciones del propio sistema en lugar de mirar capturas de pantalla, y no gasta en transcribir lo que no es para ella.<br>
   La memoria, la búsqueda, la lectura de ventanas y la detección de voz corren en tu equipo.
+  <a href="docs/PRIVACIDAD.md">Qué sale de él y qué no</a>.
 </p>
 
 ---
@@ -77,7 +78,7 @@
 ## Cómo empezar
 
 ```sh
-git clone https://github.com/Bizzgrowth/Aura-v2.git
+git clone https://github.com/Bizzgrowth/Artemis.git
 cd Artemis-v2
 aura/install.sh --comprobar  # qué falta; no cambia nada
 aura/install.sh --sistema    # lo instala todo (pide tu contraseña para los paquetes del sistema)

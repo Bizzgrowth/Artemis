@@ -721,7 +721,7 @@ async function run(cmd, a) {
       }
       if (!(nueva === "otra" || nueva === "si" || nueva === "true" || a.nueva === true) && (a.tab === undefined || a.tab === "")) {
         const key = site(url);
-        // the same HOST, not just the same company: mail.google.com is not «open» because a Google search is (20/12
+        // the same HOST, not just the same company: mail.google.com is not «open» because a Google search is (
         // 23:02). A bare domain (netflix.com) still matches the host it leads to.
         const want = host(url), goes = alias.get(want);
         const priv = w !== undefined && !!(await B.windows.get(w).catch(() => ({}))).incognito;  // private and normal never mix

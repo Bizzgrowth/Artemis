@@ -1,6 +1,6 @@
 # Ajustes
 
-Se abren desde el menú de Aura (icono de la bandeja) → Ajustes. Casi todo se aplica al momento.
+Se abren desde el menú de Artemis (icono de la bandeja) → Ajustes. Casi todo se aplica al momento.
 
 ## Comportamiento
 
@@ -16,7 +16,7 @@ Se abren desde el menú de Aura (icono de la bandeja) → Ajustes. Casi todo se 
 
 | Ajuste | De serie |
 |---|---|
-| Seguir hablando sin decir «Aura» tras su respuesta | 5 s |
+| Seguir hablando sin decir «Artemis» tras su respuesta | 5 s |
 | Esperar tu respuesta si ella te preguntó | 15 s |
 | Después de ese tiempo, entender si sigues hablando con ella | 30 s |
 | Solo despierta con su nombre | sí |
@@ -24,7 +24,11 @@ Se abren desde el menú de Aura (icono de la bandeja) → Ajustes. Casi todo se 
 
 ## Micrófono
 
-El sonido pasa por cancelación de eco, supresor de ruido y puerta de ruido antes de llegar a Aura. Actívalos y muévelos
+**«Escribir en vivo lo que digo»** muestra tus palabras mientras hablas. Usa el reconocimiento de Google Chrome, gratis: tu voz va
+a Google mientras hablas con Artemis, y los primeros 3 segundos de lo demás, para saber si la llamas. Apagado, se transcribe en
+tu equipo o en la nube que tengas configurada, y el texto sale al terminar.
+
+El sonido pasa por cancelación de eco, supresor de ruido y puerta de ruido antes de llegar a Artemis. Actívalos y muévelos
 mientras usas **«Escucharme en tiempo real»** (con audífonos): oyes exactamente lo que le llega a ella.
 
 - **Intensidad del supresor**: ventiladores, teclado, calle.
@@ -54,7 +58,7 @@ Está en la carpeta del proyecto, solo tú puedes leerlo y nunca entra en el rep
 | `GEMINI_TTS_API_KEY` | Opcional: la voz con su propio cupo. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` | Opcionales: otros motores. |
 
-Tras cambiarlo, reinicia Aura.
+Tras cambiarlo, reinicia Artemis.
 
 ## Dónde guarda las cosas
 

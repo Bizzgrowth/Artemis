@@ -148,7 +148,7 @@ _vistos: dict[int, float] = {}  # a browser's process -> when its extension last
 
 
 def _volviendo() -> None:
-    """A browser that is open and whose extension answered moments ago is coming back (it died: 22/12, Brave): half a
+    """A browser that is open and whose extension answered moments ago is coming back (it died, Brave): half a
     second of waiting, not the slow reading without extension. Once: if it does not come, it was removed."""
     hs = {h["pid"] for h in hosts()}
     for pid in [p for p in list(_vistos) if p not in hs]:
