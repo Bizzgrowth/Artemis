@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 TMP = Path(tempfile.mkdtemp(prefix="aura-idiomas-"))
-os.environ.update(AURA_DB=str(TMP / "aura.db"), XDG_CONFIG_HOME=str(TMP / "conf"), AURA_INTENT_DIR=str(TMP / "intent"),
+os.environ.update(AURA_DB=str(TMP / "aura.db"), XDG_CONFIG_HOME=str(TMP / "conf"), APPDATA=str(TMP / "conf"), AURA_INTENT_DIR=str(TMP / "intent"),
                   LANG="es_CO.UTF-8", LC_ALL="", LC_MESSAGES="")
 os.environ.pop("AURA_LANGUAGES", None)
 HERE = Path(__file__).resolve().parent

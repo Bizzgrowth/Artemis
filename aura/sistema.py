@@ -44,7 +44,10 @@ def reproducir_wav(path: str, device: str = "") -> bool:
 
 
 def reiniciar() -> bool:
-    """Restart Aura the way the launcher does (checks the code compiles first; keeps the last logs)."""
+    """Restart Aura the way the launcher does (checks the code compiles first; keeps the last logs).
+    AURA_NO_REINICIO=1 (tests): nothing is launched, the real Aura is never restarted from a test."""
+    if os.environ.get("AURA_NO_REINICIO"):
+        return True
     try:
         if WINDOWS:
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)

@@ -2230,9 +2230,9 @@ class App:
         def spin_row(title, sub, key, lo, hi, step, default, after=None):
             r = Gtk.Box(spacing=12)
             c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            c.pack_start(label(title, "ff-body", wrap=True), False, False, 0)
+            c.pack_start(label(title, "au-body", wrap=True), False, False, 0)
             if sub:
-                c.pack_start(label(sub, ("ff-caption",), wrap=True), False, False, 0)
+                c.pack_start(label(sub, ("au-caption",), wrap=True), False, False, 0)
             r.pack_start(c, True, True, 0)
             sp = Gtk.SpinButton.new_with_range(lo, hi, step)
             sp.set_value(float(self.settings.get(key, default)))

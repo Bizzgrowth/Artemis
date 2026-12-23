@@ -32,7 +32,9 @@ def _app(busy=True, engaged=True, label="cancel_all", p=0.97):
     a._engaged = lambda: engaged
     a.stop_all = lambda: log.append("stop")
     g.intent.classify = lambda text, ctx, wait=0.35: types.SimpleNamespace(label=label, p=p)
-    g.GLib.idle_add = lambda fn, *args: fn(*args)
+    g.bucle.post = lambda fn, *args: fn(*args)  # the interface loop (GTK or Qt): run at once
+    if getattr(g, "GLib", None) is not None:
+        g.GLib.idle_add = lambda fn, *args: fn(*args)
     g.sev = lambda *a, **k: None
     return a, log
 

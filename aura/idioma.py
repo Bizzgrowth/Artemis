@@ -62,9 +62,10 @@ def configured() -> list[str]:
     if "configured" not in _cache:
         langs = _parse(os.environ.get("AURA_LANGUAGES", ""))
         if not langs:
-            conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "aura/ui.json"
+            import rutas
+            conf = rutas.config("ui.json")
             try:
-                langs = _parse(json.loads(conf.read_text()).get("idiomas"))
+                langs = _parse(json.loads(conf.read_text(encoding="utf-8")).get("idiomas"))
             except (OSError, ValueError, AttributeError):
                 langs = []
         _cache["configured"] = langs or [system_language()]

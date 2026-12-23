@@ -14,9 +14,11 @@ import re
 import time
 from pathlib import Path
 
+import rutas
+
 CALMA_S = 3.0  # nobody (he, she) has made a sound for this long before she goes
 AVISO_CADUCA_S = 600  # an older notice is about another restart: not said
-DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "aura"
+DIR = rutas.config()  # ~/.config/aura on Linux, %APPDATA%\Aura on Windows
 
 
 def _pedido() -> Path:

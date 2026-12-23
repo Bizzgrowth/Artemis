@@ -276,7 +276,7 @@ _EN_UI = {
     "Tus cuentas y tarjetas": "Your accounts and cards",
     "Cifradas en el llavero de tu sistema. Aura las usa sin ver los valores; las tarjetas, siempre con tu permiso.":
         "Encrypted in your system keyring. Aura uses them without seeing the values; cards, always with your permission.",
-    "Abrir bóveda": "Open vault", "Tus servicios en línea": "Your online services",
+    "Abrir bóveda": "Open vault", "Abrir Aura al iniciar sesión": "Open Aura when you sign in", "Tus servicios en línea": "Your online services",
     "Gmail, Calendar, Drive, GitHub, Notion y más, sin abrir el navegador.":
         "Gmail, Calendar, Drive, GitHub, Notion and more, without opening the browser.",
     "Abrir conectores": "Open connectors", "Modo": "Mode",
