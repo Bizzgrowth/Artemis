@@ -5439,7 +5439,7 @@ def _privado(name: str, args: dict) -> bool:
 # The hands of Linux 2.1 here too: the same descriptions and parameters as desktop_linux.SPECS_LINUX.
 W = comun.W
 SPECS_MANOS = {
-    "pulsar": ("Pulsa id y dice qué cambió; o por nombre=.",
+    "pulsar": ("Pulsa id y dice qué cambió. O por nombre=.",
                P(id="?", nombre="?", ventana=W, como="?doble|derecho|encima|arrastrar|marcar|desmarcar", a="?opción, valor, % o destino")),
     "escribir": ("Escribe en id o cursor; reemplazar=frase la cambia. No terminales. O en nombre=.",
                  P(texto="", id="?", nombre="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
