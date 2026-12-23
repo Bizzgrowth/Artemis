@@ -19,6 +19,8 @@ something the tool says so instead of pretending. Every tool may run off the int
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 import json
 import os
 import re
@@ -28,9 +30,11 @@ import time
 
 import comtypes
 
-import system_tools as st
 import desktop_comun as comun
+import manos
 import sesiones_claude
+import system_tools as st
+import teclado_comun as tk
 # P too: the late tools (navegador, medios, novedades, aura_interfaz) build their specs with desktop.P
 from desktop_comun import ENV, P, R, ask_vision, buscar_archivos, gemini_key, vision_budget  # noqa: F401  (ENV: desktop.ENV)
 
@@ -785,12 +789,15 @@ def _is_caption(kind: str, rect, info: dict, chain: tuple, in_doc: bool, cls: st
 
 
 def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs: bool, docs: list,
-                chain0: tuple = (), in_doc: bool = False) -> list:
-    """UIA thread: interactive/context elements under a cached root that are on screen inside the window."""
+                chain0: tuple = (), in_doc: bool = False, mas: dict | None = None) -> list:
+    """UIA thread: interactive/context elements under a cached root that are on screen inside the window. With a
+    filter, the rows of a list scrolled out of view are looked at too («no se ve»); `mas` gets the lists and their
+    number of rows."""
     out = []
     stack = [(root, chain0)]
     seen = 0
     win = info["geom"]
+    mas = {} if mas is None else mas
     while stack and len(out) < limit and seen < 8000 and time.monotonic() < deadline:
         node, chain = stack.pop()
         seen += 1
@@ -802,17 +809,18 @@ def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs
                 continue
             kind = "document_web"
         offscreen = bool(_cv(node, "IsOffscreen", False))
-        if offscreen and not (info["browser"] and in_doc) and kind not in ("window", "pane"):
+        away = bool(q) and offscreen and kind in ITEM_KINDS and not info["browser"]  # a row scrolled out of view
+        if offscreen and not away and not (info["browser"] and in_doc) and kind not in ("window", "pane"):
             continue
         if kind == "titlebar":
             continue  # the system's own frame (system menu, minimise, maximise, close): not the app's controls
-        if kind in INTERACTIVE or kind in CONTEXT:
+        if (kind in INTERACTIVE or kind in CONTEXT) and not (node is root and kind in ("dialog", "window")):
             rect = _rect_of(node)
             name = _name_of(node)
-            if _visible(rect, win) and (name or kind in ("edit", "password", "terminal", "document")):
+            if (away or _visible(rect, win)) and (name or kind in ("edit", "password", "terminal", "document")):
                 hay = st.norm(f"{name} {ROLE_ES.get(kind, '')}")
                 if not q or all(t in hay for t in q.split()):
-                    extra = []
+                    extra = ["no se ve"] if away else []
                     v = _value_of(node, kind)
                     if v:
                         extra.append(f"valor «{v}»")
@@ -827,9 +835,53 @@ def _walk_items(root, info: dict, q: str, limit: int, deadline: float, skip_docs
                     out.append((node, kind, name, extra, cap))
             if kind in LEAFY:
                 continue
+        kids = _kids(node)
+        if kind in LISTAS and not info["browser"]:
+            _filas(node, kids, info, q, mas, out, deadline)
         sub = chain + (CT.get(int(_cv(node, "ControlType", 0) or 0), ""),)
-        stack.extend((k, sub) for k in reversed(_kids(node)))
+        stack.extend((k, sub) for k in reversed(kids))
     return out
+
+
+def _filas(node, kids: list, info: dict, q: str, mas: dict, out: list, deadline: float) -> None:
+    """UIA thread: a list, tree or table: how many rows it has, and with a filter its rows out of view that match.
+    A Grid knows them all (Qt tables and trees, Win32 lists); otherwise only what is published counts."""
+    seen = [k for k in kids if CT.get(int(_cv(k, "ControlType", 0) or 0), "") in ITEM_KINDS + ("cell",)]
+    g = _pattern(node, "Grid")
+    try:
+        total = int(g.CurrentRowCount) if g is not None else len(seen)
+    except comtypes.COMError:
+        g, total = None, len(seen)
+    name = _name_of(node)
+    if total > 3:
+        mas.setdefault("listas", []).append((name, total))
+    elif g is None and len(seen) >= 3:
+        box, last = _rect_of(node), max((_rect_of(k) for k in seen), key=lambda r: r[1] + r[3])
+        if last[1] + 2 * last[3] >= box[1] + box[3]:  # its rows reach its bottom: there may be more below
+            mas.setdefault("sin_contar", []).append((name, box))
+    if not q or g is None or total <= len(seen):
+        return
+    known = {_name_of(k) for k in seen}
+    box = _rect_of(node)
+    for r in range(min(total, 5000)):
+        if time.monotonic() > deadline:
+            break
+        try:
+            it = g.GetItem(r, 0)
+            n = _clean(it.CurrentName)[:80] if it else ""
+        except comtypes.COMError:
+            continue
+        if not n or n in known or not all(t in st.norm(n) for t in q.split()):
+            continue
+        try:
+            it = it.BuildUpdatedCache(_cr("element"))
+        except comtypes.COMError:
+            continue
+        rect = _rect_of(it)
+        lejos = not (rect[3] > 0 and box[1] <= rect[1] + rect[3] // 2 <= box[1] + box[3])
+        out.append((it, _kind(it, info) or "listitem", n, ["no se ve"] if lejos else [], False))
+        if len(out) >= 40:
+            break
 
 
 def _root_cached(xid: int):
@@ -978,7 +1030,17 @@ def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
     t0 = time.monotonic()
     docs: list = []
     cap = limit if not info["browser"] else max(limit, 60)
-    chrome = _walk_items(root, info, q, cap, t0 + (1.0 if info["browser"] else WALK_DEADLINE), True, docs)
+    mas: dict = {}
+    chrome = _walk_items(root, info, q, cap, t0 + (1.0 if info["browser"] else WALK_DEADLINE), True, docs, mas=mas)
+    menu = []
+    if not info["browser"]:  # an open menu or drop-down is another top-level of the app: it is what he is choosing from
+        for h in _menus_de(info):
+            try:
+                pop = _info_de(h)
+                menu += [(n, k, name, x, False) for n, k, name, x, _c in
+                         _walk_items(_root_cached(h), pop, q, 40, t0 + WALK_DEADLINE, False, [])]
+            except (comtypes.COMError, ValueError):
+                continue
     if info["browser"] and not docs:
         docs = _find_docs(info["xid"], poke=True)
     page = []
@@ -1001,8 +1063,34 @@ def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
             rows.append(f"[{n}] {ROLE_ES.get(kind, kind)} «{name}»" + (f" ({', '.join(extra)})" if extra else ""))
         return rows
 
-    return {"page": fmt(page), "chrome": fmt(chrome), "docs": len(docs),
+    return {"page": fmt(page), "chrome": fmt(chrome), "docs": len(docs), "menu": fmt(menu), "mas": mas,
             "late": time.monotonic() - t0 >= WALK_DEADLINE}
+
+
+def _rodar_listas(info: dict, q: str, zona: str, limit: int, r: dict) -> dict:
+    """A list that publishes only the rows on screen (Qt): the wheel over it, a few rows at a time, until a row that
+    matches the filter is on screen (then it stays there, to be pressed) or the list ends."""
+    if st.session_locked():
+        return r
+    for _name, (x, y, w, h) in r["mas"]["sin_contar"][:2]:
+        cx, cy = x + w // 2, y + h // 2
+        if not st.wheel_reaches(info["xid"], cx, cy) and not st.activate_verified(info["xid"]):
+            return r
+        antes, t0 = None, time.monotonic()
+        while time.monotonic() - t0 < 6:
+            st.wheel(cx, cy, 2, True)
+            time.sleep(0.12)
+            r2 = uia(_elements_ax, info, q, zona, limit, timeout=15)
+            if r2.get("error"):
+                return r
+            if r2["chrome"]:
+                return r2
+            vistos = [re.sub(r"^\[\d+\] ", "", x_) for x_ in
+                      uia(_elements_ax, info, "", zona, limit, timeout=15).get("chrome") or []]
+            if vistos == antes:
+                break  # the end of the list: nothing new comes
+            antes = vistos
+    return r
 
 
 def _with_scale(info: dict) -> dict:
@@ -1014,10 +1102,26 @@ def _with_scale(info: dict) -> dict:
 
 
 def elementos(a: dict) -> dict:
-    """List the buttons, fields, links, tabs... of a window with ids for pulsar/escribir."""
+    """List the buttons, fields, links, tabs... of a window with ids for pulsar/escribir. A dialog in front of it goes
+    first; if it blocks the window, only the dialog."""
     info, err = _resolve(a)
     if info is None:
         return R(err, False)
+    dlg = None if info["browser"] else _dialogo(info)
+    if dlg is not None:
+        r = _elementos_de(dlg, a)
+        if dlg["modal"] or not r["ok"]:
+            if r["ok"]:
+                r["text"] = f"Delante de «{info['title'][:50]}» hay un diálogo; hasta contestarlo, lo demás no responde.\n" + r["text"]
+                return r
+        else:
+            back = _elementos_de(info, a)
+            set_target(info["xid"])
+            return {**back, "ok": True, "text": f"{r['text']}\n\nDetrás: {back['text']}"}
+    return _elementos_de(info, a)
+
+
+def _elementos_de(info: dict, a: dict) -> dict:
     set_target(info["xid"])
     _with_scale(info)
     q = st.norm(a.get("filtro", ""))
@@ -1028,6 +1132,8 @@ def elementos(a: dict) -> dict:
     except ValueError:
         limit = 80
     r = uia(_elements_ax, info, q, zona, limit, timeout=15)
+    if q and not r.get("error") and not (r["page"] or r["menu"] or r["chrome"]) and (r.get("mas") or {}).get("sin_contar"):
+        r = _rodar_listas(info, q, zona, limit, r)
     if r.get("error") or (not r["docs"] and _only_caption(r["page"] + r["chrome"])
                              and not (q and _elements_ax_any(info))):
         # it publishes nothing of its own (a game, a custom toolkit): read its picture here, free
@@ -1038,7 +1144,7 @@ def elementos(a: dict) -> dict:
             return R(f"{info['desc']}. {OCR_NOTE}.\n" + "\n".join(got))
     if r.get("error"):
         return R(f"{info['desc']} no expone sus elementos por accesibilidad. Usa teclas o ver_pantalla.", False)
-    rows = []
+    rows = ["Menú abierto:", *r["menu"], "Resto de la ventana:"] if r.get("menu") else []
     if r["page"]:
         rows += ["Página:", *r["page"]]
     if r["chrome"]:
@@ -1057,7 +1163,11 @@ def elementos(a: dict) -> dict:
         return R(f"{info['desc']}: no encontré elementos{' con ese filtro' if q else ''}.{hint}", False)
     more = " (hay más: usa filtro o zona)" if (len(r["page"]) >= limit or len(r["chrome"]) >= limit or r["late"]) \
         else ""
-    return R(f"Elementos de {info['desc']}{more}:\n" + "\n".join(rows))
+    head = [f"Hay {n} filas en la lista" + (f" «{t[:40]}»" if t else "") + " (las que no se ven salen con filtro y también se pulsan)."
+            for t, n in (r.get("mas", {}).get("listas") or [])[:4]]
+    head += [f"La lista «{t[:40]}» tiene más filas de las que se ven: con filtro las busco bajando por ella."
+             for t, _b in (r.get("mas", {}).get("sin_contar") or [])[:2] if not q]
+    return R(f"Elementos de {info['desc']}{more}:\n" + "\n".join(head + rows))
 
 
 # ------------------------------------------------------------------ pointer and keyboard
@@ -1072,12 +1182,12 @@ def _inside(pt, rect) -> bool:
 
 
 # A press is not done when the call returns: Qt answers Invoke with animateClick (the click lands ~100 ms later),
-# other apps queue it. pulsar waits until the window shows the effect, or SETTLE_S when nothing visible changes,
-# so the next press counts on its own and a read right after sees the new value (banco 20/12: calc_multiplicar,
-# form_contador).
-SETTLE_S = 0.15
+# other apps queue it. pulsar waits until the window shows the effect, or until the app has stopped working on it
+# (_Antes.despues), so the next press counts on its own and a read right after sees the new value (banco 20/12:
+# calc_multiplicar, form_contador).
 SIG_SLOW_S = 0.12  # a window whose state takes longer than this to read is not watched (settle only)
 ITEM_KINDS = ("listitem", "treeitem")
+LISTAS = {"list", "tree", "table"}
 
 
 CT_EDIT, CT_TEXT = 50004, 50020
@@ -1101,19 +1211,6 @@ def _snap(xid: int):
     return out
 
 
-def _sig(xid: int):
-    s = _snap(xid)
-    return None if s is None else hash(tuple(s))
-
-
-def _shown(snap) -> list | None:
-    """The fields and labels of a _snap, as comun.cambio_visible wants them."""
-    if snap is None:
-        return None
-    return [(t[0] == CT_EDIT, str(t[1]), str(t[2]) if t[0] == CT_EDIT else "")
-            for t in snap if t[0] in (CT_EDIT, CT_TEXT) and not t[7]]  # t[7]: off screen
-
-
 def _before(xid: int):
     """UIA thread: the window's state before a press (a _snap), or None when it is too big to watch cheaply."""
     t = time.monotonic()
@@ -1121,29 +1218,6 @@ def _before(xid: int):
     return None if s is None or time.monotonic() - t > SIG_SLOW_S else s
 
 
-def _settle(xid: int, before, t0: float) -> bool:
-    """UIA thread: after a press that returned at t0, wait until the window changed (True) or SETTLE_S passed
-    (False). From the return, not the call: a provider can hold the call a long time (seen: Qt 2 s)."""
-    want = None if before is None else hash(tuple(before))
-    while True:
-        left = SETTLE_S - (time.monotonic() - t0)
-        if before is None:
-            if left > 0:
-                time.sleep(left)
-            return False
-        time.sleep(min(0.015, max(left, 0)))
-        if _sig(xid) != want:
-            return True
-        if time.monotonic() - t0 >= SETTLE_S:
-            return False
-
-
-# UI Automation's own action methods (Invoke, Toggle, Select, Expand, SetValue, SetFocus) wait ~2 s before they
-# return whenever this process may not set the foreground window (measured 20/12: session locked, or the user's
-# last input went to another app; the effect lands at once, the call returns 2.0 s later; ConnectionTimeout does
-# not change it). The LegacyIAccessible methods (DoDefaultAction, Select, SetValue) do the same thing in the app
-# and return in ~1 ms in every state, so they go first where they mean the same: the press of a button, checkbox,
-# radio, link, menu item or tab, selecting a row, a field's value, the keyboard focus.
 PRESS_ROLES = {"button", "toggle", "checkbox", "radio", "link", "menuitem", "tab"}
 SELFLAG_TAKEFOCUS, SELFLAG_TAKESELECTION, STATE_SYSTEM_SELECTED = 0x1, 0x2, 0x2
 
@@ -1223,65 +1297,691 @@ def _act(el, which: str) -> bool:
         return False
 
 
-def _effect(xid: int, before) -> str:
-    """UIA thread: what the press changed in the window's fields/labels (comun.cambio_visible), or ''."""
-    if before is None:
+# ------------------------------------------------------------------ what an action changed (Linux: efecto.py)
+# Two witnesses, cheap and without a model: the windows (a dialog or a menu opened, the window closed, its title) and
+# what the window publishes (UI Automation: states, values, texts, controls that came or went). A window too big to
+# read whole in a moment, or an app that publishes nothing, is compared by its pixels. «Nothing changed» is only said
+# once the app has stopped working on it (its CPU) or after NADA_S.
+GWL_STYLE, WS_POPUP, WS_CAPTION, GA_ROOTOWNER_ = -16, 0x80000000, 0x00C00000, 3
+ESPERA_S = 0.4
+NADA_S = 1.2
+QUIETA_S = 0.1  # an app that used no CPU for this long is not about to show anything
+POCO = 45  # changed cells of the picture: under this it is «a detail»
+st.user32.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+
+
+def _tops() -> dict[int, tuple]:
+    """Every visible top-level window now, front to back: hwnd -> (pid, kind, title, rect, root owner); kind:
+    ventana, menu (a menu, a drop-down list, a popover: a popup without a title bar) or globo (a tooltip)."""
+    out: dict[int, tuple] = {}
+    rc = ctypes.wintypes.RECT()
+
+    @st.WNDENUMPROC
+    def cb(h, _l):
+        h = h or 0
+        try:
+            if not st.user32.IsWindowVisible(h) or not st.user32.GetWindowRect(h, ctypes.byref(rc)):
+                return True
+            w, hh = rc.right - rc.left, rc.bottom - rc.top
+            if w <= 24 or hh <= 16:
+                return True
+            cls = st.class_name(h)
+            if cls in st.SHELL_HOSTS or st.cloaked(h):
+                return True
+            style = st.user32.GetWindowLongPtrW(h, GWL_STYLE) & 0xFFFFFFFF
+            ex = st.user32.GetWindowLongPtrW(h, st.GWL_EXSTYLE) & 0xFFFFFFFF
+            title = st._text(h)
+            if "tooltip" in cls.lower():
+                kind = "globo"
+            elif cls == "#32768" or (style & WS_POPUP and style & WS_CAPTION != WS_CAPTION and (
+                    not title or ex & st.WS_EX_TOOLWINDOW or st.user32.GetWindow(h, 4))):
+                kind = "menu"  # a popup without a title bar that is not an app's own window (those have a name)
+            else:
+                kind = "ventana"
+            out[h] = (st._pid_of(h), kind, title, (rc.left, rc.top, w, hh), st.user32.GetAncestor(h, GA_ROOTOWNER_) or h)
+        except Exception:  # noqa: BLE001  (a window that went away meanwhile)
+            pass
+        return True
+
+    st.user32.EnumWindows(cb, 0)
+    return out
+
+
+def _info_de(h: int) -> dict:
+    """_info of any top-level window, also an owned one (a dialog, a menu) that the window list leaves out."""
+    return _with_scale({**_info(st.Win(h)), "dialog": bool(st.user32.GetWindow(h, 4))})
+
+
+def _menus_de(info: dict) -> list[int]:
+    """The open menus and drop-down lists of this window's app."""
+    me = os.getpid()
+    return [h for h, v in _tops().items() if v[1] == "menu" and v[0] != me and (v[0] == info["pid"] or v[4] == info["xid"])]
+
+
+def _dialogo(info: dict) -> dict | None:
+    """The dialog of this window that is in front of it (save as, confirm, notice…), with "modal"; else None."""
+    xid = info["xid"]
+    for h, v in _tops().items():  # front to back: what this window owns is always above it
+        if h == xid:
+            return None
+        if v[1] == "ventana" and v[4] == xid and h != xid:
+            d = _info_de(h)
+            d["modal"] = not st.user32.IsWindowEnabled(xid)
+            d["dialog"] = True
+            return d
+    return None
+
+
+def _dice(xid: int, cap: int = 4) -> list[str]:
+    """UIA thread: the texts a small window shows (what a dialog asks)."""
+    try:
+        root = _root_cached(xid)
+    except (comtypes.COMError, ValueError):
+        return []
+    out, stack = [], [root]
+    while stack and len(out) < cap:
+        n = stack.pop()
+        if CT.get(int(_cv(n, "ControlType", 0) or 0)) == "text" and not _cv(n, "IsOffscreen", False):
+            t = _name_of(n)
+            if t and t not in out:
+                out.append(t)
+        stack.extend(reversed(_kids(n)))
+    return out
+
+
+def _resumen(h: int, cap: int = 12) -> str:
+    """A window that has just opened, in one line: what it says and its main controls with ids."""
+    if not st.user32.IsWindow(h):
+        return "se abrió una ventana"
+    info = _info_de(h)
+    kind = "el diálogo" if info["dialog"] else "la ventana"
+    rows, t0 = [], time.monotonic()
+    while not rows and time.monotonic() - t0 < 0.7:  # its controls are published a moment after it appears
+        r = uia(_elements_ax, info, "", "", 40, timeout=15)
+        rows = [x for x in r.get("chrome", []) if st.norm(x.split("«", 1)[-1].rstrip("»")) not in _CHROME_NAMES]
+        if not rows:
+            time.sleep(0.08)
+    says = uia(_dice, h) if info["dialog"] else []
+    set_target(h)
+    title = f" «{info['title'][:60]}»" if info["title"] else ""
+    text = " ".join(says)[:200]
+    return f"se abrió {kind}{title}" + (f" que dice «{text}»" if text else "") + (
+        ": " + ", ".join(rows[:cap]) + (", …" if len(rows) > cap else "") if rows else "")
+
+
+def _menu_items(h: int) -> list[str]:
+    """The options of a menu that just opened, with ids."""
+    pop = _info_de(h)
+    t0, rows = time.monotonic(), []
+    while time.monotonic() - t0 < 0.9:
+        def ax():
+            try:
+                items = _walk_items(_root_cached(h), pop, "", 40, time.monotonic() + 0.6, False, [])
+            except (comtypes.COMError, ValueError):
+                return []
+            return [f"[{_register(n, k, name, pop)}] «{name[:50]}»" for n, k, name, _x, _c in items
+                    if k in ("menuitem", "listitem", "treeitem", "checkbox", "radio", "button")]
+        antes, rows = rows, uia(ax)
+        if rows and len(rows) == len(antes):  # on screen before all its options are published
+            break
+        time.sleep(0.1)
+    return rows[:24] + (["…"] if len(rows) > 24 else [])
+
+
+def _pix(info: dict):
+    """(rows of samples, w, h) of the window's pixels on screen: one blue value per 8x8 cell; None = not readable."""
+    x, y, w, h = info["geom"]
+    if w <= 0 or h <= 0 or w * h > 4_000_000:
+        return None
+    try:
+        raw = st.grab_bgra((x, y, w, h))
+    except Exception:  # noqa: BLE001
+        return None
+    rows = [bytes(raw[r * w * 4:(r + 1) * w * 4:32]) for r in range(0, h, 8)]
+    return rows, w, h
+
+
+def _pix_dif(a, b) -> int:
+    """Cells that differ between two _pix; -1 = not comparable (other size)."""
+    if a is None or b is None or a[1:] != b[1:]:
+        return -1
+    n = 0
+    for ra, rb in zip(a[0], b[0]):
+        if ra != rb:
+            n += sum(1 for i, j in zip(ra, rb) if abs(i - j) > 8)
+    return n
+
+
+MARCAS = ((3, {1: "marcado", 0: "sin marcar"}), (4, {True: "seleccionado"}), (5, {1: "desplegado", 0: "plegado"}))
+
+
+def _diferencias(antes: list, despues: list) -> list[str]:
+    """What changed between two _snap of a window, in a few phrases: states, values, texts, controls."""
+    def clave(snap):
+        out, cnt = {}, {}
+        for t in snap:
+            k = (t[0], t[1])
+            i = cnt.get(k, 0)
+            cnt[k] = i + 1
+            out[(k, i)] = t
+        return out
+
+    a, b = clave(antes), clave(despues)
+    states, texts, nuevos, idos = [], [], [], []
+    for k, t in b.items():
+        o = a.get(k)
+        kind = CT.get(t[0], "")
+        name = t[1] or ROLE_ES.get(kind, "campo")
+        if o is None:
+            if t[7]:
+                continue  # off screen
+            if kind == "text" and t[1]:
+                texts.append(t[1])
+            elif kind in INTERACTIVE and t[1] and kind not in ITEM_KINDS:
+                nuevos.append(f"{ROLE_ES.get(kind, kind)} «{t[1][:40]}»")
+            continue
+        for i, words in MARCAS:
+            if o[i] != t[i] and t[i] in words and (i != 4 or t[i]):
+                states.append(f"«{name[:50]}» {words[t[i]]}")
+        if o[2] != t[2] and (o[2] or t[2]):
+            states.append(f"«{name[:50]}» dice ahora «{str(t[2])[:60]}»" if kind == "edit" else f"«{name[:50]}» = «{str(t[2])[:60]}»")
+    for k, t in a.items():
+        if k not in b and not t[7] and t[1] and CT.get(t[0], "") in INTERACTIVE and CT.get(t[0]) not in ITEM_KINDS:
+            idos.append(f"«{t[1][:40]}»")
+    out = states[:4]
+    if nuevos:
+        out.append("aparece: " + ", ".join(nuevos[:6]))
+    if idos and not nuevos:
+        out.append("ya no está: " + ", ".join(idos[:4]))
+    if texts:
+        out.append("ahora dice " + ", ".join(f"«{x[:90]}»" for x in dict.fromkeys(texts[:4])))
+    return out
+
+
+def _propio_ax(rec: dict) -> tuple | None:
+    """UIA thread: (toggle, selected, expanded) of one element, as in a _snap."""
+    el = _valid(rec)
+    if el is None:
+        return None
+    out = []
+    for which, get in (("Toggle", lambda p: p.CurrentToggleState), ("SelectionItem", lambda p: bool(p.CurrentIsSelected)),
+                       ("ExpandCollapse", lambda p: p.CurrentExpandCollapseState)):
+        p = _pattern(el, which)
+        try:
+            out.append(get(p) if p is not None else (False if which == "SelectionItem" else -1))
+        except comtypes.COMError:
+            out.append(-1)
+    return tuple(out)
+
+
+def _cpu(pid: int) -> int:
+    """CPU the app has used, in 100 ns units; -1 unknown."""
+    t = st.process_times(pid)
+    return t[1] if t else -1
+
+
+def _ocupada(antes: int, ahora: int, segundos: float) -> bool:
+    """It used at least a quarter of a core meanwhile: it is working on something (a short answer to a question of
+    ours, counted in 15.6 ms ticks, is not that)."""
+    return antes >= 0 and ahora - antes >= 0.25 * segundos * 1e7
+
+
+class _Antes:
+    """The window, its app's other windows and what it publishes, just before an action."""
+
+    def __init__(self, info: dict, muda: bool = False, rec: dict | None = None):
+        self.info, self.muda, self.rec = info, muda, rec
+        self.espera_menu = False  # a right click: selecting the row is only the first half, its menu is the effect
+        self.propio = uia(_propio_ax, rec) if rec is not None and not rec.get("ocr") else None
+        self.tops = _tops()
+        self.title = info["title"]
+        self.snap = None if muda or info["browser"] else uia(_before, info["xid"])
+        self.pix = _pix(info) if self.snap is None else None
+
+    def _globo(self) -> str:
+        """What the tooltip that appeared over the pointer says (its window's text; else the element's own help)."""
+        def ax(h):
+            try:
+                e = st.UIA()[0].ElementFromHandle(h)
+                return _clean(e.CurrentName) or _clean(st._text(h))
+            except comtypes.COMError:
+                return _clean(st._text(h))
+        for h, v in _tops().items():
+            if v[1] == "globo" and h not in self.tops and (t := uia(ax, h)) and st.norm(t) != st.norm(
+                    st.proc_name(v[0]).rsplit(".", 1)[0]):  # (a toolkit may title it with the program's name)
+                return f"su ayuda dice «{t[:120]}»"
+        if self.rec is not None and not self.rec.get("ocr"):
+            t = uia(lambda: _clean((lambda el: el.CurrentHelpText if el is not None else "")(_valid(self.rec))))
+            if t:
+                return f"su ayuda dice «{t[:120]}»"
         return ""
-    return comun.cambio_visible(_shown(before), _shown(_snap(xid)))
+
+    def despues(self, espera: float = ESPERA_S, globo: bool = False, patron: bool = False) -> tuple[bool, str]:
+        """patron: it was done through the app's own pattern, which returns once the app has taken it (a click is
+        queued input instead): what it changes shows at once, so it is looked at right away and once its press has
+        surely landed (~0.15 s in all, as before; the result says «no lo des por hecho»). A click is watched until
+        something changes, or the app has stopped working on it (its CPU), or NADA_S."""
+        xid, pid, me = self.info["xid"], self.info["pid"], os.getpid()
+        t0 = time.monotonic()
+        gasto, visto = _cpu(pid), t0
+        medido = t0
+        snap, dif, cambio, since, new, gone, tops = None, 0, False, None, {}, False, self.tops
+        mirado = 0.0  # when the app was last asked what it shows (asking it makes it work: not counted as its own)
+
+        def ventanas() -> bool:
+            nonlocal tops, gone, new
+            tops = _tops()
+            fg = st.user32.GetForegroundWindow() or 0
+            gone = not st.user32.IsWindow(xid) or (xid in self.tops and xid not in tops)
+            new = {h: v for h, v in tops.items() if h not in self.tops and v[1] != "globo" and v[0] != me
+                   and (v[0] == pid or v[4] == xid or h == fg)}
+            menu_ya = any(v[1] == "menu" for v in new.values())
+            return gone or bool(new and (menu_ya or not self.espera_menu or time.monotonic() - t0 > 1.2))
+
+        def mirar() -> bool:
+            nonlocal snap, dif, mirado
+            mirado = time.monotonic()
+            if self.snap is not None:
+                snap = uia(_snap, xid)
+                return snap is not None and snap != self.snap
+            if self.pix is not None:
+                dif = _pix_dif(self.pix, _pix(self.info))
+                return dif > 3 or dif < 0
+            return False
+
+        rapido = patron and not globo and not self.espera_menu
+        if rapido:  # a look at once (a selection), then windows only until a Qt button's click has landed (100 ms)
+            for umbral in (0.03, 0.12):
+                while time.monotonic() - t0 < umbral and not ventanas():
+                    time.sleep(0.02)
+                if gone or new:
+                    break
+                cambio = mirar()  # (asking it costs the app a few ms: under what counts as working on something)
+                if cambio:
+                    for _ in range(6 if snap is None and self.snap is not None else 1):  # it is going away
+                        time.sleep(0.03)  # what follows at once (a dialog after a repaint) is still seen
+                        if ventanas():
+                            break
+                    break
+        while not rapido:
+            now = time.monotonic()
+            if ventanas():
+                time.sleep(0.1)
+                ventanas()
+                break
+            if now - mirado >= 0.1:
+                cambio = mirar()
+            if cambio and not self.espera_menu:
+                since = since or now
+                if now - since >= 0.1:  # what follows at once (a dialog after a repaint) is still seen
+                    break
+            if globo and now - t0 > 0.3 and (t := self._globo()):
+                return True, t
+            if now - t0 > espera and (not self.espera_menu or now - t0 > 1.2):
+                if globo or cambio or now - t0 > NADA_S:
+                    break
+                g = _cpu(pid)
+                if _ocupada(gasto, g, max(0.03, now - medido)):  # nothing to see yet, but it is working on it
+                    visto = now
+                gasto, medido = g, now
+                if now - visto >= QUIETA_S:
+                    break
+            time.sleep(0.03)
+        parts = []
+        if not gone and self.title and not st._text(xid) and not st.user32.IsWindowVisible(xid):
+            gone = True  # caught while it was being destroyed
+        if gone:
+            parts.append("se cerró el menú" if self.tops.get(xid, (0, ""))[1] == "menu" else
+                         f"se cerró la ventana «{self.title[:60]}»")
+        for h, v in list(new.items())[:2]:
+            if v[1] == "menu":
+                ops = _menu_items(h)
+                parts.append("se abrió el menú: " + ", ".join(ops) if ops else "se abrió un menú; elementos lo lista")
+            else:
+                parts.append(_resumen(h))
+        if not gone and not new:
+            t = st._text(xid)
+            if t != self.title and t:
+                parts.append(f"la ventana ahora se titula «{t[:70]}»")
+            if snap is not None and self.snap is not None and snap != self.snap:
+                parts += _diferencias(self.snap, snap) or ["cambió lo que se ve en la ventana"]
+            if not parts and self.propio is not None:  # itself: a row out of view, a cell of a big table
+                ahora = uia(_propio_ax, self.rec)
+                if ahora is not None and ahora != self.propio:
+                    name = self.rec["name"][:50]
+                    parts += [f"«{name}» {words[ahora[i - 3]]}" for i, words in MARCAS
+                              if ahora[i - 3] != self.propio[i - 3] and ahora[i - 3] in words and (i != 4 or ahora[1])]
+            left = [h for h, v in self.tops.items() if v[1] == "menu" and v[0] == pid and h not in tops]
+            if left:
+                parts.append("se cerró el menú")
+            if not parts and (dif > 3 or dif < 0):
+                parts.append("solo cambió un detalle de la imagen" if 0 < dif < POCO else "cambió la imagen de la ventana")
+        return bool(parts), "; ".join(parts)
 
 
-def pulsar(a: dict) -> dict:
-    """Press/click an element by id: its own UI Automation pattern if it has one (no mouse), else a real click at
-    its exact centre (web elements are scrolled into view first). A list/tree item is selected (SelectionItem);
-    doble=si on it opens it (Invoke). Returns once the press shows in the window (see SETTLE_S)."""
-    n, rec, err = _element(a)
+_nulas: dict = {}  # (xid, what) -> (times in a row it changed nothing, when)
+NULA_S = 120
+OTRA_VIA = ("prueba otra vía: teclas (Return, Tab, atajo del menú), pulsar con como=raton, el menú de la app, o elementos "
+            "para ver qué hay delante")
+
+
+def _con_efecto(info: dict, clave: str, hecho: str, hacer, pt=None, muda: bool = False, como: str = "",
+                espera: float | None = None, rec: dict | None = None) -> dict:
+    """Do it and say what it changed. hacer() -> "" or why it could not. The same thing without effect twice is not
+    done a third time: the result asks for another way."""
+    key = (info["xid"], clave)
+    n, when = _nulas.get(key, (0, 0.0))
+    if n >= 2 and time.monotonic() - when < NULA_S:
+        return R(f"No lo repetí: ya van {n} veces sin que cambie nada. En vez de eso, {OTRA_VIA}.", False, sin_efecto=True)
+    try:
+        antes = _Antes(info, muda, rec)
+        antes.espera_menu = como == "derecho"
+    except Exception as exc:  # noqa: BLE001  (acting matters more than watching)
+        print(f"efecto: {type(exc).__name__}: {exc}", file=sys.stderr)
+        antes = None
+    bad = hacer()
+    if bad:
+        return R(bad, False)
+    if antes is None:
+        return R(f"{hecho}; no pude comprobar qué cambió: míralo.", point=pt)
+    encima = como == "encima"
+    cambio, texto = antes.despues(1.1 if encima else espera if espera is not None else 0.7 if info["browser"] else ESPERA_S,
+                                  encima, patron=espera is not None and espera < ESPERA_S)
+    if cambio:
+        for k in [k for k in _nulas if k[0] == info["xid"]]:
+            del _nulas[k]
+        return R(f"{hecho}: {texto}.", point=pt)
+    if encima:
+        return R(f"{hecho}: no enseña nada más.", point=pt)
+    _nulas[key] = (n + 1, time.monotonic())
+    if n:
+        return R(f"{hecho}, y por segunda vez no cambió nada. No lo repitas: {OTRA_VIA}.", point=pt, sin_efecto=True)
+    return R(f"{hecho}, pero no cambió nada a la vista. No lo des por hecho.", point=pt, sin_efecto=True)
+
+
+# ------------------------------------------------------------------ the pointer, like a hand
+def _como(a: dict) -> str:
+    c = st.norm(a.get("como") or "")
+    if _yes(a.get("doble")) or c.startswith("dob"):
+        return "doble"
+    if c.startswith(("der", "right")) or str(a.get("boton", "")).lower().startswith(("der", "right")):
+        return "derecho"
+    return next((v for k, v in (("enc", "encima"), ("hov", "encima"), ("arr", "arrastrar"), ("desm", "desmarcar"),
+                                ("mar", "marcar"), ("rat", "raton")) if c.startswith(k)), "")
+
+
+HECHO = {"doble": "Doble clic en", "derecho": "Clic derecho en", "encima": "Puse el puntero sobre", "raton": "Clic en",
+         "arrastrar": "Arrastré"}
+MOUSEEVENTF_MOVE = 0x1
+
+
+def _mover(x: int, y: int) -> None:
+    st.user32.SetCursorPos(int(x), int(y))
+    st._send([st._mouse(MOUSEEVENTF_MOVE)])  # the app sees a movement, not only a pointer that is somewhere else
+
+
+def _arrastrar(p: tuple, q: tuple) -> bool:
+    """Press, move in small steps (toolkits start a drag only after some motion), pause over the target, release."""
+    manos.ceder()
+    before = st.pointer()
+    ok = True
+    try:
+        _mover(*p)
+        time.sleep(0.05)
+        ok = st._send([st._mouse(st.MOUSEEVENTF_LEFTDOWN)])
+        time.sleep(0.06)
+        for k in range(1, 13):
+            _mover(round(p[0] + (q[0] - p[0]) * k / 12), round(p[1] + (q[1] - p[1]) * k / 12))
+            time.sleep(0.015)
+        time.sleep(0.12)
+        _mover(q[0] + 1, q[1])
+        time.sleep(0.05)
+    finally:
+        ok = st._send([st._mouse(st.MOUSEEVENTF_LEFTUP)]) and ok
+    if before is not None:
+        time.sleep(0.05)
+        st.user32.SetCursorPos(*before)
+    return ok
+
+
+def _puntero(pt: tuple, como: str, hasta: tuple | None = None) -> bool:
+    if como == "arrastrar":
+        return _arrastrar(pt, hasta)
+    if como == "encima":  # stays there: leaving would close what it opened
+        manos.ceder()
+        _mover(pt[0] - 3, pt[1])
+        time.sleep(0.03)
+        _mover(*pt)
+        return True
+    return _click(*pt, button="3" if como == "derecho" else "1", double=como == "doble")
+
+
+def _destino(v: str) -> tuple[tuple | None, str]:
+    """Where a drag ends: another element's id or a screen point «x,y»."""
+    m = re.fullmatch(r"\s*(-?\d+)\s*[,; ]\s*(-?\d+)\s*", v)
+    if m:
+        return (int(m.group(1)), int(m.group(2))), ""
+    n, rec, _err = _element({"id": v})
     if rec is None:
-        return R(err, False)
-    double = _yes(a.get("doble"))
-    if rec.get("ocr"):
-        return _ocr_click(n, rec, double)
-    item = rec["role"] in ITEM_KINDS
+        return None, "Para arrastrar, a= otro id de elementos o un punto x,y."
+    p = _el_rect(rec)
+    return ((p[0] + p[2] // 2, p[1] + p[3] // 2), "") if p and p[2] > 0 else (None, f"El destino [{n}] ya no está a la vista.")
+
+
+def _parte(v: str) -> tuple | None:
+    """«70%» or «90%,50%»: a spot inside the element."""
+    m = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*%?\s*(?:[,; ]\s*(\d+(?:\.\d+)?)\s*%)?\s*", v) if "%" in v else None
+    return (min(100.0, float(m.group(1).replace(",", "."))) / 100, min(100.0, float(m.group(2) or 50)) / 100) if m else None
+
+
+# ------------------------------------------------------------------ values and choices
+def _poner_valor(rec: dict, v: str) -> dict | None:
+    """UIA thread: a slider or number to a value or a %. None = it does not let itself be set this way."""
+    el = _valid(rec)
+    m = re.fullmatch(r"\s*(-?\d+(?:[.,]\d+)?)\s*(%?)\s*", v)
+    if el is None or not m:
+        return None
+    p = _pattern(el, "RangeValue")
+    if p is None:
+        return None
+    try:
+        if p.CurrentIsReadOnly:
+            return None
+        lo, hi = p.CurrentMinimum, p.CurrentMaximum
+        want = float(m.group(1).replace(",", "."))
+        if m.group(2) and hi > lo:
+            want = lo + (hi - lo) * want / 100
+        want = max(lo, min(hi, want)) if hi > lo else want
+        old = p.CurrentValue
+        lp = _pattern(el, "LegacyIAccessible")  # no ~2 s wait (see PRESS_ROLES)
+        for setter in ((lambda: lp.SetValue(f"{want:g}")) if lp is not None else None, lambda: p.SetValue(want)):
+            if setter is None:
+                continue
+            try:
+                setter()
+            except comtypes.COMError:
+                continue
+            for _ in range(8):
+                time.sleep(0.03)
+                now = p.CurrentValue
+                if abs(now - want) <= max(0.51, (hi - lo) * 0.02):
+                    return {"old": old, "now": now}
+    except comtypes.COMError:
+        pass
+    return None
+
+
+def _opciones(el) -> list:
+    """UIA thread: the options of a drop-down or a menu: [(element, name)], of what it publishes now."""
+    auto, U = _U()
+    try:
+        cond = auto.CreateOrCondition(auto.CreatePropertyCondition(U.UIA_ControlTypePropertyId, 50007),
+                                      auto.CreatePropertyCondition(U.UIA_ControlTypePropertyId, 50011))
+        arr = el.FindAll(U.TreeScope_Descendants, cond)
+    except comtypes.COMError:
+        return []
+    out = []
+    for k in range(min(arr.Length if arr else 0, 300)):
+        e = arr.GetElement(k)
+        try:
+            name = _clean(e.CurrentName)
+        except comtypes.COMError:
+            continue
+        if name:
+            out.append((e, name))
+    return out
+
+
+def _actual(el) -> str:
+    """UIA thread: what a drop-down shows now."""
+    p = _pattern(el, "Value")
+    try:
+        v = str(p.CurrentValue or "") if p is not None else ""
+        return _clean(v or el.CurrentName)
+    except comtypes.COMError:
+        return ""
+
+
+def _elegir(n: int, rec: dict, info: dict, want: str) -> dict:
+    """A choice of a drop-down or of a menu, by its text, whatever the app: through the list it publishes (opening it
+    if it shows its options only then), or pressing the option in the menu it opened."""
+    w = st.norm(want)
+
+    def pick(ops):
+        exact = [o for o in ops if st.norm(o[1]) == w]
+        part = [o for o in ops if w in st.norm(o[1])]
+        return (exact or (part if len(part) == 1 else []))[:1]
 
     def ax():
         el = _valid(rec)
         if el is None:
             return {"stale": True}
-        name = _name_of(el, cached=False) or rec["name"]
-        if not _yes(a.get("ventana_entera")) and rec.get("caption"):
-            return {"caption": True, "name": name}
-        before = None if rec["browser"] else _before(rec["xid"])
-        how = ""
-        if not rec["browser"] and (not double or item):
-            if item:
-                # a row is chosen by selecting it (Invoke would open it); doble=si opens it (its default action
-                # is the double click)
-                if _act(el, "LegacySelect") or _act(el, "SelectionItem"):
-                    how = "select"
-                if double:
-                    how = "open" if (_act(el, "LegacyIAccessible") or _act(el, "Invoke")) else ""
-                else:
-                    how = how or next((w for w in ("Invoke", "Toggle", "ExpandCollapse", "LegacyIAccessible")
-                                       if _act(el, w)), "")
-            else:
-                order = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "LegacyIAccessible")
-                if rec["role"] in PRESS_ROLES:
-                    order = ("LegacyIAccessible",) + order[:-1]
-                how = next((w for w in order if _act(el, w)), "")
-            if how:
-                _settle(rec["xid"], before, time.monotonic())  # from when the call returned: it may be slow
-                x, y, w, h = _rect_of(el, cached=False)
-                return {"done": True, "how": how, "name": name, "pt": (x + w // 2, y + h // 2) if w else None,
-                        "efecto": _effect(rec["xid"], before)}
-        if rec["browser"] and (p := _pattern(el, "ScrollItem")) is not None:
+        was = _actual(el)
+        ops, opened = _opciones(el), False
+        ec = _pattern(el, "ExpandCollapse")
+        if not ops and ec is not None:
             try:
-                p.ScrollIntoView()
-                time.sleep(0.15)
+                if ec.CurrentExpandCollapseState == 0:
+                    ec.Expand()
+                    opened = True
+                    time.sleep(0.15)
+                    ops = _opciones(el) or [o for h in _menus_de(info)  # (Qt: its list is a window of its own)
+                                            for o in _opciones(_U()[0].ElementFromHandle(h))]
             except comtypes.COMError:
                 pass
-        x, y, w, h = _rect_of(el, cached=False)
-        return {"name": name, "pt": (x + w // 2, y + h // 2) if w > 0 and h > 0 else None, "before": before}
+        hit = pick(ops)
+        if hit:
+            e, name = hit[0]
+            done = False
+            si = _pattern(e, "SelectionItem")
+            if si is not None:
+                try:
+                    si.Select()
+                    done = True
+                except comtypes.COMError:
+                    pass
+            if not done:
+                done = _act(e, "LegacyIAccessible") or _act(e, "Invoke")
+            time.sleep(0.1)
+            try:
+                if ec is not None and ec.CurrentExpandCollapseState == 1 and rec["role"] == "combo":
+                    ec.Collapse()
+            except comtypes.COMError:
+                pass
+            now = _actual(el)
+            return {"now": now if done and (st.norm(name) in st.norm(now) or now != was) else "", "was": was,
+                    "opcion": name}
+        if opened and ec is not None:
+            try:
+                ec.Collapse()
+            except comtypes.COMError:
+                pass
+        if ops:
+            return {"ops": [o[1] for o in ops]}
+        vp = _pattern(el, "Value")  # an editable drop-down without a published list takes the text itself
+        try:
+            if vp is not None and not vp.CurrentIsReadOnly and rec["role"] == "combo":
+                vp.SetValue(want)
+                time.sleep(0.05)
+                now = _actual(el)
+                if st.norm(want) in st.norm(now):
+                    return {"now": now, "was": was, "opcion": want}
+        except comtypes.COMError:
+            pass
+        return {"was": was}
 
-    r = uia(ax)
+    r = uia(ax, timeout=20)
+    if r.get("stale"):
+        return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
+    if r.get("ops"):
+        return R(f"«{rec['name']}» no tiene «{want}». Tiene: {', '.join(r['ops'][:30])}.", False)
+    if r.get("now"):
+        same = st.norm(r["was"]) == st.norm(r["now"])
+        return R(f"«{rec['name']}» ya estaba en «{r['now']}»." if same else f"Elegí «{r['now']}» (antes «{r['was']}»).")
+    if r.get("opcion") and rec["role"] == "combo":
+        # the list took the selection but the drop-down did not (Qt): with the cursor on it, every toolkit goes to the
+        # option that starts with what is typed; Intro confirms it
+        for keys in ((), ("Return",)):
+            if not _teclas_en(rec, *keys, texto="" if keys else r["opcion"][:12]):
+                break
+            time.sleep(0.2)
+            now = uia(lambda: _actual(_valid(rec)) if _valid(rec) is not None else "")
+            if st.norm(r["opcion"]) in st.norm(now):
+                return R(f"Elegí «{r['opcion']}» (antes «{r['was']}»).")
+        why = " (la sesión está bloqueada)" if st.session_locked() else ""
+        return R(f"No pude elegir «{r['opcion']}» en «{rec['name']}»: esta app solo lo cambia con el teclado y no "
+                 f"pude usarlo{why}; sigue en «{r['was']}».", False)
+    if r.get("opcion"):
+        return R(f"Elegí «{r['opcion']}» en «{rec['name']}», pero no veo que haya cambiado (sigue en «{r['was']}»).", False)
+    def en_menus():
+        for h in _menus_de(info):
+            k = uia(lambda h=h: next((_register(e.BuildUpdatedCache(_cr("element")), "menuitem", name, _info_de(h))
+                                      for e, name in pick(_opciones(st.UIA()[0].ElementFromHandle(h)))), None))
+            if k is not None:
+                return k
+        return None
+
+    k = en_menus()  # its menu may be open already
+    if k is None:
+        opened = pulsar({"id": n, "_abrir": True})  # its options only exist once it is open (a menu, a custom list)
+        if not opened["ok"]:
+            return opened
+        k = en_menus()
+        if k is None:
+            return R(f"Lo abrí, pero no vi «{want}». {opened['text']}", False)
+    return pulsar({"id": k, "_abrir": True})
+
+
+# ------------------------------------------------------------------ pulsar
+def pulsar(a: dict) -> dict:
+    """Press an element by id and say what changed. como= doble, derecho, encima, arrastrar, marcar/desmarcar, raton (a
+    real click even if the app offers its own action). a= the choice of a drop-down, a slider's value, a spot inside it
+    in %, or where a drag ends. Its own UI Automation pattern when it has one (no mouse), else a real click at its
+    centre (web elements and list rows are scrolled into view first)."""
+    n, rec, err = _element(a)
+    if rec is None:
+        return R(err, False)
+    como, dest = _como(a), str(a.get("a") or a.get("hasta") or "").strip()
+    info = _alive(rec["xid"]) or (_info_de(rec["xid"]) if st.user32.IsWindow(rec["xid"]) else None)
+    if info is None:
+        return R("Su ventana ya no existe. Vuelve a llamar a elementos.", False)
+    if not rec["browser"] and not a.get("_abrir") and (dlg := _dialogo(info)) is not None and dlg["modal"]:
+        return R(f"No pulsé «{rec['name']}»: delante {_resumen(dlg['xid']).replace('se abrió', 'está', 1)}. "
+                 "Contéstalo antes.", False)
+    if dest and como != "arrastrar" and not rec.get("ocr"):
+        if rec["role"] in ("slider", "spinner", "scrollbar"):
+            r = uia(_poner_valor, rec, dest)
+            if r is not None:
+                return R(f"«{rec['name']}» en {r['now']:g} (antes {r['old']:g}).")
+        elif rec["role"] in ("combo", "menuitem", "menu", "list", "tree", "button") and not _parte(dest):
+            return _elegir(n, rec, info, dest)  # (a button: the option of the menu it opens)
+    if rec.get("ocr"):
+        place = _ocr_place(rec)
+        if place is None:
+            return R(f"«{rec['name']}» ya no está en la ventana. Vuelve a llamar a elementos.", False)
+        r = {"name": rec["name"], "rect": place, "how": None, "on": None}
+    else:
+        r = uia(_pulsar_ax, rec, a, como, dest)
     if r.get("caption"):
         return R(f"No pulsé «{r['name']}»: es un botón de la barra de la propia ventana (cerrarla, minimizarla o "
                  "maximizarla), no del aviso o panel que buscas. Busca el botón dentro del aviso (elementos con otro "
@@ -1290,30 +1990,206 @@ def pulsar(a: dict) -> dict:
     if r.get("stale"):
         return R(f"El elemento [{n}] ya no existe (la ventana o la página cambió). Vuelve a llamar a elementos.",
                  False)
-    if r.get("done"):
-        verb = {"select": "Seleccioné", "open": "Abrí"}.get(r["how"], "Pulsé")
-        return R(f"{verb} «{r['name']}»{r['efecto']}.", point=r["pt"])
-    pt = r["pt"]
-    if pt is None:
-        return R(f"«{r['name']}» no tiene posición en pantalla (está oculto).", False)
-    info = _alive(rec["xid"])
-    if info is None:
-        return R("Su ventana ya no existe. Vuelve a llamar a elementos.", False)
-    if not _inside(pt, info["client"]) and not _inside(pt, info["geom"]):
-        return R(f"«{r['name']}» está fuera de la parte visible de la ventana; usa desplazar con su id.", False)
-    if not st.activate_verified(rec["xid"]):
-        return R(st.front_failure(info["desc"], "no hice clic"), False)
-    ok = _click(*pt, double=double)
-    efecto = ""
-    if ok and not rec["browser"]:
-        t0 = time.monotonic()
+    name, how = r["name"], r["how"]
+    if r.get("off"):
+        return R(f"No pulsé «{name}»: está desactivado. Falta algo antes (un campo, una selección).", False)
+    if como in ("marcar", "desmarcar") and r.get("on") == (como == "marcar"):
+        quedo = ("desplegado" if r["on"] else "plegado") if r.get("rama") else "marcado" if r["on"] else "sin marcar"
+        return R(f"«{name}» ya estaba {quedo}; no lo toqué.")
+    x, y, w, h = r.get("rect") or (0, 0, 0, 0)
+    pt = (x + w // 2, y + h // 2) if w > 0 and h > 0 else None
+    if how is None:  # a real pointer: the element must be on screen, inside its window
+        if pt is None:
+            return R(f"«{name}» no tiene posición en pantalla (está oculto).", False)
+        if (part := _parte(dest)) is not None:
+            pt = (int(x + (w - 1) * part[0]), int(y + (h - 1) * part[1]))
+        if not rec.get("ocr") and rec["role"] not in ("menuitem",) and not _inside(pt, info["client"]) \
+                and not _inside(pt, info["geom"]):
+            return R(f"«{name}» está fuera de la parte visible de la ventana; usa desplazar con su id.", False)
+    hasta = None
+    if como == "arrastrar":
+        hasta, bad = _destino(dest)
+        if hasta is None:
+            return R(bad, False)
 
-        def settled():
-            _settle(rec["xid"], r.get("before"), t0)
-            return _effect(rec["xid"], r.get("before"))
+    def hacer() -> str:
+        if how in ("expand", "collapse"):
+            uia(_hacer_ax, rec, how)
+            if uia(_estado_ax, rec, True) != (how == "expand"):  # Qt trees: only the keyboard folds them
+                _teclas_en(rec, "Right" if how == "expand" else "Left")
+            return ""
+        if how is not None:
+            if not uia(_hacer_ax, rec, how):
+                return f"No pude pulsar «{name}»."
+            if rec["role"] == "menuitem":
+                _cerrar_menu(info)
+            return ""
+        if rec["role"] != "menuitem" and not st.activate_verified(rec["xid"]):
+            return st.front_failure(info["desc"], "no hice clic")
+        return "" if _puntero(pt, como, hasta) else f"No pude hacer clic en «{name}»."
 
-        efecto = uia(settled)
-    return R(f"Clic en «{r['name']}»{efecto}." if ok else f"No pude hacer clic en «{r['name']}».", ok, point=pt)
+    verbo = {"select": "Seleccioné", "open": "Abrí", "expand": "Desplegué", "collapse": "Plegué"}.get(how or "")
+    said = f"{HECHO.get(como) or verbo or ('Pulsé' if how is not None else 'Clic en')} «{name}»" + (
+        f" hasta {hasta[0]},{hasta[1]}" if hasta else "")
+    res = _con_efecto(info, f"{como}|{dest}|{rec['name']}|{x // 8},{y // 8}", said, hacer, pt, bool(rec.get("ocr")),
+                      como, espera=0.15 if how is not None else None, rec=rec)
+    if como in ("marcar", "desmarcar") and res["ok"] and not rec.get("ocr"):
+        now = uia(_estado_ax, rec, bool(r.get("rama")))
+        if now is not None and now != (como == "marcar"):
+            quedo = ("desplegado" if como == "marcar" else "plegado") if r.get("rama") else \
+                "marcado" if como == "marcar" else "sin marcar"
+            por = ""
+            if r.get("rama") and st.session_locked():
+                por = " (esta app solo lo cambia con el teclado y la sesión está bloqueada)"
+            return R(f"Pulsé «{name}», pero no quedó {quedo}{por}.", False, point=pt)
+        if not r.get("rama"):
+            quedo = f"«{name}» {'marcado' if como == 'marcar' else 'sin marcar'}"
+            if quedo not in res["text"]:
+                res["text"] = res["text"].rstrip(".") + f"; {quedo}."
+    return res
+
+
+def _estado_ax(rec: dict, rama: bool = False) -> bool | None:
+    """UIA thread: is it checked / selected / unfolded (rama: a tree's branch) now? None = it has no such state."""
+    el = _valid(rec)
+    if el is None:
+        return None
+    if rama:
+        p = _pattern(el, "ExpandCollapse")
+        try:
+            return None if p is None else p.CurrentExpandCollapseState == 1
+        except comtypes.COMError:
+            return None
+    p = _pattern(el, "Toggle")
+    try:
+        if p is not None:
+            return p.CurrentToggleState == 1
+        p = _pattern(el, "SelectionItem")
+        if p is not None:
+            return bool(p.CurrentIsSelected)
+        p = _pattern(el, "ExpandCollapse")
+        if p is not None and p.CurrentExpandCollapseState != 3:
+            return p.CurrentExpandCollapseState == 1
+    except comtypes.COMError:
+        pass
+    return None
+
+
+def _pulsar_ax(rec: dict, a: dict, como: str, dest: str) -> dict:
+    """UIA thread: what the element is and how it will be pressed: how = a pattern to use, or None for the pointer."""
+    el = _valid(rec)
+    if el is None:
+        return {"stale": True}
+    name = _name_of(el, cached=False) or rec["name"]
+    if not _yes(a.get("ventana_entera")) and rec.get("caption"):
+        return {"caption": True, "name": name}
+    item = rec["role"] in ITEM_KINDS or rec["role"] == "cell"  # one click selects a row or a cell, two open it
+    try:
+        off = not el.CurrentIsEnabled and not rec["browser"]
+        hidden = bool(el.CurrentIsOffscreen)
+    except comtypes.COMError:
+        off, hidden = False, False
+    if (rec["browser"] or (item and hidden)) and (p := _pattern(el, "ScrollItem")) is not None:
+        try:  # a page element, or a row scrolled out of view: into view first
+            p.ScrollIntoView()
+            time.sleep(0.12)
+        except comtypes.COMError:
+            pass
+    out = {"name": name, "rect": _rect_of(el, cached=False), "how": None, "off": off, "on": None}
+    if como in ("marcar", "desmarcar"):
+        tg, si, ec = _pattern(el, "Toggle"), _pattern(el, "SelectionItem"), _pattern(el, "ExpandCollapse")
+        try:
+            if item and ec is not None and ec.CurrentExpandCollapseState != 3:  # a branch: unfold / fold it
+                on = ec.CurrentExpandCollapseState == 1
+                out.update(on=on, rama=True, how="collapse" if on else "expand")
+            elif tg is not None:
+                out.update(on=tg.CurrentToggleState == 1, how="Toggle")
+            elif si is not None:
+                on = bool(si.CurrentIsSelected)
+                out.update(on=on, how="unselect" if on else "select")
+        except comtypes.COMError:
+            pass
+        return out
+    if rec["browser"] or como in ("doble", "derecho", "encima", "arrastrar", "raton") or _parte(dest):
+        if item and como == "doble" and not rec["browser"]:  # a row opens with its own default action (the double click)
+            if _pattern(el, "LegacyIAccessible") is not None or _pattern(el, "Invoke") is not None:
+                out["how"] = "open"
+        elif item and como == "derecho" and not rec["browser"]:
+            _act(el, "LegacySelect") or _act(el, "SelectionItem")  # its menu is about what is selected
+        if out["rect"][2] <= 0 and como == "doble" and not item and _pattern(el, "Invoke") is not None:
+            out["how"] = "Invoke"  # it gives no place, but says what it can do
+        return out
+    if item:
+        # a row is chosen by selecting it (Invoke would open it)
+        if _pattern(el, "LegacyIAccessible") is not None or _pattern(el, "SelectionItem") is not None:
+            out["how"] = "select"
+        return out
+    order = ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse", "LegacyIAccessible")
+    if rec["role"] in PRESS_ROLES:
+        order = ("LegacyIAccessible",) + order[:-1]
+    for w in order:
+        p = _pattern(el, w)
+        if p is None:
+            continue
+        if w == "LegacyIAccessible":
+            try:
+                if not p.CurrentDefaultAction:
+                    continue
+            except comtypes.COMError:
+                continue
+        out["how"] = w
+        break
+    return out
+
+
+WM_KEYDOWN, WM_KEYUP, VK_ESCAPE = 0x100, 0x101, 0x1B
+
+
+def _cerrar_menu(info: dict) -> None:
+    """An option chosen through accessibility does its job but leaves its menu open (Qt), where a click would have
+    closed it: Escape to that menu's own window, nowhere else."""
+    time.sleep(0.12)
+    for h in _menus_de(info)[:1]:
+        st.user32.PostMessageW(h, WM_KEYDOWN, VK_ESCAPE, 0x00010001)
+        st.user32.PostMessageW(h, WM_KEYUP, VK_ESCAPE, 0xC0010001)
+
+
+def _teclas_en(rec: dict, *keys: str, texto: str = "") -> bool:
+    """For what an app only changes with the keyboard (a Qt drop-down or tree): its window in front, the cursor on the
+    element, then the keys (or a text)."""
+    if not st.activate_verified(rec["xid"]) or not uia(_focus_ax, rec).get("focused"):
+        return False
+    ok = st.type_text(texto) if texto else True
+    return (st.key_combo(*keys) if keys else True) and ok
+
+
+def _hacer_ax(rec: dict, how: str) -> bool:
+    """UIA thread: press it through its own pattern."""
+    el = _valid(rec)
+    if el is None:
+        return False
+    if how == "select":
+        return _act(el, "LegacySelect") or _act(el, "SelectionItem")
+    if how == "unselect":
+        p = _pattern(el, "SelectionItem")
+        try:
+            p.RemoveFromSelection()
+            return True
+        except (comtypes.COMError, AttributeError):
+            return _act(el, "Toggle")
+    if how == "open":
+        _act(el, "LegacySelect") or _act(el, "SelectionItem")
+        return _act(el, "LegacyIAccessible") or _act(el, "Invoke")
+    if how in ("expand", "collapse"):
+        p = _pattern(el, "ExpandCollapse")
+        try:
+            p.Expand() if how == "expand" else p.Collapse()
+            return True
+        except (comtypes.COMError, AttributeError):
+            return False
+    if how == "LegacyIAccessible" and _act(el, how):
+        return True
+    return _act(el, how) or (how == "LegacyIAccessible" and _act(el, "Invoke"))
 
 
 def _window_at(x: int, y: int) -> dict | None:
@@ -1350,7 +2226,8 @@ def _shot_add(xid: int, geom, rect) -> None:
 
 def clic(a: dict) -> dict:
     """Click at screen coordinates (from ver_pantalla), or with the right button. The point belongs to the window
-    it was SEEN in: that one is put in front (followed if it moved), never whatever is on top now."""
+    it was SEEN in: that one is put in front (followed if it moved), never whatever is on top now. como= and a= as in
+    pulsar (doble, derecho, encima, arrastrar hasta a=x,y)."""
     try:
         x, y = int(float(a["x"])), int(float(a["y"]))
     except (KeyError, ValueError, TypeError):
@@ -1377,10 +2254,17 @@ def clic(a: dict) -> dict:
         over = _window_at(x, y)
         if over is not None and over["xid"] != info["xid"] and over["pid"] != info["pid"]:
             return R(f"Ese punto lo tapa {over['desc']}, no es {info['desc']}; no hice clic.", False)
-    ok = _click(x, y, "3" if str(a.get("boton", "")).lower().startswith(("der", "right")) else "1",
-                _yes(a.get("doble")))
-    where = f" en {info['desc']}" if info else ""
-    return R(f"Clic en ({x}, {y}){where}." if ok else f"No pude hacer clic en ({x}, {y}).", ok, point=(x, y))
+    como, hasta = _como(a), None
+    if como == "arrastrar":
+        hasta, bad = _destino(str(a.get("a") or ""))
+        if hasta is None:
+            return R(bad, False)
+    said = f"{HECHO.get(como, 'Clic en')} ({x}, {y})" + (f" hasta {hasta[0]},{hasta[1]}" if hasta else "")
+    if info is None:
+        ok = _puntero((x, y), como, hasta)
+        return R(f"{said}; ahí no hay ninguna ventana." if ok else "No pude mover el puntero.", ok, point=(x, y))
+    return _con_efecto(info, f"{como}|{x // 8},{y // 8}", f"{said} en {info['desc']}",
+                       lambda: "" if _puntero((x, y), como, hasta) else "No pude hacer clic.", (x, y), como=como)
 
 
 def _needs_paste(text: str) -> bool:
@@ -1438,11 +2322,6 @@ def _text_of(el, limit: int = 2000) -> str | None:
     return None
 
 
-def _readback_ax(rec: dict) -> str | None:
-    el = _valid(rec)
-    return None if el is None else _text_of(el)
-
-
 FIELD_CTS = (CT_EDIT, 50030, 50003)  # Edit, Document, ComboBox
 
 
@@ -1463,33 +2342,198 @@ def _focused_ax(pid: int):
         return None
 
 
-def _await_text(el, want: str, start: bool = False, limit: float = 0.5) -> str | None:
-    """UIA thread: the field's text once it shows what was typed (key events land a moment after SendInput
-    returns), or whatever it shows after `limit` seconds."""
-    t0 = time.monotonic()
-    while True:
-        got = None if el is None else _text_of(el)
-        if got is None or comun.texto_ok(want, got, start) or time.monotonic() - t0 > limit:
-            return got
-        time.sleep(0.03)
+# ------------------------------------------------------------------ writing (Linux: teclado.py + _escribir_campo)
+def _ventanas_ahora() -> tuple[dict, int]:
+    """({hwnd: title} of the windows and dialogs, the one in front), for teclado_comun.what_changed."""
+    me = os.getpid()
+    ws = {h: v[2] for h, v in _tops().items() if v[1] == "ventana" and v[0] != me}
+    fg = st.user32.GetForegroundWindow() or 0
+    return ws, (st.user32.GetAncestor(fg, GA_ROOTOWNER_) or fg) if fg and fg not in ws else fg
 
 
-def _after_enter(el, mid: str | None, limit: float = 0.3) -> str | None:
-    """UIA thread: the field's text once Intro shows in it (it changes), or after `limit` seconds."""
-    t0 = time.monotonic()
-    while True:
-        time.sleep(0.03)
-        got = None if el is None else _text_of(el)
-        if got is None or mid is None or got != mid or time.monotonic() - t0 > limit:
-            return got
+def _texto_entero(el, limit: int = 100_000) -> str | None:
+    """UIA thread: everything a field holds: its Value, else its TextPattern."""
+    p = _pattern(el, "Value")
+    if p is not None:
+        try:
+            return str(p.CurrentValue or "")
+        except comtypes.COMError:
+            pass
+    p = _pattern(el, "Text")
+    if p is not None:
+        try:
+            return str(p.DocumentRange.GetText(limit) or "")
+        except comtypes.COMError:
+            pass
+    return None
+
+
+def _probe(rec: dict) -> dict:
+    """UIA thread: what the field is and holds: value = its text can be set without keys; doc = a document (one text
+    for many paragraphs); caret = where the cursor is (-1 unknown)."""
+    el = _valid(rec)
+    if el is None:
+        return {"stale": True}
+    try:
+        ct = int(el.CurrentControlType)
+    except comtypes.COMError:
+        return {"stale": True}
+    vp, tp = _pattern(el, "Value"), _pattern(el, "Text")
+    out = {"value": False, "text": vp is not None or tp is not None, "doc": ct == 50030, "multi": False,
+           "before": None, "n": -1, "caret": -1, "password": rec["role"] == "password"}
+    try:
+        out["value"] = vp is not None and not vp.CurrentIsReadOnly
+    except comtypes.COMError:
+        pass
+    if out["password"]:
+        return out  # its text is not readable: only its length after writing, if anything
+    before = _texto_entero(el)
+    if before is not None:
+        out["before"], out["n"] = tk._norm(before), len(tk._norm(before))
+    try:  # many lines: a document, or an edit with a TextPattern that holds line breaks
+        out["multi"] = out["doc"] or (tp is not None and ct != 50004) or "\n" in (out["before"] or "")
+        if ct == 50004 and tp is not None and not out["multi"]:
+            out["multi"] = bool(st.user32.GetWindowLongPtrW(int(el.CurrentNativeWindowHandle or 0), GWL_STYLE) & 0x4)  # ES_MULTILINE
+    except comtypes.COMError:
+        pass
+    if tp is not None and out["before"] is not None:
+        try:
+            sel = tp.GetSelection()
+            if sel and sel.Length:
+                r = tp.DocumentRange.Clone()
+                r.MoveEndpointByRange(1, sel.GetElement(0), 0)  # End to the selection's Start
+                out["caret"] = len(tk._norm(r.GetText(-1) or ""))
+        except comtypes.COMError:
+            pass
+    return out
+
+
+def _componer(before: str, text: str, mode: str, phrase: str, caret: int) -> str | None:
+    """The field's new text, written without keys; None = not this way."""
+    if mode == "all":
+        return text
+    if mode == "end":
+        return before + text
+    if mode == "start":
+        return text + before
+    if mode == "cursor":
+        return before[:caret] + text + before[caret:] if 0 <= caret <= len(before) else None
+    if mode == "phrase":
+        i, _c = tk._find(before, phrase)
+        return before[:i] + text + before[i + len(phrase):] if i >= 0 else None
+    return None
+
+
+def _poner_texto(rec: dict, want: str) -> bool:
+    """UIA thread: the field's value set to `want` (LegacyIAccessible first: no ~2 s wait, see PRESS_ROLES)."""
+    el = _valid(rec)
+    if el is None:
+        return False
+    if rec["role"] == "combo":
+        # an editable drop-down keeps its text in the field inside it (Qt: setting the drop-down's own value does
+        # nothing, and UIA's SetValue on it waits 2 s for nothing)
+        auto, U = _U()
+        try:
+            inner = el.FindFirst(U.TreeScope_Children, auto.CreatePropertyCondition(U.UIA_ControlTypePropertyId, CT_EDIT))
+        except comtypes.COMError:
+            inner = None
+        el = inner or el
+    p = _pattern(el, "Value")
+    if p is None:
+        return False
+    try:
+        if p.CurrentIsReadOnly:
+            return False
+        lp = _pattern(el, "LegacyIAccessible")
+        if lp is not None:
+            try:
+                lp.SetValue(want)
+                time.sleep(0.03)
+                if tk._norm(str(p.CurrentValue or "")) == tk._norm(want):
+                    return True
+            except comtypes.COMError:
+                pass
+        p.SetValue(want)
+        return True
+    except comtypes.COMError:
+        return False
+
+
+def _leer_campo(rec: dict) -> tuple[str | None, int]:
+    """UIA thread: (its text normalised or None, its length; -1 = unknown)."""
+    el = _valid(rec)
+    if el is None:
+        return None, -1
+    if rec["role"] == "combo":
+        auto, U = _U()
+        try:
+            el = el.FindFirst(U.TreeScope_Children, auto.CreatePropertyCondition(U.UIA_ControlTypePropertyId, CT_EDIT)) or el
+        except comtypes.COMError:
+            pass
+    if rec["role"] == "password":
+        return None, -1  # Windows does not let anyone read it back, not even its length
+    t = _texto_entero(el)
+    if t is None:
+        return None, -1
+    return tk._norm(t), len(tk._norm(t))
+
+
+def _seleccionar(rec: dict, phrase: str) -> dict:
+    """UIA thread: select the first time the phrase appears in the field (case aside when exact is absent)."""
+    el = _valid(rec)
+    tp = _pattern(el, "Text") if el is not None else None
+    if tp is None:
+        return {"ok": False}
+    try:
+        whole = tk._norm(tp.DocumentRange.GetText(-1) or "")
+        i, cnt = tk._find(whole, phrase)
+        if i < 0:
+            return {"ok": False}
+        r = tp.DocumentRange.FindText(whole[i:i + len(phrase)], False, False)
+        if not r:
+            return {"ok": False}
+        r.Select()
+        return {"ok": True, "found": cnt}
+    except comtypes.COMError:
+        return {"ok": False}
+
+
+def _campo_con_cursor(info: dict) -> tuple[dict | None, int]:
+    """(element record of the field with the keyboard cursor in this window, number of fields it has)."""
+    def ax():
+        foc = _focused_ax(info["pid"])
+        if foc is not None:
+            el = foc[0]
+            try:
+                el = el.BuildUpdatedCache(_cr("element"))
+                kind = "password" if el.CachedIsPassword else CT.get(int(el.CachedControlType), "edit")
+            except (comtypes.COMError, ValueError):
+                kind = "edit"
+            return _register(el, kind, foc[1] or "campo con el cursor", info), 1
+        auto, U = _U()
+        try:
+            arr = auto.ElementFromHandle(info["xid"]).FindAll(U.TreeScope_Descendants, auto.CreateAndCondition(
+                auto.CreatePropertyCondition(U.UIA_ControlTypePropertyId, CT_EDIT),
+                auto.CreatePropertyCondition(U.UIA_IsOffscreenPropertyId, False)))
+            return None, arr.Length if arr else 0
+        except comtypes.COMError:
+            return None, 0
+
+    n, fields = uia(ax)
+    if n is None:
+        return None, fields
+    with _lock:
+        return _elements.get(n), fields
 
 
 def escribir(a: dict) -> dict:
-    """Type text: into a field by id (replacing or appending), or where the cursor is. Reads the field back before
-    Intro: what it shows is said, and Intro is not pressed on a text that is not the one typed."""
+    """Type text: into a field by id, or where the cursor is. reemplazar= si (everything) | no (at the end) | inicio |
+    cursor | a phrase of the field (only that phrase changes; with texto="" it is selected); by default a single-line
+    field is replaced and a document with text is written into where the cursor is, never erased. enter=si presses
+    Intro, enter=shift a new line without sending. What the field holds is read back before Intro."""
     text = str(a.get("texto", ""))
-    replace = str(a.get("reemplazar", "si")).lower() not in ("no", "false", "0")
-    enter = _yes(a.get("enter"))
+    mode, phrase = tk.parse_mode(a.get("reemplazar"))
+    enter = tk.enter_kind(a.get("enter"))
     if a.get("id") in (None, ""):
         info, err = _resolve(a)
         if info is None:
@@ -1500,34 +2544,14 @@ def escribir(a: dict) -> dict:
                      False)
         if not st.activate_verified(info["xid"]):
             return R(st.front_failure(info["desc"], "no escribí nada"), False)
-        foc = None if info["browser"] else uia(_focused_ax, info["pid"])
-        prev = uia(_text_of, foc[0]) if foc else None
-        ok = _type_text(text, info["terminal"])
-        if not ok:
-            return R("No pude escribir.", False)
-        where = f"«{foc[1]}»" if foc and foc[1] else "el campo con el cursor"
-        if foc:
-            mid = uia(_await_text, foc[0], text)
-            if mid and not comun.texto_ok(text, mid):
-                return R(f"Escribí «{text[:60]}», pero {where} dice «{mid[:120]}»: faltan o sobran letras"
-                         + ("; no pulsé Intro." if enter else "."), False)
-            if enter and foc[2] and prev and prev.strip() and mid is not None and not mid.startswith(text):
-                # typed after what the field already had (a calculator's «0»: «05+9» → Error, 20/12 17:17)
-                return R(f"{where[0].upper()}{where[1:]} ya tenía «{prev[:40]}»: ahora dice «{mid[:80]}», no "
-                         f"«{text[:60]}»; no pulsé Intro. Para que diga solo lo tuyo: escribir con su id "
-                         "(reemplaza lo que tenga).", False)
-        if enter:
-            time.sleep(0.05)
-            if not st.key_combo("Return"):
-                return R(f"Escribí «{text[:60]}», pero no pude pulsar Intro.", False)
-        got = None
-        if foc:
-            got = uia(_after_enter, foc[0], mid if enter else None)
-        if got is None:
-            return R(f"Escribí «{text[:60]}» en {info['desc']}" + (" y pulsé Intro." if enter else "."))
-        now = "sigue diciendo" if enter and got == mid else "ahora dice"
-        return R(f"Escribí «{text[:60]}» en {where}" + (" y pulsé Intro" if enter else "")
-                 + f" ({now} «{got[:80]}»).")
+        set_target(info["xid"])
+        rec, nfields = (None, 0) if info["browser"] else _campo_con_cursor(info)
+        if rec is None and nfields:
+            return R(f"Ningún campo de {info['desc']} tiene el cursor ({nfields} campos): elige uno con elementos y "
+                     "dame su id; no escribí nada.", False)
+        if rec is None:
+            return _escribir_ciego(info, text, mode, enter)
+        return _escribir_campo(0, rec, text, mode, phrase, enter)
     n, rec, err = _element(a)
     if rec is None:
         return R(err, False)
@@ -1536,127 +2560,191 @@ def escribir(a: dict) -> dict:
         if not r["ok"]:
             return r
         time.sleep(0.15)
-        ok = (not replace or st.key_combo("ctrl+a")) and _type_text(text)
+        ok = (mode != "all" or st.key_combo("ctrl+a")) and _type_text(text)
         if ok and enter:
-            ok = st.key_combo("Return")
+            ok = st.key_combo(enter)
         return R(f"Escribí tras hacer clic en «{rec['name']}»; compruébalo con leer." if ok else "No pude escribir.", ok)
-    if not rec["browser"] and not enter and rec["role"] != "password":
-        def set_in(el) -> str | None:
-            """The field's value set to the text (LegacyIAccessible first: no ~2 s wait, see PRESS_ROLES)."""
-            p = _pattern(el, "Value")
-            if p is None:
-                return None
-            try:
-                if p.CurrentIsReadOnly:
-                    return None
-                want = text if replace else (p.CurrentValue or "") + text
-                lp = _pattern(el, "LegacyIAccessible")
-                if lp is not None:
-                    try:
-                        lp.SetValue(want)
-                        time.sleep(0.03)
-                        got = str(p.CurrentValue or "")
-                        if got == want:
-                            return got
-                    except comtypes.COMError:
-                        pass
-                p.SetValue(want)
-                time.sleep(0.05)
-                return str(p.CurrentValue or "")
-            except comtypes.COMError:
-                return None
+    if rec["terminal"]:
+        return R("Eso es una terminal: no escribí. Una orden que el usuario pidió teclear va con terminal_escribir.",
+                 False)
+    return _escribir_campo(n, rec, text, mode, phrase, enter)
 
-        def ax_set():
-            el = _valid(rec)
-            if el is None:
-                return "stale"
-            if rec["role"] == "combo":
-                # an editable drop-down keeps its text in the field inside it (Qt: setting the drop-down's own
-                # value does nothing, and UIA's SetValue on it waits 2 s for nothing)
-                auto, U = _U()
-                try:
-                    inner = el.FindFirst(U.TreeScope_Children, auto.CreatePropertyCondition(
-                        U.UIA_ControlTypePropertyId, 50004))
-                except comtypes.COMError:
-                    inner = None
-                if inner:
-                    got = set_in(inner)
-                    if got is not None:
-                        return got
-            return set_in(el)
 
-        got = uia(ax_set)
-        if got == "stale":
-            return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
-        if got is not None and ((replace and got == text) or (not replace and got.endswith(text))):
-            return R(f"Escribí «{text[:60]}» en «{rec['name']}» (sin teclado). Ahora dice «{got[:80]}».")
-    if not st.activate_verified(rec["xid"]):
-        return R(st.front_failure("su ventana", "no escribí nada"), False)
-    f = uia(_focus_ax, rec)
-    if f.get("stale"):
-        return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos.", False)
-    if not f.get("focused") and f.get("pt"):
-        info = _alive(rec["xid"])
-        if info and _inside(f["pt"], info["geom"]):
-            _click(*f["pt"])
-            time.sleep(0.1)
-            f = uia(_focus_ax, rec)
-    if not f.get("focused"):
-        return R(f"No pude poner el cursor en «{rec['name']}»; no escribí nada.", False)
-    ok = True
-    if replace:
-        ok = st.key_combo("ctrl+a")
-    ok = ok and _type_text(text, rec["terminal"])
-    mid = None
-    if ok and not rec["terminal"] and not rec["browser"] and rec["role"] != "password":
-        mid = uia(lambda: _await_text(_valid(rec), text, replace))
-        if mid and not comun.texto_ok(text, mid, replace):
-            return R(f"Escribí «{text[:60]}», pero «{rec['name']}» dice «{mid[:120]}»: faltan o sobran letras"
-                     + ("; no pulsé Intro." if enter else "."), False)
-    if ok and enter:
-        time.sleep(0.05)
-        ok = st.key_combo("Return")
-    if not ok:
-        return R("No pude escribir.", False)
-    if enter and mid is not None:
-        got = uia(lambda: _after_enter(_valid(rec), mid))
-    else:
-        time.sleep(0.15)
-        got = uia(_readback_ax, rec)
-    if got is None or rec["role"] == "password":
-        return R(f"Escribí «{text[:60]}» en «{rec['name']}»" + (" y pulsé Intro." if enter else "."))
+def _escribir_campo(n: int, rec: dict, text: str, mode: str, phrase: str, enter: str) -> dict:
+    """Write into one field and read it back: its value without keys when it takes one, else keys (or paste)."""
+    label, shown = f"«{rec['name']}»", f"«{text[:60]}»"
+    pr = uia(_probe, rec)
+    if pr.get("stale"):
+        return R(f"El elemento [{n}] ya no existe. Vuelve a llamar a elementos." if n else
+                 "El campo ya no existe; no escribí nada.", False)
+    secret = pr["password"]
+    if secret:
+        shown = "(oculto)"
+    mode, note = tk.effective_mode(mode, pr)
+    if mode == "phrase" and pr["before"] is not None and tk._find(pr["before"], phrase)[0] < 0:
+        return R(f"No encontré «{phrase[:40]}» en {label}; no cambié nada.", False)
+
+    def focus() -> str:
+        if not st.activate_verified(rec["xid"]):
+            return st.front_failure("su ventana", "no escribí nada")
+        f = uia(_focus_ax, rec)
+        if f.get("stale"):
+            return "El campo ya no existe; no escribí nada."
+        if not f.get("focused") and f.get("pt"):
+            info = _alive(rec["xid"])
+            if info and _inside(f["pt"], info["geom"]):
+                _click(*f["pt"])
+                time.sleep(0.1)
+                f = uia(_focus_ax, rec)
+        if not f.get("focused"):
+            return f"No pude poner el cursor en {label}; no escribí nada."
+        return ""
+
+    def sees():
+        got, v = (None, -1), None
+        for _ in range(6):
+            time.sleep(0.05)
+            got = uia(_leer_campo, rec)
+            v = tk.verify(pr, got, text, mode, phrase, secret)
+            if v is not False:
+                break
+        if v is False and got[0] is not None and got[0] == (pr.get("before") or "") and text:
+            for _ in range(6):  # unchanged, not wrong: an editor that draws its own text publishes it a moment later
+                time.sleep(0.12)
+                got = uia(_leer_campo, rec)
+                v = tk.verify(pr, got, text, mode, phrase, secret)
+                if v is not False:
+                    break
+        return got, v
+
+    before_w = _ventanas_ahora() if enter else None
+    done, got, v = False, (None, -1), None
+    want = None
+    if pr["value"] and not secret and not pr["doc"] and not rec["browser"] and pr["before"] is not None \
+            and (text or mode in ("all", "phrase")) and not (mode == "phrase" and not text):
+        want = _componer(pr["before"], text, mode, phrase, pr["caret"])
+    if want is not None and uia(_poner_texto, rec, want):
+        got, v = sees()
+        done = v is not False
+    if not done:
+        e = focus()
+        if e:
+            return R(e, False)
+        if mode == "phrase":
+            r = uia(_seleccionar, rec, phrase)
+            if not r.get("ok"):
+                return R(f"No pude seleccionar «{phrase[:40]}» en {label}; no escribí nada.", False)
+            if not text:
+                return R(f"Seleccioné «{phrase[:40]}» en {label} ({r.get('found', 1)} vez/veces en el texto; la "
+                         "primera). Ahora Supr la borra o escribir la sustituye.")
+        elif mode in ("all", "end", "start"):
+            st.key_combo({"all": "ctrl+a", "end": "ctrl+End", "start": "ctrl+Home"}[mode])
+        ok = _type_text(text, rec["terminal"]) if text else (mode not in ("all", "phrase") or st.key_combo("BackSpace"))
+        if not ok:
+            return R("No pude escribir.", False)
+        got, v = sees()
+    gtxt, gn = got
     if enter:
-        now = "sigue diciendo" if got == mid else "dice ahora"
-        return R(f"Escribí «{text[:60]}» en «{rec['name']}» y pulsé Intro (el campo {now} «{got[:80]}»).")
-    good = text in got
-    return R((f"Escribí en «{rec['name']}»; ahora dice «{got[:120]}»." if good else
-              f"Escribí, pero «{rec['name']}» dice «{got[:120]}», no lo esperado."), good)
+        if v is False:  # Intro on a text that is not the one written would send the wrong thing
+            return R(f"Escribí, pero {label} dice «{(gtxt or '')[:120]}», no lo esperado; no pulsé Intro.", False)
+        e = focus() if done else ""  # written without the keyboard: the field must have the cursor for Intro
+        if e or not st.key_combo(enter):
+            return R(f"Escribí {shown} en {label}, pero no pude pulsar Intro" + (f": {e}" if e else "."), False)
+        time.sleep(0.3)
+        ch = tk.what_changed(before_w, _ventanas_ahora(), rec["xid"])
+        return R(f"Escribí {shown} en {label} y pulsé {'Mayús+Intro' if 'shift' in enter else 'Intro'}"
+                 + (f": {ch}." if ch else ".") + note)
+    if v is False:
+        return R(f"Escribí, pero {label} dice «{(gtxt or '')[:120]}», no lo esperado." if not secret else
+                 f"Escribí, pero {label} no quedó con el largo esperado.", False)
+    if v is None or secret:
+        return R(f"Escribí {shown} en {label}" + ("" if secret else " (no pude comprobar lo que dice)") + "." + note)
+    shown_now = f"ahora dice «{gtxt[:120]}»" if mode == "all" and gtxt is not None else f"quedó con {gn} caracteres"
+    return R(f"Escribí {shown} en {label}" + (" (sin teclado)" if done else "") + f"; {shown_now}." + note)
+
+
+def _escribir_ciego(info: dict, text: str, mode: str, enter: str) -> dict:
+    """An app that publishes no field with the cursor (a page, a canvas, a game): type where the cursor is."""
+    if mode in ("all", "end", "start"):
+        st.key_combo({"all": "ctrl+a", "end": "ctrl+End", "start": "ctrl+Home"}[mode])
+    if not _type_text(text, info["terminal"]):
+        return R("No pude escribir.", False)
+    if enter:
+        time.sleep(0.05)
+        if not st.key_combo(enter):
+            return R(f"Escribí «{text[:60]}», pero no pude pulsar Intro.", False)
+    return R(f"Escribí «{text[:60]}» en {info['desc']} donde estaba el cursor (la app no dice en qué campo)."
+             + (" Pulsé Intro." if enter else ""))
+
+
+# ------------------------------------------------------------------ keys
+# xdotool's names (teclado_comun) that are signs on this keyboard: VkKeyScan finds them on any layout
+_SIGNOS = {"slash": "/", "backslash": "\\", "equal": "=", "semicolon": ";", "iso_level3_shift": "altgr"}
+
+
+def _keyname(orig: str) -> str | None:
+    """teclado_comun.parse_keys: a sign or a raw key name this keyboard has, or None."""
+    if len(orig) == 1:
+        return orig if st.user32.VkKeyScanW(orig) != -1 else None
+    return orig if orig.lower() in st.VK else None
+
+
+def _combo(chord: str) -> str:
+    """teclado_comun's chord ('ctrl+shift+Prior') -> what st.key_combo takes."""
+    return "+".join(_SIGNOS.get(p.lower(), p) for p in chord.split("+"))
 
 
 VIDEO_KEYS = {"f", "F11", "shift+F11"}
 
 
 def teclas(a: dict) -> dict:
-    """Key combos in the window being worked on: 'ctrl+t', 'F11', 'Return', 'ctrl+shift+n'..."""
+    """Key combos in the window being worked on, in natural names: 'ctrl+t', 'control t', 'flecha abajo', 'F11',
+    'abajo 5 veces', 'ctrl+c ctrl+v'. Unknown names are refused; what changed is reported when it can be seen."""
     combo = (a.get("teclas") or "").strip()
     if not combo:
         return R("Faltan las teclas.", False)
+    if tk._plain(combo).startswith(("soltar", "liberar")):  # a key stayed down, or a menu keeps the keys
+        import agarre  # noqa: PLC0415
+        ok, txt = agarre.soltar()
+        return R(txt[:1].upper() + txt[1:] + "." if txt else "El teclado está libre: ninguna tecla atascada.", ok)
+    seq, perr = tk.parse_keys(combo, _keyname)
+    if perr:
+        return R(perr, False)
+    keys = [_combo(c) for c in seq]
+    bad = next((c for c, k in zip(seq, keys) if st.parse_combo(k) is None), None)
+    if bad:
+        return R(f"No conozco la tecla «{bad}» en este teclado; no pulsé nada. Valen: {tk.VALID}.", False)
     info, err = _resolve(a)
     if info is None:
         return R(err, False)
-    keys = [k.strip() for k in re.split(r"[ ,]+", combo) if k.strip()]
-    if info["browser"] and len(keys) == 1 and keys[0] in VIDEO_KEYS:
+    if info["terminal"] and not (a.get("ventana") or a.get("xid")):
+        return R(f"{info['desc']} es una terminal que no nombraste: no pulsé nada. Dime su nombre (ventana=...).",
+                 False)
+    if info["browser"] and len(seq) == 1 and seq[0] in VIDEO_KEYS:
         return R("Para pantalla completa no uso teclas: pantalla_completa_video (el vídeo) o ventana "
                  "pantalla_completa (la ventana). No pulsé nada.", False)
-    bad = [k for k in keys if st.parse_combo(k) is None]
-    if bad:
-        return R(f"No conozco la tecla «{bad[0]}» (usa nombres como ctrl+t, Return, Escape, F11, Page_Down). "
-                 "No pulsé nada.", False)
     if not st.activate_verified(info["xid"]):
         return R(st.front_failure(info["desc"], "no pulsé nada"), False)
     set_target(info["xid"])
+    before = _ventanas_ahora()
     ok = st.key_combo(*keys)
-    return R(f"Pulsé {combo} en {info['desc']}." if ok else f"No pude pulsar {combo}.", ok)
+    if not ok:
+        return R(f"No pude pulsar {combo}.", False)
+    ch = ""
+    for _ in range(6):  # as soon as something changes; 0.3 s when nothing visible does
+        time.sleep(0.05)
+        ch = tk.what_changed(before, _ventanas_ahora(), info["xid"])
+        if ch:
+            break
+    if not ch:
+        import agarre  # noqa: PLC0415
+        if cogido := agarre.asegurar(info["pid"]):  # a menu of another app had the keys: closed, pressed again
+            st.key_combo(*keys)
+            time.sleep(0.15)
+            ch = f"{cogido}; " + (tk.what_changed(before, _ventanas_ahora(), info["xid"]) or "las repetí con el teclado ya libre")
+    return R(f"Pulsé {' '.join(seq)} en {info['desc']}: {ch}." if ch else
+             f"Pulsé {' '.join(seq)} en {info['desc']}; no comprobé el efecto dentro de la ventana "
+             "(ninguna ventana se abrió o cerró).")
 
 
 def _ax_scroll(xid: int, down: bool, n: int) -> bool | None:
@@ -3978,6 +5066,18 @@ def _abrir_app(a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ registry (shared: desktop_comun.SPECS)
+# The hands of Linux 2.1 here too: the same descriptions and parameters as desktop_linux.SPECS_LINUX.
+W = comun.W
+SPECS_MANOS = {
+    "pulsar": ("Pulsa id y dice qué cambió.",
+               P(id="", como="?doble|derecho|encima|arrastrar|marcar|desmarcar", a="?opción, valor, % o destino")),
+    "escribir": ("Escribe en id o cursor; reemplazar=frase la cambia. No terminales.",
+                 P(texto="", id="?", reemplazar="?si|no|cursor|frase", enter="?si", ventana=W)),
+    "teclas": ("Teclas (control t, abajo 5 veces).", P(teclas="", ventana=W)),
+    "desplazar": ("Desplaza ventana o id.", P(direccion="?abajo|arriba", cantidad="?", id="?", ventana=W)),
+    "clic": ("Clic en x,y.", P(x="", y="", como="?", a="?")),
+}
+
 comun.instalar(globals(), {
     "ventanas": ventanas, "ventana": ventana_tool, "abrir_app": _abrir_app, "abrir_web": _wrap(st.abrir_web),
     "pestanas": pestanas_tool, "media": media, "pantalla_completa_video": pantalla_completa_video,
@@ -3993,4 +5093,5 @@ comun.instalar(globals(), {
     "anclar": anclar, "desanclar": desanclar, "mover_icono": mover_icono, "leer_pagina": leer_pagina,
     "borrar_dibujos": borrar_dibujos,
     "buscar_archivos": _wrap(st.buscar_archivos), "abrir_archivo": _wrap(st.abrir_archivo),
-}, st.norm, comando, ver_pantalla, overrides={"comando": "Comando de PowerShell; si cambia algo pide confirmación; admin=si como administrador."})
+}, st.norm, comando, ver_pantalla, overrides={
+    "comando": "Comando de PowerShell; si cambia algo pide confirmación; admin=si como administrador.", **SPECS_MANOS})

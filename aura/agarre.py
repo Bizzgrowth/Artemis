@@ -179,3 +179,7 @@ def frase() -> str:
     if e["pulsadas"]:
         return f"TECLADO: {' y '.join(e['pulsadas'])} pulsada ahora; si nadie la pulsa, suéltala con teclas(soltar)."
     return "TECLADO: libre, ningún programa lo tiene cogido y ninguna tecla está atascada."
+
+
+if os.name == "nt":  # Windows has no keyboard grab: a stuck modifier, a menu that kept the keys (agarre_win.py)
+    from agarre_win import asegurar, frase, mirar, quien, soltar  # noqa: E402,F811

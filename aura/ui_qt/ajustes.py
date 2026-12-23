@@ -224,7 +224,7 @@ class Ajustes(QWidget):
                     lambda v: self._set("aviso_lento_s", v),
                     "Una sola vez por tarea; en pantalla ves el tiempo y su última línea. 0 = nunca.")
         app.settings.setdefault("escape_para", True)
-        # the switch and its words; the key reader itself is the system's (manos.py on Linux)
+        # the switch and its words; the key reader itself is the system's (manos.py / manos_win.py)
         self.switch("Pararla con la tecla Escape", "escape_para", None,
                     "Escape dos veces seguidas detiene todo lo que esté haciendo, estés en la ventana que estés. En "
                     "una terminal, tres veces.")
