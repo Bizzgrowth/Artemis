@@ -429,6 +429,12 @@ class Speaker:
         until = self._quota["until"].get(model, 0)
         return until if until > time.time() else 0.0
 
+    def por_que_muda(self) -> str:
+        """Why nothing she says will sound right now ('' if it will). It only looks: no quota is tried again for this."""
+        if not self.enabled():
+            return "el usuario apagó «Leer las respuestas en voz alta» en Ajustes"
+        return self.quota_note() if self.quota_until else ""
+
     def quota_note(self) -> str:
         req = self.requests_today
         parts = [f"{m.replace('gemini-', '').replace('-preview', '')} {req.get(m, 0)}/{DAILY_LIMIT}" for m in GEMINI_CHAIN]

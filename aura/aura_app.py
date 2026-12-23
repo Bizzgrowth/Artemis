@@ -816,6 +816,7 @@ class App:
         self.engine.log = log_task
         router.set_log(log_task)
         self.voice_out = tts.Speaker(self.env, self.settings, lambda on: GLib.idle_add(self._voice_speaking, on))
+        engine.SIN_VOZ = self.voice_out.por_que_muda
         try:  # VOZ: a reason she cannot speak (quota, network): told once, in TEXT (worker thread -> GTK)
             self.voice_out.on_error = lambda msg: GLib.idle_add(self._voice_error, str(msg))
         except Exception:  # noqa: BLE001

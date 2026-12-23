@@ -5,6 +5,9 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.2.2 · 2026-12-23
+- [cerebro] Sé siempre qué versión soy y, si no se me oye, por qué (sin saldo, voz apagada), sin tener que mirarlo.
+
 ## 2.2.1 · 2026-12-23
 - [voz] «Leer las respuestas en voz alta» en Ajustes ya me calla de verdad, también a media frase; antes no hacía nada.
 

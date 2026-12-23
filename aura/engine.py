@@ -276,6 +276,20 @@ def ahora() -> str:
         time.strftime("%Y-%m-%d, %H:%M", t)
 
 
+SIN_VOZ = None  # () -> why she has no voice right now, "" when she has (the app sets it)
+
+
+def de_ella() -> str:
+    """Her version and, if so, why she cannot be heard: asked «which version are you?» she repeated the one she had said
+    before an update, and «why can't I hear you?» got a guess."""
+    try:
+        import cambios
+        v, mudo = cambios.RUNNING, SIN_VOZ() if SIN_VOZ else ""
+    except Exception:  # noqa: BLE001
+        return ""
+    return f"; tú: versión {v}" + (f", ahora sin voz ({mudo})" if mudo else "")
+
+
 def otro_oido(nube: str, local: str) -> tuple[float, str] | None:
     """What the PC's own transcriber heard, when its words differ from the cloud's: names, addresses and spelled letters
     are where one of them is often right («H E Y L U N A» came back as one invented name)."""
@@ -1148,7 +1162,7 @@ class Engine:
         g = guias.para(" ".join([task.text, hint, *state.split("\n")[1:2]]), self._guias_de(task))  # his words, the window in front
         block += f"\n\n{g}" if g else ""
         user = {"role": "user", "content": f"{task.text}{hint}{block}\n\n[Estado del escritorio ahora] (modo: {self.mode()}; "
-                                           f"{ahora()}{cuentas()})\n{state}"}
+                                           f"{ahora()}{de_ella()}{cuentas()})\n{state}"}
         task.messages = [{"role": "system", "content": self.system()}, *hist, user]
         repeats: dict[str, int] = {}
         nudged = checked = False

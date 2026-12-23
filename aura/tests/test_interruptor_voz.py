@@ -46,8 +46,15 @@ check("on to begin with, and she speaks", s is not None and s.get_active() and v
 s.set_active(False)
 check("off: she does not speak, and what was sounding stops", not v.enabled() and v.muda() and cortes == [1], (app.settings.get("voice"), cortes))
 check("her diagnosis says he turned it off", "APAGADO por él" in self_tools._voice_status())
+import cambios  # noqa: E402
+import engine  # noqa: E402
+engine.SIN_VOZ = v.por_que_muda
+check("she knows it without looking, and her version", f"versión {cambios.RUNNING}, ahora sin voz (el usuario apagó" in engine.de_ella(), engine.de_ella())
 s.set_active(True)
 check("on again", v.enabled() and cortes == [1])
+check("with a voice, nothing is said about it", engine.de_ella() == f"; tú: versión {cambios.RUNNING}", engine.de_ella())
+v._quota.update(sin=402, until={v.cfg()[1]: 9e12})
+check("out of credit: she knows why", "sin saldo en Gemini" in engine.de_ella(), engine.de_ella())
 print(f"FAILS: {mal}")
 sys.stdout.flush()
 os._exit(bool(mal))
