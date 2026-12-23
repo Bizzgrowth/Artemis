@@ -5,12 +5,6 @@
   if (window.__auraBridge) return;
   window.__auraBridge = true;
   const B = (typeof browser !== "undefined" && browser.runtime) ? browser : chrome;  // browser.* / chrome.* shim
-<<<<<<< windows
-  const DOC = Math.random().toString(36).slice(2, 10);
-  const map = new Map();      // number -> WeakRef(element) | {url, k, ref?}
-  const ids = new WeakMap();  // element -> number
-  let next = 1;
-=======
   // Brave's extension process dies now and then (downloading) and only its alarm, up to 30 s later, brings it back:
   // an open page notices at once and wakes it. More and more slowly if it does not hold; never again if it was updated.
   let espera = 100;
@@ -25,21 +19,24 @@
     } catch (e) { /* the extension was updated: this page keeps the old script */ }
   };
   if (window.top === window) hilo();
-  let map = new Map();      // number -> WeakRef(element)
+  const DOC = Math.random().toString(36).slice(2, 10);
+  let map = new Map();      // number -> WeakRef(element) | {url, k, ref?}
   let ids = new WeakMap();  // element -> number
   let next = 1, base = 0;   // base: 1000, 2000… in a frame inside the page (background.js says which)
   const desc = new Map();   // number -> {ro, nm}: what it was when it was told (a list recycles its rows)
   const shown = new Map();  // number -> its line, as last told
   let said = new Set(), lastDlg = "";
->>>>>>> linux_1.5.0
   const MAXEL = 55;
-
   const norm = s => (s || "").replace(/\s+/g, " ").trim();
   const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
-  const fold = s => norm(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const fold = s => norm(String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[“”"'«»‹›.,:;!¡¿?()\[\]…]/g, " "));
   const yes = v => /^(si|sí|true|1|yes|x|marcar|marcado|activar|on)$/i.test(String(v === undefined || v === null ? "" : v).trim());
   const no = v => /^(no|false|0|desmarcar|desmarcado|desactivar|off|quitar)$/i.test(String(v === undefined || v === null ? "" : v).trim());
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // the clocks of a page nobody sees tick once a second (every wait of 40 ms became 1 s): there the extension counts the time
+  const sleep = ms => new Promise(r => {
+    setTimeout(r, ms);
+    if (document.hidden) try { B.runtime.sendMessage({ auraEspera: Math.max(ms, 1) }).then(r, () => {}); } catch (e) { /* the page's own clock */ }
+  });
   const winOf = el => (el && el.ownerDocument && el.ownerDocument.defaultView) || window;
   const cssOf = el => winOf(el).getComputedStyle(el);
   const isVisible = el => {
@@ -103,10 +100,49 @@
     '[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],' +
     '[role=combobox],[role=textbox],[role=searchbox],[role=slider],[role=spinbutton],[onclick],[tabindex]:not([tabindex="-1"]),' +
     '[role=row][tabindex],[role=row][aria-selected],[role=treeitem],[role=gridcell][tabindex],[role=listitem][tabindex],tr[tabindex],[ondblclick]';
-<<<<<<< windows
   const FIELD = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]),select,textarea,' +
     '[contenteditable=""],[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox],[role=checkbox],[role=radio],' +
     '[role=switch],[role=spinbutton],[role=slider],[role=listbox],[role=radiogroup]';
+  // ---- web components and same-origin frames: roots() above holds the document, every shadow root (closed ones too)
+  // and the readable frames; these helpers cross all of them (querySelectorAll, contains and closest do not)
+  const shadow = el => el.shadowRoot || (el.tagName && el.tagName.includes("-") ? closedRoot(el) : null);
+  const holds = within;  // holds(a, b): b is inside a
+  const near = (el, sel) => { for (let n = el; n; n = up(n)) if (n.matches && n.matches(sel)) return n; return null; };
+  function qall(sel, inside) {  // every match, or the ones inside an element (its own shadow trees and frames too)
+    if (!inside) return deepAll(sel);
+    const out = [...inside.querySelectorAll(sel)];
+    for (const r of roots()) {
+      if (r !== document && within(inside, r.host || (r.defaultView && r.defaultView.frameElement) || r)) { try { out.push(...r.querySelectorAll(sel)); } catch (e) { /* ignore */ } }
+    }
+    return out;
+  }
+  // what is under a point of el's own window: down into shadow trees, as the pointer sees it
+  function pointAt(el, x, y) {
+    let e = null, s;
+    try { e = (el && el.ownerDocument || document).elementFromPoint(x, y); } catch (x2) { return null; }
+    while (e && (s = shadow(e))) { const i = s.elementFromPoint ? s.elementFromPoint(x, y) : null; if (!i || i === e) break; e = i; }
+    return e;
+  }
+  function focused() {
+    let e = document.activeElement, s;
+    while (e && (s = shadow(e)) && s.activeElement) e = s.activeElement;
+    return e || document.body;
+  }
+  // things made clickable only by a script (a div with a listener): the hand pointer is what tells a person
+  function hands(inside) {
+    const out = []; let seen = 0;
+    for (const el of qall("div,span,li,td,p,i,img,svg,label,h2,h3,h4", inside)) {
+      if (seen++ > 5000) break;
+      const b = absRect(el);
+      if (b.width < 8 || b.height < 8 || !inView(b) || b.width * b.height > 0.5 * innerWidth * innerHeight) continue;
+      if (cssOf(el).cursor !== "pointer") continue;
+      const pa = el.parentElement;
+      if (pa && cssOf(pa).cursor === "pointer") continue;
+      if (near(el, SEL) || el.querySelector(SEL)) continue;
+      out.push(el);
+    }
+    return out;
+  }
   const DLG = 'dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]';
 
   // text right before a field that has no label of its own («Email» in a div, then the input)
@@ -123,60 +159,6 @@
     }
     return "";
   }
-  // own = only the element's own name (no row text): what matching by text compares
-  function name(el, own) {
-=======
-  // ---- web components: their inside is a shadow tree that querySelectorAll, contains and closest do not cross
-  const shadow = el => {
-    if (el.shadowRoot) return el.shadowRoot;
-    if (!el.tagName || !el.tagName.includes("-")) return null;
-    try { return (typeof chrome !== "undefined" && chrome.dom && chrome.dom.openOrClosedShadowRoot ? chrome.dom.openOrClosedShadowRoot(el) : el.openOrClosedShadowRoot) || null; }
-    catch (e) { return null; }
-  };
-  let rootsAt = 0, rootsL = [document];
-  function roots() {
-    if (performance.now() - rootsAt < 150) return rootsL;
-    const out = [document];
-    for (let i = 0; i < out.length && out.length < 500; i++)
-      for (const el of out[i].querySelectorAll("*")) { const s = shadow(el); if (s) out.push(s); }
-    rootsAt = performance.now();
-    return rootsL = out;
-  }
-  const up = n => n.parentNode || n.host || null;
-  const holds = (a, b) => { for (let n = b; n; n = up(n)) if (n === a) return true; return false; };
-  const near = (el, sel) => { for (let n = el; n; n = up(n)) if (n.matches && n.matches(sel)) return n; return null; };
-  function qall(sel, within) {
-    const rs = roots(), out = [...(within || document).querySelectorAll(sel)];
-    for (let i = 1; i < rs.length; i++) if (!within || holds(within, rs[i])) out.push(...rs[i].querySelectorAll(sel));
-    return out;
-  }
-  function pointAt(x, y) {
-    let e = document.elementFromPoint(x, y), s;
-    while (e && (s = shadow(e))) { const i = s.elementFromPoint(x, y); if (!i || i === e) break; e = i; }
-    return e;
-  }
-  function focused() {
-    let e = document.activeElement, s;
-    while (e && (s = shadow(e)) && s.activeElement) e = s.activeElement;
-    return e || document.body;
-  }
-  // things made clickable only by a script (a div with a listener): the hand pointer is what tells a person
-  function hands(within) {
-    const out = []; let seen = 0;
-    for (const el of qall("div,span,li,td,p,i,img,svg,label,h2,h3,h4", within)) {
-      if (seen++ > 5000) break;
-      const b = el.getBoundingClientRect();
-      if (b.width < 8 || b.height < 8 || !inView(b) || b.width * b.height > 0.5 * innerWidth * innerHeight) continue;
-      if (getComputedStyle(el).cursor !== "pointer") continue;
-      const pa = el.parentElement;
-      if (pa && getComputedStyle(pa).cursor === "pointer") continue;
-      if (near(el, SEL) || el.querySelector(SEL)) continue;
-      out.push(el);
-    }
-    return out;
-  }
-  const DLG = 'dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]';
-
   // the card of a control that its neighbour cards have too («Add to cart» under each product, «Delete» on each project):
   // the ancestor next to another one of its kind that holds a control saying the same. By structure: any layout or language
   function card(el) {
@@ -188,8 +170,8 @@
     }
     return null;
   }
-  function name(el) {
->>>>>>> linux_1.5.0
+  // own = only the element's own name (no row text): what matching by text compares
+  function name(el, own) {
     let n = el.getAttribute("aria-label");
     if (!n) {
       const lb = el.getAttribute("aria-labelledby");
@@ -202,58 +184,35 @@
     }
     if (!n && /^(FIELDSET)$/.test(el.tagName)) n = el.querySelector("legend")?.textContent || "";
     if (!n) n = el.tagName === "INPUT" && /^(button|submit|reset)$/i.test(el.type) ? el.value : "";
-<<<<<<< windows
     const field = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || /^(textbox|searchbox|combobox|listbox|spinbutton|slider|radiogroup)$/.test(el.getAttribute("role") || "");
     if (!n && !field) n = el.innerText || el.textContent || "";
-    if (!norm(n)) n = el.getAttribute("title") || el.getAttribute("alt") || el.querySelector?.("img[alt]")?.alt ||
-      el.querySelector?.("svg title")?.textContent || el.getAttribute("placeholder") || el.getAttribute("aria-placeholder") ||
-      (field ? nearText(el) : "") || el.getAttribute("name") || "";
-=======
-    if (!n) n = el.innerText || el.textContent || "";
-    else if (/^(BUTTON|A|DIV|SPAN)$/.test(el.tagName) && /^(button|link)$/.test(role(el))) {
+    else if (n && /^(BUTTON|A|DIV|SPAN)$/.test(el.tagName) && /^(button|link)$/.test(role(el))) {
       // its label for screen readers may hide what he sees written on it: «Contact info» is the header with the NAME of the
       // open chat, and not seeing it she wrote to another person (WhatsApp)
       const v = norm(el.innerText || "");
       if (v.length > 1 && v.length <= 60 && /[\p{L}\p{N}]{2}/u.test(v) && !/^[a-z]+(_[a-z]+)*$/.test(v) && !fold(n).includes(fold(v)) && !fold(v).includes(fold(n))) n = cut(norm(n), 30) + " · " + v;
     }
-    if (!norm(n)) n = el.getAttribute("title") || el.getAttribute("alt") || el.querySelector("img[alt]")?.alt ||
-      el.querySelector("svg title")?.textContent || el.getAttribute("placeholder") || el.getAttribute("name") || "";
->>>>>>> linux_1.5.0
+    if (!norm(n)) n = el.getAttribute("title") || el.getAttribute("alt") || el.querySelector?.("img[alt]")?.alt ||
+      el.querySelector?.("svg title")?.textContent || el.getAttribute("placeholder") || el.getAttribute("aria-placeholder") ||
+      (field ? nearText(el) : "") || el.getAttribute("name") || "";
     n = norm(n);
     const ro = role(el), listy = /^(row|listitem|option|treeitem|gridcell)$/.test(ro);
     // a row of a list (a mail, a file): its end usually holds the time, which tells the newest one apart
-<<<<<<< windows
     if (listy && n.length > 90) n = n.slice(0, 72) + " … " + n.slice(-14);
     else n = cut(n, listy ? 90 : 48);
-    // a control repeated on every row of a table («Seleccionar fila», «Ver», «Más acciones») says nothing alone: its
-    // row goes in its name, so each one is told apart and all are listed (Linux 20/12 20:16: she ticked the wrong row)
+    // a control repeated on every row of a table or card («Seleccionar fila», «Ver», «Add to cart») says nothing alone:
+    // its row goes in its name, so each one is told apart and all are listed (20/12 20:16: she ticked the wrong row)
     if (!own && /^(checkbox|radio|switch|button|menuitem)$/.test(ro) && !/^(TD|TH)$/.test(el.tagName)) {  // a cell is the row itself
       const rt = rowText(el, n);
       if (rt) n = (n ? n + " · " : "") + rt;
-=======
-    if (n.length > 90 && /^(row|listitem|option|treeitem|gridcell)$/.test(role(el))) n = n.slice(0, 72) + " … " + n.slice(-14);
-    else n = cut(n, /^(row|listitem|option|treeitem|gridcell)$/.test(role(el)) ? 90 : 48);
-    // a control repeated on every row of a table («Seleccionar fila», «Más acciones») says nothing alone: add its
-    // row, so each one is told apart (she ticked BidStimate for «My First Project», and repeated
-    // names beyond two were not even listed)
-    const ro = role(el);
-    if (/^(checkbox|radio|switch|button|menuitem)$/.test(ro)) {
-      const row = el.closest('tr,[role=row],li,[role=listitem]') || card(el);
-      if (row && row !== el) {
-        let rt = norm(row.innerText || "");
-        if (n && rt.startsWith(n)) rt = norm(rt.slice(n.length));
-        else if (n && rt.endsWith(n)) rt = norm(rt.slice(0, -n.length));
-        if (rt && rt !== n) n = (n ? n + " · " : "") + cut(rt, 40);
-      }
->>>>>>> linux_1.5.0
     }
     return n;
   }
-  // the text of the table row / list item an element sits in, minus the element's own name (cached briefly: innerText
-  // costs a layout and a read asks for many names)
+  // the text of the table row / list item / card an element sits in, minus the element's own name (cached briefly:
+  // innerText costs a layout and a read asks for many names)
   const rowCache = new WeakMap();
   function rowText(el, own) {
-    const row = el.closest("tr,[role=row],li,[role=listitem]");
+    const row = el.closest("tr,[role=row],li,[role=listitem]") || card(el);
     if (!row || row === el) return "";
     let c = rowCache.get(row);
     if (!c || Date.now() - c.t > 400) { c = { t: Date.now(), s: norm(row.innerText || "") }; rowCache.set(row, c); }
@@ -305,21 +264,22 @@
     }
     return f;
   }
-  // a field whose value is never read back: password, one-time code, card data (also a plain text box named like one)
+  // a field whose value is never read back: password, one-time code (also one split over one-character boxes), card data
+  // (also a plain text box named like one)
   const secret = el => el.type === "password" || facts(el).some(f => /^(pw|otp|pago)$/.test(f)) ||
-    /cvv|cvc|csc\b|card.?num|cc.?num|security.?code/i.test((el.name || "") + " " + (el.id || ""));
+    /cvv|cvc|csc\b|card.?num|cc.?num|security.?code/i.test((el.name || "") + " " + (el.id || "")) ||
+    (el.tagName === "INPUT" && el.maxLength === 1 && codeBoxes(el).length >= 4);
   const formFacts = form => [...(form.querySelector(PW) ? ["login"] : []), ...(form.querySelector(CC) ? ["pago"] : [])];
   // rows/cells/items that are selected by one click and opened by a double click (file lists, tables, mail rows)
   const opensOnDbl = el => /^(row|gridcell|cell|option|treeitem|listitem|item)$/.test(role(el)) || el.hasAttribute("ondblclick") ||
     (el.tagName === "LI" && el.hasAttribute("tabindex")) || (el.hasAttribute("aria-selected") && !/^(tab|button|link)$/.test(role(el)));
-<<<<<<< windows
   const TYPED = /^(email|number|date|datetime-local|time|month|week|tel|url|search|password|range|color)$/;
   function shownValue(el) {
     if (el.tagName === "SELECT") return [...el.selectedOptions].map(o => norm(o.text)).join(", ");
     if (el.value !== undefined && el.tagName !== "BUTTON") return el.value;
     if (el.isContentEditable) return el.textContent;
     return el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow") || "";
-=======
+  }
   const options = (el, cap) => {  // a list he would have to open to see: what can be chosen in it
     const o = [...el.options].map(x => cut(norm(x.text), 24)).filter(Boolean); let s = "", i = 0;
     for (; i < o.length && s.length + o[i].length < cap; i++) s += (s ? "|" : "") + o[i];
@@ -338,7 +298,6 @@
       for (const h of hs) { const t = norm((h.innerText || "").split("\n").find(x => norm(x).length > 1)); if (t) return cut(t, 40); }
     }
     return "";
->>>>>>> linux_1.5.0
   }
   function line(el, tag) {
     const n = reg(el), ro = role(el);
@@ -347,7 +306,6 @@
     const nm = name(el);
     desc.set(n, { ro, nm });
     if (nm) s += ' "' + nm + '"';
-<<<<<<< windows
     let hid = "";
     if (/^(input|select|textbox|combobox|searchbox|spinbutton|slider)$/.test(ro)) {
       const v = shownValue(el);
@@ -355,19 +313,10 @@
       // goes after the facts ([pw]...), which Aura reads from the part before « =»
       if (v && secret(el)) hid = " =(oculto)";
       else if (v) s += " =" + JSON.stringify(cut(norm(v), 30));
-      if (el.tagName === "SELECT") s += " (" + el.options.length + " opciones)";
-    }
-    if (el.checked || el.getAttribute("aria-checked") === "true") s += " [x]";
-=======
-    if (ro === "input" || ro === "select" || ro === "textbox" || ro === "combobox") {
-      const v = el.tagName === "SELECT" ? [...el.selectedOptions].map(o => o.text).join(", ") : el.value !== undefined ? el.value : (el.isContentEditable ? el.textContent : "");
-      // a password, a code or a card value never leaves the page, not even when the field is of plain text
-      if (v) s += facts(el).length || /cvv|cvc|card.?num/i.test((el.name || "") + " " + el.id) ? " =(oculto)" : " =" + JSON.stringify(cut(norm(v), 30));
       if (el.tagName === "SELECT") s += " " + options(el, 90);
     }
     const pn = panel(el); if (pn) s += " en «" + pn + "»";
-    if (el.checked) s += " [x]";
->>>>>>> linux_1.5.0
+    if (el.checked || el.getAttribute("aria-checked") === "true") s += " [x]";
     if (el.disabled || el.getAttribute("aria-disabled") === "true") s += " (off)";
     if (el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-expanded") === "true") s += " [on]";
     if (el.required || el.getAttribute("aria-required") === "true") s += " [req]";
@@ -375,11 +324,7 @@
     if (opensOnDbl(el)) s += " [dbl]";
     return s + hid + (tag || "");
   }
-<<<<<<< windows
   const openDialogs = () => deepAll(DLG).filter(isVisible);
-=======
-  const openDialogs = () => qall(DLG).filter(isVisible);
->>>>>>> linux_1.5.0
   // modal = the page behind it must not be touched: aria-modal / :modal, or a dialog that covers a good part of the view
   function isModal(d) {
     if (d.getAttribute("aria-modal") === "true") return true;
@@ -390,73 +335,56 @@
   const dlgTitle = d => cut(norm(d.getAttribute("aria-label") || d.querySelector("h1,h2,h3,[role=heading]")?.textContent || ""), 60);
   const topDialog = () => { const dl = openDialogs(); return dl.length ? dl[dl.length - 1] : null; };
 
-<<<<<<< windows
   // visible text in reading order: headings «## x», table rows «a | b | c», the rest joined
   const HEAD = "h1,h2,h3,h4,h5,h6,[role=heading]", ROW = "tr,[role=row]", CELL = "td,th,[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]";
   const level = h => Number((/^H(\d)$/.exec(h.tagName) || [])[1] || h.getAttribute("aria-level") || 2);
-  function textIn(root, cap, all) {
+  // visible text in reading order, in pieces: headings «## x» and table rows «a | b | c» are pieces of their own (marked
+  // with line breaks), every other bit of text is one piece. all: also what is off screen
+  function segs(root, cap, all) {
     const out = []; let len = 0, seen = 0, cur = "", head = null, row = null, cell = null;
-    const flush = () => { const t = norm(cur); if (t && t !== "#") { out.push(t); len += t.length + 1; } cur = ""; };
+    const flush = () => { const t = norm(cur); if (t && t !== "#") { out.push("\n" + t + "\n"); len += t.length + 1; } cur = ""; };
     const okp = new Map();
     const docs = [root, ...roots().filter(r => r !== document && within(root, r.host || (r.defaultView && r.defaultView.frameElement) || r))];
     for (const r0 of docs) {
       const w = (r0.ownerDocument || r0).createTreeWalker(r0.body || r0, NodeFilter.SHOW_TEXT, {
-        acceptNode: n => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(n.parentElement?.tagName || "SCRIPT") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+        acceptNode: n => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(n.parentElement?.tagName || (r0 === root ? "SCRIPT" : "")) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
       let n;
       while ((n = w.nextNode()) && len + cur.length < cap && seen++ < 8000) {
         const t = norm(n.nodeValue);
         if (t.length < 1 || (t.length < 2 && !/[\d$€%]/.test(t))) continue;
-        const p = n.parentElement;
+        const p = n.parentElement || r0.host;
+        if (!p) continue;
         let ok = okp.get(p);
         if (ok === undefined) { const rr = absRect(p); ok = rr.width > 0 && rr.height > 0 && (all || inView(rr)) && isVisible(p); okp.set(p, ok); }
         if (!ok) continue;
         const h = p.closest(HEAD), rw = h ? null : p.closest(ROW), c = rw ? p.closest(CELL) : null;
         if (h) {
           if (h !== head) { flush(); head = h; row = null; cur = "#".repeat(Math.min(level(h), 4)) + " "; }
+          cur += t + " ";
         } else if (rw) {
           if (rw !== row) { flush(); row = rw; head = null; cell = c; }
           else if (c !== cell) { cur += " | "; cell = c; }
-        } else if (head || row) { flush(); head = row = null; }
-        cur += t + " ";
+          cur += t + " ";
+        } else {
+          if (head || row) { flush(); head = row = null; }
+          out.push(t); len += t.length + 1;
+        }
       }
-      flush();
-    }
-    return cut(out.join("\n"), cap);
-=======
-  function segs(root, cap) {
-    const out = []; let len = 0, seen = 0;
-    const okp = new Map();
-    for (const rt of [root, ...roots().slice(1).filter(x => holds(root, x))]) {
-      const w = document.createTreeWalker(rt, NodeFilter.SHOW_TEXT, {
-        acceptNode: n => /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(n.parentElement?.tagName || (rt === root ? "SCRIPT" : "")) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
-      let n;
-      while ((n = w.nextNode()) && len < cap && seen++ < 6000) {
-        const t = norm(n.nodeValue);
-        if (t.length < 2) continue;
-        const p = n.parentElement || rt.host;
-        let ok = okp.get(p);
-        if (ok === undefined) { const r = p.getBoundingClientRect(); ok = r.width > 0 && r.height > 0 && inView(r) && isVisible(p); okp.set(p, ok); }
-        if (!ok) continue;
-        out.push(t); len += t.length + 1;
-      }
+      flush(); head = row = null;
     }
     return out;
->>>>>>> linux_1.5.0
   }
+  // the pieces as text: headings and rows on their own lines, the rest joined
+  const segText = a => a.join(" ").replace(/ *\n */g, "\n").replace(/\n{2,}/g, "\n").trim();
 
   const NAMED = /^(input|select|textbox|combobox|checkbox|radio|switch|slider|searchbox|file|spinbutton)$/;
   // viewport order: row by row (10 px rows), left to right
   const byView = (a, b) => (Math.round(a.r.top / 10) - Math.round(b.r.top / 10)) || (a.r.left - b.r.left);
 
   // numbered lines for a list of elements; icons without a name and repeated lines are dropped
-<<<<<<< windows
   function lines(els, tag, budget, max) {
-    const seen = new Map(), out = [], cnt = new Map(); let used = 0;
+    const seen = new Map(), out = [], cnt = new Map(), inc = new Set(); let used = 0;
     for (const el of els.slice(0, 200)) { const k = name(el); if (k) cnt.set(k, (cnt.get(k) || 0) + 1); }
-=======
-  function lines(els, tag, budget) {
-    const seen = new Map(), out = [], inc = new Set(); let used = 0;
->>>>>>> linux_1.5.0
     for (const el of els) {
       if (out.length >= (max || MAXEL)) break;
       const ro = role(el), nm = name(el);
@@ -474,7 +402,7 @@
     // so she clicked messages and chats looking for it, replied in threads and wrote in other people's chats)
     let extra = 0;
     for (const el of els) {
-      if (extra >= 4) break;
+      if (extra >= 4 || max) break;
       if (inc.has(el) || !isField(el) || el.disabled) continue;
       const ln = line(el, tag);
       out.push(ln); used += ln.length + 1; extra++;
@@ -482,25 +410,14 @@
     return { out, used };
   }
 
-<<<<<<< windows
-  const controlsOf = d => deepAll(SEL).filter(el => within(d, el) && isVisible(el)).map(el => ({ el, r: absRect(el) })).sort(byView).map(x => x.el);
-
-  function read(a) {
-    if (a.en) return find(a);
-    const top = topDialog();
-=======
-  function controlsOf(d) {
-    return [...qall(SEL, d), ...hands(d)].filter(isVisible).map(el => ({ el, r: el.getBoundingClientRect() })).sort(byView).map(x => x.el);
-  }
+  const controlsOf = d => [...qall(SEL, d), ...hands(d)].filter(isVisible).map(el => ({ el, r: absRect(el) })).sort(byView).map(x => x.el);
 
   const num = ln => Number(/^\d+/.exec(ln)[0]);
   const forget = () => { map = new Map(); ids = new WeakMap(); next = 1; desc.clear(); shown.clear(); said = new Set(); };
   // the page as it is now. cap: characters for controls and for text
   function compose(capC, capT) {
-    rootsAt = 0;
-    const dl = openDialogs();
-    const top = dl.length ? dl[dl.length - 1] : null;
->>>>>>> linux_1.5.0
+    rootsCache = null;
+    const top = topDialog();
     const modal = !!top && isModal(top);
     const sy = scrollY, mh = document.documentElement.scrollHeight;
     const c = { top, dlg: top ? "DIALOGO abierto: " + dlgTitle(top) : "", ctl: [], notes: [], segs: [] };
@@ -511,40 +428,30 @@
       const d = lines(controlsOf(top), " @dialogo", Math.min(1800, capC));
       c.ctl.push(...d.out); used += d.used + 30;
     }
-<<<<<<< windows
-    let bg = [], offscreen = 0;
-    for (const el of deepAll(SEL)) {
-      if (!isVisible(el) || el.closest("[inert]") || (top && within(top, el))) continue;
-      const r = absRect(el);
-=======
     const bg = []; let offscreen = 0;
     c.frames = [];
-    for (const el of qall(SEL)) {
-      if (!isVisible(el) || near(el, "[inert]") || (top && holds(top, el))) continue;
-      const r = el.getBoundingClientRect();
->>>>>>> linux_1.5.0
+    for (const el of deepAll(SEL)) {
+      if (!isVisible(el) || near(el, "[inert]") || (top && within(top, el))) continue;
+      const r = absRect(el);
       if (inView(r)) bg.push({ el, r }); else offscreen++;
     }
     if (modal) {
       c.notes.push("FONDO inerte: " + bg.length + " controles tapados por el dialogo; no los pulses. Usa los del dialogo (Escape lo cierra).");
       used += 110;
     } else {
-      for (const el of hands()) if (!top || !holds(top, el)) bg.push({ el, r: el.getBoundingClientRect() });
+      for (const el of hands()) if (!top || !within(top, el)) bg.push({ el, r: absRect(el) });
       bg.sort(byView);
-<<<<<<< windows
-      const b = lines(bg.map(x => x.el), "", 2700 - used);
-      L.push(...b.out); used += b.used;
-      if (offscreen) L.push("(+" + offscreen + " fuera de pantalla: desplaza o leer en=texto)");
-=======
       const b = lines(bg.map(x => x.el), "", capC - used);
       c.ctl.push(...b.out); used += b.used;
-      if (offscreen) c.notes.push("(+" + offscreen + " fuera de pantalla: desplaza)");
->>>>>>> linux_1.5.0
+      if (offscreen) c.notes.push("(+" + offscreen + " fuera de pantalla: desplaza o leer en=texto)");
     }
-    // pages inside the page: background.js reads the big ones and the ones in a dialog or a form
+    // pages inside the page of another site (the ones of this site are read above, as part of the page): background.js
+    // reads the big ones and the ones in a dialog or a form
     for (const f of qall("iframe")) {
+      let mine = false;
+      try { mine = !!(f.contentDocument && f.contentDocument.documentElement); } catch (e) { /* another site */ }
       const r = f.getBoundingClientRect();
-      if (!isVisible(f) || !inView(r) || (modal && !holds(top, f))) continue;
+      if (mine || !isVisible(f) || !inView(r) || (modal && !within(top, f))) continue;
       if (r.width * r.height >= 0.08 * innerWidth * innerHeight || (r.width > 120 && r.height > 24 && (near(f, "form") || near(f, DLG))))
         c.frames.push({ w: Math.round(f.clientWidth), h: Math.round(f.clientHeight), url: f.src || "" });
     }
@@ -553,25 +460,30 @@
     c.room = room;
     return c;
   }
-  function read(a) {
+  function readPage(a) {
     if (a && a.base) base = a.base;
     if (next > 850) forget(); else shown.clear();  // a number stays with its element from one reading to the next
     const c = compose(a && a.capC || 2700, a && a.capT || 1300);
     const L = [c.head];
     if (c.dlg) L.push(c.dlg);
     L.push(...c.ctl, ...c.notes);
-    if (c.segs.length) L.push("TEXTO: " + cut(c.segs.join(" "), c.room));
+    if (c.segs.length) L.push("TEXTO: " + cut(segText(c.segs), c.room));
     for (const ln of c.ctl) shown.set(num(ln), ln);
     said = new Set(c.segs); lastDlg = c.dlg;
-    return { text: L.join("\n"), full: true, frames: c.frames };
+    return { text: L.join("\n"), full: true, frames: c.frames, doc: DOC };
+  }
+  // leer; with en=: that text or control anywhere on the page (waiting for it), not the whole page
+  async function read(a) {
+    if (a && a.en) return { ...(await lookFor(a)), doc: DOC };
+    return readPage(a);
   }
   // after an action: only what is new or changed; the whole page when it is another one or a dialog opened or closed
   function view(a) {
     if (a.base) base = a.base;
-    if (a.full || !shown.size || next > 900) return read({ capC: 2100, capT: 800, ...a });
+    if (a.full || !shown.size || next > 900) return readPage({ capC: 2100, capT: 800, ...a });
     const c = compose(2700, 1300);
     const news = c.ctl.filter(ln => shown.get(num(ln)) !== ln);
-    if (c.dlg !== lastDlg || (c.ctl.length > 6 && news.length > 0.6 * c.ctl.length)) return read({ capC: 2100, capT: 800, ...a });
+    if (c.dlg !== lastDlg || (c.ctl.length > 6 && news.length > 0.6 * c.ctl.length)) return readPage({ capC: 2100, capT: 800, ...a });
     const L = []; let used = 0, left = 0;
     for (const ln of news) {
       if (used + ln.length > (a.cap || 900)) { left++; continue; }
@@ -580,11 +492,10 @@
     if (left) L.push("(+" + left + " cambios más: leer)");
     const fresh = c.segs.filter(x => !said.has(x));
     said = new Set(c.segs);
-    if (fresh.length) L.push("TEXTO nuevo: " + cut(fresh.join(" "), 450));
-    return { text: L.join("\n"), full: false, frames: [] };
+    if (fresh.length) L.push("TEXTO nuevo: " + cut(segText(fresh), 450));
+    return { text: L.join("\n"), full: false, frames: [], doc: DOC };
   }
 
-<<<<<<< windows
   // ---- finding by visible text or label (anywhere on the page, not only on screen)
   // q as a whole word (a boundary is only asked where q itself starts/ends with a letter or digit: «rx:» matches «rx:bogota»)
   const wordRx = q => new RegExp((/^[a-z0-9]/.test(q) ? "(^|[^a-z0-9])" : "") + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
@@ -656,7 +567,7 @@
     return top1.el;
   }
   // leer en=: matching controls and text anywhere on the page; waits up to 8 s for it to appear
-  async function find(a) {
+  async function lookFor(a) {
     const until = Date.now() + Math.min(Number(a.espera) || 8000, 15000);
     let r;
     for (;;) { r = search(a.en); if (r.hits || Date.now() > until) break; await sleep(150); }
@@ -706,34 +617,6 @@
     return { text: cut(L.join("\n"), 2600), hits: ls.length + snips.length };
   }
 
-  // ---- which element an action is for: n (from a read) or en (visible text / label)
-  function byNum(a) {
-    if (a._doc && a._doc !== DOC) throw new Error("la página es otra desde tu lectura (navegó o se recargó): lee de nuevo o usa en=texto");
-    const n = Number(a.n);
-    const v = map.get(n), el = v ? (v.deref ? v.deref() : v.ref && v.ref.deref()) : null;
-    if (!el || !el.isConnected) throw new Error("elemento " + n + " ya no existe: vuelve a leer");
-    return el;
-  }
-  // sensitive elements (password, card, login/payment submit) are only touched when Aura already knew it (its approval
-  // depends on it): otherwise the reply carries the element's line and she repeats the call with n
-  function target(a, kind) {
-    let el, note = "";
-    if (a.n !== undefined && a.n !== null && a.n !== "") {
-      el = byNum(a);
-      if (a._lab !== undefined && a._lab !== null && a._lab !== name(el)) {
-        if (a._role && a._role !== role(el)) throw new Error("el elemento " + a.n + " ya no es «" + a._lab + "», ahora es:\n" + line(el) + "\nlee de nuevo");
-        note = " (ahora se llama «" + name(el) + "»)";
-      }
-    } else if (a.en) el = best(a.en, kind);
-    else throw new Error("falta n (de leer) o en (texto visible o etiqueta)");
-    const known = String(a._known || "").split(",");
-    const sens = facts(el).filter(f => SENS.test(f) && !known.includes(f));
-    if (sens.length) throw new Error("es un dato sensible (" + sens.join(", ") + "): repite con su n para pedir permiso.\n" + line(el));
-    return { el, note };
-  }
-
-=======
-  const fold = s => norm(String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[“”"'«»‹›.,:;!¡¿?()\[\]…]/g, " "));
   // «Delete · Project A» and «Delete · Project B» are two things although they begin alike
   const same = (x, y) => {
     if (fold(x).slice(0, 24) !== fold(y).slice(0, 24)) return false;
@@ -742,8 +625,10 @@
   };
   const ROWISH = /^(row|listitem|option|treeitem|gridcell|link|menuitem|tab)$/;
   // the element of a number. A page draws itself again (new nodes, recycled rows): the number follows the thing it
-  // named when it was told (`esp`: the name the caller knows), and never lands on something else
+  // named when it was told (`esp`: the name the caller knows), and never lands on something else. A number of another
+  // page (it navigated or reloaded since the reading) is refused: "gone:" asks the background for the page as it is now
   function byNum(a) {
+    if (a._doc && a._doc !== DOC) throw new Error("gone: la página es otra desde tu lectura (navegó o se recargó)");
     const n = Number(a.n), v = map.get(n), d0 = desc.get(n);
     const el = v ? (v.deref ? v.deref() : v.ref && v.ref.deref()) : null;
     const live = !!el && el.isConnected;
@@ -760,6 +645,21 @@
     }
     if (live) return el;
     throw new Error("gone: el elemento " + n + (d && d.nm ? " («" + cut(d.nm, 40) + "»)" : "") + " ya no existe");
+  }
+  // n (from a reading) or en (visible text / label). Sensitive elements (password, card, login/payment submit) are only
+  // touched when Aura already knew it (its approval depends on it: _known, the facts she read on its line); otherwise
+  // the reply carries the element's line and she repeats the call with n
+  function target(a, kind) {
+    let el;
+    if (a.n !== undefined && a.n !== null && a.n !== "") el = byNum(a);
+    else if (a.en) el = best(a.en, kind);
+    else throw new Error("falta n (de leer) o en (texto visible o etiqueta)");
+    if (a._known !== undefined || a.en) {
+      const known = String(a._known || "").split(",");
+      const sens = facts(el).filter(f => SENS.test(f) && !known.includes(f));
+      if (sens.length) throw new Error("es un dato sensible (" + sens.join(", ") + "): repite con su n para pedir permiso.\n" + line(el));
+    }
+    return { el, note: "" };
   }
   // an element by what it says on screen: {n, line} when only one fits, else the ones that could be
   function find(a) {
@@ -799,12 +699,6 @@
     const q = fold(a.q);
     return { yes: qall(SEL).some(e => isVisible(e) && fold(name(e)).includes(q)) || fold(segs(document.body, 40000).join(" ")).includes(q) };
   }
-  // the clocks of a page nobody sees tick once a second (every wait of 40 ms became 1 s): there the extension counts the time
-  const sleep = ms => new Promise(r => {
-    setTimeout(r, ms);
-    if (document.hidden) try { B.runtime.sendMessage({ auraEspera: Math.max(ms, 1) }).then(r, () => {}); } catch (e) { /* the page's own clock */ }
-  });
->>>>>>> linux_1.5.0
   function fire(el, type, init, C, bubbles) {
     el.dispatchEvent(new (C || MouseEvent)(type, { bubbles: bubbles !== false, cancelable: true, composed: true, view: winOf(el), ...init }));
   }
@@ -813,25 +707,14 @@
     return [Math.round(Math.min(Math.max(r.left + r.width / 2, 1), w.innerWidth - 1)),
             Math.round(Math.min(Math.max(r.top + r.height / 2, 1), w.innerHeight - 1))];
   }
-  const pointAt = (el, x, y) => { const r = el.getRootNode && el.getRootNode(); try { return (r && r.elementFromPoint ? r : el.ownerDocument).elementFromPoint(x, y); } catch (e) { return null; } };
   // the modal (if any) that keeps this element from receiving the click
   function blockedBy(el) {
-<<<<<<< windows
     const top = topDialog();
     if (top && !within(top, el) && isModal(top)) return top;
     const [x, y] = center(el), h = pointAt(el, x, y);
     if (h && !(within(el, h) || within(h, el))) {
       const d = h.closest(DLG);
       if (d && !within(d, el)) return d;
-=======
-    const dl = openDialogs();
-    const top = dl.length ? dl[dl.length - 1] : null;
-    if (top && !holds(top, el) && isModal(top)) return top;
-    const [x, y] = center(el), h = pointAt(x, y);
-    if (h && !(holds(el, h) || holds(h, el))) {
-      const d = near(h, DLG);
-      if (d && !holds(d, el)) return d;
->>>>>>> linux_1.5.0
     }
     return null;
   }
@@ -844,13 +727,8 @@
         "Pulsa uno de sus botones: " + (ctl.join("; ") || "ninguno (prueba Escape)"));
     }
     const [x, y] = center(el);
-<<<<<<< windows
     let t = pointAt(el, x, y);
     if (!t || !(within(el, t) || within(t, el))) t = el;
-=======
-    let t = pointAt(x, y);
-    if (!t || !(holds(el, t) || holds(t, el))) t = el;
->>>>>>> linux_1.5.0
     const base = { clientX: x, clientY: y, screenX: x, screenY: y, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true };
     // hover first: menus and players that only react to the pointer arriving
     fire(t, "pointerover", base, PointerEvent); fire(t, "pointerenter", base, PointerEvent, false);
@@ -884,8 +762,7 @@
   });
   function pressOn(el, key) {  // Enter on the focused element: opens the selected row
     try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
-<<<<<<< windows
-    pressKey(el.ownerDocument.activeElement || el, key);
+    pressKey((el.ownerDocument === document ? focused() : el.ownerDocument.activeElement) || el, key);
   }
 
   // ---- what the page's own alert/confirm/prompt/window.open did during an action (the background hooks them in the
@@ -906,9 +783,6 @@
       }
     }
     return out.join("; ");
-=======
-    pressKey(focused() || el, key);
->>>>>>> linux_1.5.0
   }
 
   // DOM activity since the action: settle() (asked by the background) waits until it is quiet; added = new visible text
@@ -926,11 +800,7 @@
   }
   function watch() {
     if (cur) cur.obs.disconnect();
-<<<<<<< windows
-    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), added: [] };
-=======
-    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), busy: loading() };
->>>>>>> linux_1.5.0
+    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), added: [], busy: loading() };
     w.obs = new MutationObserver(ml => {
       let hit = false;
       for (const m of ml) {
@@ -944,11 +814,8 @@
       }
       if (hit) { w.last = Date.now(); w.muts++; }
     });
-<<<<<<< windows
-    w.obs.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "aria-modal", "hidden", "style", "class"] });
-=======
-    for (const rt of roots().slice(0, 80)) w.obs.observe(rt, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "aria-modal", "hidden"] });
->>>>>>> linux_1.5.0
+    // every root: a shadow tree's changes are not seen from the document
+    for (const rt of roots().slice(0, 80)) w.obs.observe(rt, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "aria-modal", "hidden", "style", "class"] });
     return w;
   }
   function addedText(w) {
@@ -978,18 +845,11 @@
           if ([...loading()].some(e => !w.busy.has(e))) return;
         }
         const fastOk = a.fast && w.muts === 0 && now - w.t0 >= 120;
-<<<<<<< windows
-        if (fastOk || (quiet >= a.quiet && document.readyState === "complete") || now - w.t0 >= a.max) {
-          clearInterval(iv); w.obs.disconnect(); if (cur === w) cur = null;
-          const top = topDialog();
-          res({ dialog: top ? dlgTitle(top) || "si" : "", muts: w.muts, added: a.fast === false ? "" : addedText(w), doc: DOC });
-=======
         if (fastOk || (quiet >= a.quiet && document.readyState === "complete") ||
           (a.loose && quiet >= 500 && now - w.t0 >= 600 && document.readyState !== "loading") || now - w.t0 >= a.max) {
           fin = true; w.obs.disconnect(); if (cur === w) cur = null;
-          const dl = openDialogs();
-          res({ dialog: dl.length ? dlgTitle(dl[dl.length - 1]) || "si" : "", muts: w.muts });
->>>>>>> linux_1.5.0
+          const top = topDialog();
+          res({ dialog: top ? dlgTitle(top) || "si" : "", muts: w.muts, added: a.fast === false ? "" : addedText(w), doc: DOC });
         }
       };
       (async () => { while (!fin) { await sleep(30); mira(); } })();
@@ -1006,21 +866,12 @@
     return null;
   };
   const snap = () => location.href + "|" + document.title;
-<<<<<<< windows
-  async function click(a) {
-    const { el, note } = target(a, "click");
-    const nm = name(el), t0 = Date.now(), s0 = snap(), h0 = hookLog.length;
-    const tag = el.tagName, rl = role(el), n = reg(el);
-    if (tag === "SELECT") throw new Error('"' + nm + '" es un desplegable: usa escribir n=' + n + " texto=<opción> (opciones: " + [...el.options].slice(0, 12).map(o => norm(o.text)).join(", ") + ")");
-    if (tag === "INPUT" && el.type === "file") throw new Error('"' + nm + '" es para adjuntar un archivo: usa subir n=' + n + " archivo=<ruta>");
-    const w = watch();
-=======
   // A click with the REAL mouse when the browser is in front («ya no clickea literalmente»): Aura asks where the
   // element is (aim), moves the pointer there, asks what is under it (under: only a trusted pointer event counts) and
   // clicks only when it is that element; then «landed» reports like a click. Anything else: the event click as before.
   let aimed = null;
   function aim(a) {
-    const el = byNum(a);
+    const { el } = target(a, "click");
     if (el.tagName === "SELECT") throw new Error("lista del navegador");  // its pop-up is outside the page and would stay open
     el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
     const blk = blockedBy(el);
@@ -1037,8 +888,8 @@
   }
   function under(a) {
     const st = aimed;
-    const on = !!st && st.el === byNum(a) && !!st.over && (holds(st.el, st.over) || holds(st.el, pointAt(...center(st.el))) && holds(st.over, st.el));
-    if (on) { st.t0 = Date.now(); st.s0 = snap(); st.w = watch(); }
+    const on = !!st && st.el === byNum(a) && !!st.over && (holds(st.el, st.over) || holds(st.el, pointAt(st.el, ...center(st.el))) && holds(st.over, st.el));
+    if (on) { st.t0 = Date.now(); st.s0 = snap(); st.w = watch(); st.h0 = hookLog.length; }
     else if (st) { st.off(); aimed = null; }
     return { on };
   }
@@ -1049,74 +900,51 @@
     return click(a, st);
   }
 
+  // pre: the real mouse already clicked (landed): only what it did is told
   async function click(a, pre) {
-    const el = pre ? pre.el : byNum(a), nm = name(el), t0 = pre ? pre.t0 : Date.now(), s0 = pre ? pre.s0 : snap();
+    const { el, note } = pre ? { el: pre.el, note: "" } : target(a, "click");
+    const nm = name(el), t0 = pre ? pre.t0 : Date.now(), s0 = pre ? pre.s0 : snap(), h0 = pre ? pre.h0 : hookLog.length;
+    const tag = el.tagName, rl = role(el), n = reg(el);
+    if (tag === "SELECT" && !pre) return { text: "«" + nm + "» es una lista " + options(el, 300) + ": elige con escribir n=" + n + " texto=la opción", label: nm, changed: false, hint: "aún no elegiste", doc: DOC };
+    if (tag === "INPUT" && el.type === "file" && !pre) throw new Error('"' + nm + '" es para adjuntar un archivo: usa subir n=' + n + " archivo=<ruta>");
     const w = pre ? pre.w : watch(), e0 = pre ? pre.e0 : stateOf(el);
-    if (el.tagName === "SELECT" && !pre) return { text: "«" + nm + "» es una lista " + options(el, 300) + ": elige con escribir n=" + a.n + " texto=la opción", label: nm, changed: false, hint: "aún no elegiste" };
     const modo = /^(derecho|encima)$/.test(String(a.modo || "")) ? a.modo : "";
     if (modo) {
       if (!pre) await realClick(el, false, modo);
       await sleep(250);
-      return { text: (modo === "derecho" ? "clic derecho en " : "puntero encima de ") + a.n + (nm ? ' "' + nm + '"' : ""), label: nm, changed: w.muts > 0, how: modo };
+      return { text: (modo === "derecho" ? "clic derecho en " : "puntero encima de ") + n + (nm ? ' "' + nm + '"' : ""), label: nm, changed: w.muts > 0, how: modo, doc: DOC };
     }
->>>>>>> linux_1.5.0
     const lk = linkOf(el);
     const plain = /^(BUTTON|INPUT|SELECT|TEXTAREA|A|SUMMARY)$/.test(tag) || /^(button|link|checkbox|radio|switch|tab|menuitem|combobox|textbox|searchbox|slider)$/.test(rl);
+    const moved = () => w.muts > 0 || snap() !== s0 || hookLog.length > h0;  // the page's own alert/confirm counts too
     const changed = async () => {
-<<<<<<< windows
-      await sleep(190);
-      return w.muts > 0 || snap() !== s0 || await outside(t0) || hookLog.length > h0;
-    };
-    const out = async (how, ch, hint) => {
-      const notes = await hookNotes(h0, a);
-      const st = /^(checkbox|radio|switch)$/.test(rl) ? ((el.checked || el.getAttribute("aria-checked") === "true") ? " → [x]" : " → [ ]") : "";
-      return { text: "clic en " + n + (nm ? ' "' + nm + '"' : "") + note + (how === "dblclick" && a.doble ? " (doble)" : "") + st + (notes ? "; " + notes : ""),
-        label: nm, changed: ch, how, hint, doc: DOC };
-    };
-    if (lk && lk.blank) {  // untrusted clicks cannot open pop-ups: the browser opens the tab
-=======
       await sleep(20);
       if (plain && stateOf(el) !== e0) return true;  // a row that got selected did not open: the next tries are for that
-      if (el.type === "radio" && el.checked) return false;  // it already was
+      if (el.type === "radio" && el.checked && !moved()) return false;  // it already was
       await sleep(170);
-      if (w.muts > 0 || snap() !== s0 || await outside(t0)) return true;
+      if (moved() || await outside(t0)) return true;
       if (!plain) return false;  // rows: the next try (their link, double click, Enter) is the wait
       // a button or link that asks its server first changes the page later («Página 3»): it is looked at up to 1.4 s
       for (let i = 0; i < 8; i++) {
         await sleep(150);
-        if (w.muts > 0 || snap() !== s0 || stateOf(el) !== e0) return true;
+        if (moved() || stateOf(el) !== e0) return true;
       }
       return outside(t0);
     };
-    const out = (how, ch, hint) => ({ text: "clic en " + a.n + (nm ? ' "' + nm + '"' : "") + (how === "dblclick" && a.doble ? " (doble)" : "") + (ticked(el) === null ? "" : ticked(el) ? " (marcado)" : " (sin marcar)"),
-      label: nm, changed: ch, how, hint });
+    const out = async (how, ch, hint) => {
+      const notes = await hookNotes(h0, a), tk = ticked(el);
+      return { text: "clic en " + n + (nm ? ' "' + nm + '"' : "") + note + (how === "dblclick" && a.doble ? " (doble)" : "") +
+        (tk === null ? "" : tk ? " (marcado)" : " (sin marcar)") + (notes ? "; " + notes : ""), label: nm, changed: ch, how, hint, doc: DOC };
+    };
     if (lk && lk.blank && !pre) {  // untrusted clicks cannot open pop-ups: the browser opens the tab
->>>>>>> linux_1.5.0
       const r = await B.runtime.sendMessage({ auraOpen: true, url: lk.url });
       return { ...(await out("href", true)), text: "enlace a pestaña nueva «" + cut(nm, 30) + "»" + (r && r.id ? "" : " (no se pudo)") };
     }
-<<<<<<< windows
-    const wantDouble = yes(a.doble), on0 = isOn(el);
-    await realClick(el, wantDouble);
+    const wantDouble = yes(a.doble);
+    if (!pre) await realClick(el, wantDouble);
     if (await changed()) return await out(wantDouble ? "dblclick" : "click", true);
     if (plain && !wantDouble) {  // buttons and links: never retried (a second press could toggle it back)
-      // one that asks its server first changes the page later («Página 3»): looked at up to 1.4 s more (not a box that
-      // just got ticked: its own state is the answer)
-      if (!(/^(checkbox|radio|switch)$/.test(rl) && isOn(el) !== on0)) {
-        for (let i = 0; i < 8; i++) {
-          await sleep(150);
-          if (w.muts > 0 || snap() !== s0 || hookLog.length > h0) return await out("click", true);
-        }
-        if (await outside(t0)) return await out("click", true);
-      }
-      return await out("click", false, rl === "link" || tag === "A" ? "el enlace no hizo nada" : "el boton no cambio la pagina");
-=======
-    const wantDouble = /^(si|sí|true|1|yes)$/i.test(String(a.doble || ""));
-    if (!pre) await realClick(el, wantDouble);
-    if (await changed()) return out(wantDouble ? "dblclick" : "click", true);
-    if (plain && !wantDouble) {  // buttons and links: never retried (a second press could toggle it back)
-      return out("click", false, el.type === "radio" && el.checked ? "ya estaba marcado" : rl === "link" || tag === "A" ? "el enlace no hizo nada" : "el boton no cambio la pagina");
->>>>>>> linux_1.5.0
+      return await out("click", false, el.type === "radio" && el.checked ? "ya estaba marcado" : rl === "link" || tag === "A" ? "el enlace no hizo nada" : "el boton no cambio la pagina");
     }
     if (!wantDouble) {  // rows/items: one click only selected them. 1) their link, 2) double click, 3) Enter
       if (lk && !lk.blank && lk.url !== location.href) { location.assign(lk.url); return await out("href", true); }
@@ -1213,8 +1041,8 @@
     return norm(o.text);
   }
   const isOn = el => !!(el.checked || el.getAttribute("aria-checked") === "true");
-  // one field set to one value, the way a person would, then read back: -> what it holds now
-  async function setField(el, v) {
+  // one field set to one value, the way a person would, then read back: -> what it holds now. add: after what it had
+  async function setField(el, v, add) {
     const ro = role(el), txt = String(v === undefined || v === null ? "" : v);
     el.scrollIntoView({ block: "center", behavior: "instant" });
     const blk = blockedBy(el);
@@ -1245,12 +1073,12 @@
     }
     try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
     if (el.isContentEditable || (!("value" in el) && /^(textbox|searchbox)$/.test(ro))) {
-      el.ownerDocument.execCommand("selectAll", false);
+      if (add) { const s = el.ownerDocument.getSelection(); s.selectAllChildren(el); s.collapseToEnd(); } else el.ownerDocument.execCommand("selectAll", false);
       if (!el.ownerDocument.execCommand("insertText", false, txt)) { el.textContent = txt; el.dispatchEvent(inputEv("input", txt, "insertText")); }
-      return cut(norm(el.textContent), 40);
+      return cut(norm(add ? txt : el.textContent), 40);
     }
     if (!("value" in el)) throw new Error('"' + name(el) + '" no es un campo de texto: usa pulsar');
-    typeChars(el, txt);
+    typeChars(el, add ? el.value + txt : txt);
     el.dispatchEvent(new Event("change", { bubbles: true }));
     if (ro === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("list")) {  // a suggestion list: take the matching option
       for (let i = 0; i < 8; i++) {
@@ -1260,7 +1088,7 @@
         if (op) { await realClick(op); await sleep(80); break; }
       }
     }
-    return secret(el) ? "(oculto)" : cut(String(el.value), 40);
+    return secret(el) ? "(oculto)" : cut(add ? String(el.value).slice(-Math.max(txt.length, 1)) : String(el.value), 40);
   }
 
   // a code split over one-character boxes side by side: the boxes of that row, left to right
@@ -1290,13 +1118,12 @@
   }
 
   async function type(a) {
-<<<<<<< windows
-    const { el, note } = target(a, "campo");
+    let { el, note } = target(a, "campo");
+    // a number that points at something that takes no text (a message bubble, a button: in WhatsApp the native input
+    // setter threw «Illegal invocation») goes to the field inside it or around it, or says what it pointed at
+    if (!(isField(el) || el.tagName === "INPUT" || el.tagName === "FIELDSET" || /^(textbox|searchbox|combobox|spinbutton|slider|radiogroup|checkbox|radio|switch|listbox)$/.test(role(el)))) el = fieldOf(el);
     const txt = String(a.text ?? "");
     // a whole one-time code into one of its boxes: one character per box, from the first box (never echoed)
-=======
-    const el = fieldOf(byNum(a)), txt = String(a.text ?? "");
->>>>>>> linux_1.5.0
     const code = txt.replace(/[\s-]/g, ""), row = code.length > 1 ? codeBoxes(el) : [];
     if (row.length >= 4) {
       const i0 = code.length === row.length ? 0 : row.indexOf(el);
@@ -1313,25 +1140,36 @@
       const last = row[i0 + code.length - 1];
       if (a.enter && last.isConnected) pressKey(last, "Enter");
       const ok = row.slice(i0, i0 + code.length).filter(b => b.value).length;
+      // quiet: no view of the page goes with it (the boxes, or the page itself, would show the code)
       return { text: "escrito el código en sus casillas (" + ok + " de " + code.length + " llenas" + (ok < code.length ? ": lee, quizá la página ya lo envió" : "") + ")",
-        label: name(el), doc: DOC };
+        label: name(el), doc: DOC, quiet: true };
     }
-<<<<<<< windows
-    if (a.enter) watch();
-    const h0 = hookLog.length;
-    const got = await setField(el, txt);
-    let extra = "";
+    watch();
+    const pn = panel(el), h0 = hookLog.length;
+    const had = el.isContentEditable ? norm(el.innerText || "") : "";
+    // a long text he already wrote (a document, a draft) is never replaced because of one sentence
+    const add = yes(a.agregar) || (had.length > 300 && !no(a.agregar));
+    const got = await setField(el, txt, add);
+    let extra = add ? " (añadido al final de lo que había)" : "";
     if (a.enter) {
-      const prevented = pressKey(el, "Enter");
+      const rich = (el.isContentEditable || el.tagName === "TEXTAREA") && !!norm(txt), val = () => el.isContentEditable ? el.innerText || el.textContent : el.value;
+      const end = fold(txt).slice(-60), prevented = pressKey(el, "Enter");
       if (!prevented && el.form) {
         if (!el.form.checkValidity()) throw new Error("no se envió: " + invalids(el.form));
         el.form.requestSubmit();
       }
-      extra = " + Enter";
+      extra += " + Enter";
+      // a chat empties its field when the message leaves, sometimes a while later. Told here: with the text still in view
+      // she pressed «Send» as well and every message went out twice (WhatsApp)
+      if (rich && prevented) {
+        const lim = Date.now() + 2500, still = () => el.isConnected && fold(val()).includes(end);
+        while (still() && Date.now() < lim) await sleep(40);
+        extra += still() ? ", pero el texto sigue en el campo: Enter aquí no envía, pulsa su botón de enviar" : ": enviado, el campo quedó vacío";
+      }
     }
-    const same = secret(el) || el.tagName === "SELECT" || /^\[/.test(got) || fold(got) === fold(txt) || fold(got).includes(fold(txt));
+    const asked = secret(el) || el.tagName === "SELECT" || /^\[/.test(got) || fold(got) === fold(txt) || fold(got).includes(fold(txt));
     const notes = await hookNotes(h0, a);
-    return { text: "escrito en " + reg(el) + (name(el) ? ' "' + name(el) + '"' : "") + note + extra + (same ? "" : " → quedó «" + got + "»") + (notes ? "; " + notes : ""),
+    return { text: "escrito en " + reg(el) + (name(el) ? ' "' + name(el) + '"' : "") + (pn ? " de «" + pn + "»" : "") + note + extra + (asked ? "" : " → quedó «" + got + "»") + (notes ? "; " + notes : ""),
       label: name(el), doc: DOC };
   }
   const invalids = form => [...form.elements].filter(x => x.willValidate && !x.validity.valid).slice(0, 6)
@@ -1407,49 +1245,6 @@
     await sleep(250);
     if (!w.muts && !(await outside(t0))) throw new Error("solté «" + file.name + "» sobre «" + name(el) + "» pero la página no reaccionó (no parece una zona para soltar archivos)");
     return { text: "solté «" + file.name + "» sobre «" + name(el) + "»; la página reaccionó", doc: DOC };
-=======
-    el.scrollIntoView({ block: "center", behavior: "instant" });
-    watch();
-    const pn = panel(el);
-    const had = el.isContentEditable ? norm(el.innerText || "") : "";
-    // a long text he already wrote (a document, a draft) is never replaced because of one sentence
-    const add = /^(si|sí|true|1|yes)$/i.test(String(a.agregar || "")) || (had.length > 300 && !/^(no|false|0)$/i.test(String(a.agregar || "")));
-    const blk = blockedBy(el);
-    if (blk) throw new Error('"' + name(el) + '" esta tapado por el dialogo "' + dlgTitle(blk) + '": escribe en un campo del dialogo o cierralo.');
-    el.focus();
-    if (el.isContentEditable) {
-      if (add) { const s = getSelection(); s.selectAllChildren(el); s.collapseToEnd(); } else document.execCommand("selectAll", false);
-      if (!document.execCommand("insertText", false, txt)) { el.textContent = txt; el.dispatchEvent(inputEv("input", txt, "insertText")); }
-    } else if (el.tagName === "SELECT") {
-      const o = [...el.options].find(o => norm(o.text).toLowerCase() === norm(txt).toLowerCase() || o.value === txt) ||
-                [...el.options].find(o => norm(o.text).toLowerCase().includes(norm(txt).toLowerCase()));
-      if (!o) throw new Error("no hay opcion " + txt);
-      el.value = o.value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
-    } else {
-      typeChars(el, add ? el.value + txt : txt);
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-    let extra = add ? " (añadido al final de lo que había)" : "";
-    if (!facts(el).length && el.tagName !== "SELECT") {  // what the field really holds now, when it is not what was asked
-      await sleep(40);
-      const now = norm(el.isContentEditable ? el.innerText || el.textContent : el.value), want = norm(txt);
-      if (el.isConnected && want && !fold(now).replace(/ /g, "").includes(fold(want).replace(/ /g, "").slice(0, 60))) extra += " OJO: el campo quedó con " + JSON.stringify(cut(now, 60));
-    }
-    if (a.enter) {
-      const rich = (el.isContentEditable || el.tagName === "TEXTAREA") && !!norm(txt), val = () => el.isContentEditable ? el.innerText || el.textContent : el.value;
-      const end = fold(txt).slice(-60), prevented = pressKey(el, "Enter");
-      if (!prevented && el.form) { el.form.requestSubmit(); }
-      extra += " + Enter";
-      // a chat empties its field when the message leaves, sometimes a while later. Told here: with the text still in view
-      // she pressed «Send» as well and every message went out twice (WhatsApp)
-      if (rich && prevented) {
-        const lim = Date.now() + 2500, still = () => el.isConnected && fold(val()).includes(end);
-        while (still() && Date.now() < lim) await sleep(40);
-        extra += still() ? ", pero el texto sigue en el campo: Enter aquí no envía, pulsa su botón de enviar" : ": enviado, el campo quedó vacío";
-      }
-    }
-    return { text: "escrito en " + a.n + (pn ? " de «" + pn + "»" : "") + extra, label: name(el) };
->>>>>>> linux_1.5.0
   }
 
 
@@ -1533,11 +1328,7 @@
              (it.alt ? ' "' + it.alt + '"' : "") + " " + cut(it.u, 110));
     }
     if (total === 0) L.push("(ninguna visible; prueba red tipo=imagen)");
-<<<<<<< windows
-    return { text: L.join("\n"), doc: DOC };
-=======
-    return { text: L.join("\n"), items: got };
->>>>>>> linux_1.5.0
+    return { text: L.join("\n"), items: got, doc: DOC };
   }
   function reg_(a) { return { ns: (a.items || []).map(x => regUrl(x.url, x.k)), doc: DOC }; }
   function mediaUrl(a) {
@@ -1560,14 +1351,9 @@
       if (id && !folder && /^[\w-]{15,}$/.test(id)) return { url: "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t", kind: "drive" };
       return { menu: true };  // folders (zip) and rows without id: the page's own menu
     }
-<<<<<<< windows
     if (!u) throw new Error("el elemento " + a.n + " no es una imagen, un video ni un enlace a un archivo: usa imagenes o pulsar");
-    return { url: u, kind: t === "VIDEO" ? "video" : "el" };
-=======
-    if (!u) throw new Error("el elemento " + a.n + " no es una imagen ni un video: usa imagenes");
     const vid = t === "VIDEO" ? el : t !== "IMG" && !el.querySelector("img") ? el.querySelector("video") : null;
     return { url: u, kind: vid ? "video" : "el", drm: !!(vid && vid.mediaKeys) };
->>>>>>> linux_1.5.0
   }
   async function fetchData(a) {  // the page fetches it with its own cookies/referer (blob:, hotlink protection)
     const r = await fetch(a.url, { credentials: "include" });
@@ -1599,13 +1385,22 @@
     for (let i = 0; i < 5 && root && root.parentElement; i++) root = root.parentElement;
     return [...(root || document).querySelectorAll("button,[role=button]")].find(b => isVisible(b) && rx.test((b.getAttribute("aria-label") || b.title || b.innerText || "")));
   };
+  function parseSeek(v, cur) {
+    v = String(v ?? "").trim();
+    if (/^[+-]/.test(v)) return cur + Number(v);
+    if (v.includes(":")) return v.split(":").reduce((a, x) => a * 60 + Number(x), 0);
+    return Number(v);
+  }
+  // the page's own player. estado/pause/seek/volumen/silencio normally go through media() of background.js (every frame,
+  // without touching the page's world); play falls back here (the player's own button), and full screen lives here
   async function media(a) {
     let ms = mediaEls();
     // a player page builds its <video> after it loads (Netflix: ~2-4 s after /watch): wait, do not say «no hay»
     for (let i = 0; !ms.length && i < 25; i++) { await new Promise(r => setTimeout(r, 200)); ms = mediaEls(); }
     if (!ms.length) throw new Error("no hay video ni audio en esta pagina (esperé 5 s)");
-    const m = ms[0], op = String(a.op || "").toLowerCase(), val = a.valor;  // the rest of the operations: media() of background.js
+    const m = ms[0], op = String(a.op || "estado").toLowerCase(), val = a.valor;
     let note = "";
+    if (op === "estado") return { text: mediaLine(m) };
     if (op === "play") {
       if (!m.paused && !m.ended) note = "ya estaba sonando";
       else {
@@ -1618,6 +1413,18 @@
         await sleep(250);
         if (m.paused) throw new Error("pedí reproducir y sigue en pausa (" + mediaLine(m) + ")");
       }
+    } else if (op === "pause" || op === "pausa") {
+      if (m.paused) note = "ya estaba en pausa"; else { m.pause(); note = "en pausa"; }
+    } else if (op === "seek" || op === "ir") {
+      const t = parseSeek(val, m.currentTime);
+      if (!isFinite(t)) throw new Error("seek necesita valor: segundos, +10, -10 o m:ss");
+      m.currentTime = Math.max(0, isFinite(m.duration) ? Math.min(t, m.duration) : t); note = "salté a " + clock(m.currentTime);
+    } else if (op === "volumen") {
+      const v = Number(val); if (!(v >= 0 && v <= 100)) throw new Error("volumen: 0 a 100");
+      m.volume = v / 100; if (v > 0) m.muted = false; note = "volumen " + Math.round(v) + "%";
+    } else if (op === "silencio") {
+      const want = /^(no|false|0|quitar)$/i.test(String(val || "")) ? false : true;
+      m.muted = want; note = want ? "silenciado" : "con sonido";
     } else if (op === "pantalla_completa") {
       const on = !/^(no|false|0|salir)$/i.test(String(val || ""));
       if (!on === !document.fullscreenElement) note = on ? "ya estaba en pantalla completa" : "ya no estaba en pantalla completa";
@@ -1641,9 +1448,6 @@
           note = "pantalla completa (con su boton)";
         }
       }
-<<<<<<< windows
-    } else throw new Error("media op: estado|play|pause|seek|volumen|silencio|pantalla_completa");
-=======
     } else if (op === "armar") {
       // The browser wants a real key for full screen, and not every player listens to «f» (or has the focus): the
       // next real key, wherever it lands in the page, is taken here and puts THIS video in full screen.
@@ -1661,7 +1465,6 @@
       docs.forEach(w => w && w.addEventListener("keydown", on, true)); setTimeout(off, 3000);
       return { text: mediaLine(m) };
     } else throw new Error("media op desconocida: " + op);
->>>>>>> linux_1.5.0
     await sleep(120);
     return { text: note + " → " + mediaLine(m) };
   }
@@ -1727,18 +1530,20 @@
     return { text: L.length ? L.join("\n") : "Sin avisos ni dialogos visibles.", n: L.length, doc: DOC };
   }
 
+  // a key on the focused element (or on n / en): the page's own alert/confirm it may open is told
   async function key(m) {
-    let t = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+    let t = focused();
     if ((m.n !== undefined && m.n !== null && m.n !== "") || m.en) {
       t = target(m, "any").el;
       try { t.focus({ preventScroll: false }); } catch (e) { /* ignore */ }
     }
-    if (/(^|\+)Enter$/.test(String(m.key))) watch();
+    watch();
     const h0 = hookLog.length;
     pressKey(t, String(m.key || ""));
     await sleep(60);
     const notes = await hookNotes(h0, m);
-    return { text: "tecla " + m.key + (t !== document.body ? " en " + reg(t) + (name(t) ? ' "' + name(t) + '"' : "") : "") + (notes ? "; " + notes : ""), doc: DOC };
+    const on = t && t !== document.body && t !== document.documentElement;
+    return { text: "tecla " + m.key + (on ? " en " + reg(t) + (name(t) ? ' "' + name(t) + '"' : "") : "") + (notes ? "; " + notes : ""), doc: DOC };
   }
 
   B.runtime.onMessage.addListener((m, _s, send) => {
@@ -1746,14 +1551,10 @@
     (async () => {
       try {
         switch (m.aura) {
-<<<<<<< windows
-          case "read": { const r = await read(m); r.doc = DOC; send(r); break; }
-=======
-          case "read": send(read(m)); break;
+          case "read": send(await read(m)); break;
           case "view": send(view(m)); break;
-          case "find": send(find(m)); break;
+          case "find": send({ ...find(m), doc: DOC }); break;
           case "seen": send(seen(m)); break;
->>>>>>> linux_1.5.0
           case "avisos": send(avisos()); break;
           case "click": send(await click(m)); break;
           case "aim": send(aim(m)); break;
@@ -1770,14 +1571,8 @@
           case "mediaurl": send(mediaUrl(m)); break;
           case "fetchdata": send(await fetchData(m)); break;
           case "settle": send(await settle(m)); break;
-<<<<<<< windows
           case "key": send(await key(m)); break;
-          case "scroll": send(scroll(m)); break;
-=======
-          case "key": { watch(); const t = focused();
-                        pressKey(t, String(m.key || "")); send({ text: "tecla " + m.key }); break; }
           case "scroll": watch(); send(scroll(m)); break;
->>>>>>> linux_1.5.0
           default: send({ error: "comando desconocido" });
         }
       } catch (e) { send({ error: String((e && e.message) || e), doc: DOC }); }

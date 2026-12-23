@@ -553,7 +553,8 @@ def s_sensitive():
 def s_stale():
     d = ok(accion="leer", tab=S["home"])
     n = n_of(d, "Mostrar aviso")
-    ok(accion="abrir", url=url("index.html?otra=1"), nueva="no", tab=S["home"])
+    # vista=no: every action already answers with the new page and its numbers (those are valid); here she never saw it
+    ok(accion="abrir", url=url("index.html?otra=1"), nueva="no", tab=S["home"], vista="no")
     r = nav(accion="pulsar", n=n, tab=S["home"])
     check("pulsar con un n de antes de navegar: rechazado", not r["ok"] and "la página es otra" in r["text"], r)
     n2 = n_of(ok(accion="leer", tab=S["home"]), "Mostrar aviso")
@@ -593,12 +594,15 @@ def s_media():
     t = tab_of(r)
     time.sleep(0.6)
     st = ok(accion="media", op="estado")
-    check("media estado", re.search(r"vídeo: (sonando|cargando|en pausa) \d+:\d\d/1:00", st) and "silenciado" in st, st)
+    # the test video is muted: not «sonando» but «reproduciendo sin sonido» (extension 1.5)
+    check("media estado", re.search(r"vídeo: (sonando|reproduciendo sin sonido|cargando|en pausa) \d+:\d\d/1:00", st) and "silenciado" in st, st)
     check("pause verificado", "en pausa" in ok(accion="media", op="pause"))
     check("pause idempotente", "ya estaba en pausa" in ok(accion="media", op="pause"))
     check("seek", "0:30" in ok(accion="media", op="seek", valor="30"))
-    check("play verificado (sonando de verdad)", re.search(r"reproduciendo → vídeo: (sonando|cargando)", ok(accion="media", op="play")))
-    check("play idempotente", "ya estaba sonando" in ok(accion="media", op="play"))
+    r = ok(accion="media", op="play")
+    check("play verificado (en marcha de verdad)", re.search(r"reproduciendo → vídeo: (sonando|reproduciendo sin sonido|cargando)", r), r)
+    r = ok(accion="media", op="play")
+    check("play idempotente", "ya estaba sonando" in r or "ya estaba en marcha" in r, r)
     check("volumen", "volumen 40%" in ok(accion="media", op="volumen", valor="40"))
     check("silencio", "silenciado" in ok(accion="media", op="silencio"))
     fake = types.SimpleNamespace(calls=[], pantalla_completa_video=lambda a: (

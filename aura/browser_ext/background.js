@@ -18,12 +18,8 @@ let since = 0;
 function connect() {
   if (port) return;
   try {
-<<<<<<< windows
     port = (globalThis.__auraConnect || (h => B.runtime.connectNative(h)))(HOST);  // __auraConnect: test builds only (browser_build --relay)
-=======
-    port = B.runtime.connectNative(HOST);
     since = Date.now();
->>>>>>> linux_1.5.0
   } catch (e) { port = null; return; }
   port.onMessage.addListener(onMsg);
   port.onDisconnect.addListener(() => { void B.runtime.lastError; port = null; st.aura = false; paint(); setTimeout(connect, Date.now() - since > 5000 ? 300 : 3000); });
@@ -50,12 +46,8 @@ B.runtime.onMessage.addListener((m, sender, send) => {
   if (m && m.auraStatus) { send({ ...st, now: Date.now() }); }
   else if (m && m.auraProbe) { send({ out: made >= m.t0 || dlAt >= m.t0 || (sender.tab && navAt[sender.tab.id] >= m.t0) }); }
   else if (m && m.auraOpen) {
-<<<<<<< windows
     const op = sender && sender.tab ? { openerTabId: sender.tab.id, windowId: sender.tab.windowId, index: sender.tab.index + 1 } : {};
-    B.tabs.create({ url: m.url, active: true, ...op }).then(t => send({ id: t.id }), e => send({ error: String(e) }));
-=======
-    crear({ url: m.url }).then(t => send({ id: t.id }), e => send({ error: String(e) }));
->>>>>>> linux_1.5.0
+    crear({ url: m.url, ...op }).then(t => send({ id: t.id }), e => send({ error: String(e) }));
     return true;
   }
 });
@@ -66,56 +58,14 @@ async function onMsg(m) {
   if (!m || m.id === undefined) return;
   st.lastCmd = Date.now(); st.lastName = String(m.cmd || "");
   let out;
-  try { out = { id: m.id, ok: true, data: await run(m.cmd, m.args || {}) }; }
+  try {
+    const data = await run(m.cmd, m.args || {}), tid = data && !Array.isArray(data) ? (data.tab === undefined ? data.id : data.tab) : undefined;
+    if (data && typeof data === "object") delete data._ahora;
+    if (tid !== undefined && data.inc === undefined) data.inc = !!((await B.tabs.get(Number(tid)).catch(() => null)) || {}).incognito;  // Aura keeps nothing of a private tab
+    out = { id: m.id, ok: true, data };
+  }
   catch (e) { out = { id: m.id, ok: false, error: String((e && e.message) || e) }; }
   try { port && port.postMessage(out); } catch (e) { /* disconnected */ }
-}
-
-const short = (s, n) => (s || "").length > n ? s.slice(0, n - 1) + "…" : (s || "");
-
-async function targetTab(a) {
-  if (a.tab !== undefined && a.tab !== null && a.tab !== "") return B.tabs.get(Number(a.tab));
-  let t = await B.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!t.length) t = await B.tabs.query({ active: true });
-  if (!t.length) throw new Error("no hay pestaña activa");
-  return t[0];
-}
-
-// a plain phrase ("perros graciosos", "netflix") is a search in the browser's own default engine
-const isSearch = u => { u = String(u || "").trim(); return !!u && !/^[a-z][a-z0-9+.-]*:/i.test(u) &&
-  (/\s/.test(u) || !(/\./.test(u) || /^localhost(:\d+)?(\/|$)/i.test(u) || /^\d+\.\d+\.\d+\.\d+/.test(u))); };
-async function searchTab(text) {
-  try {
-    if (B.search && B.search.query) {
-      await B.search.query({ text, disposition: "NEW_TAB" });
-      await sleep(200);
-      const [t] = await B.tabs.query({ active: true, lastFocusedWindow: true });
-      if (t) return t.id;
-    } else if (B.search && B.search.search) {
-      const t = await B.tabs.create({ active: true });
-      await B.search.search({ query: text, tabId: t.id });
-      return t.id;
-    }
-  } catch (e) { /* fall through */ }
-  return (await B.tabs.create({ url: "https://duckduckgo.com/?q=" + encodeURIComponent(text), active: true })).id;
-}
-function okUrl(u) {
-  u = String(u || "").trim();
-  if (!u) throw new Error("falta la url");
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;
-  if (!/^(https?:|about:blank$)/i.test(u)) throw new Error("solo http(s)");
-  return u;
-}
-
-async function toPage(tab, msg) {
-  const send = () => B.tabs.sendMessage(tab.id, msg, { frameId: 0 });
-  try { return await send(); }
-  catch (e) {
-    if (/^(click|type|key|fill|upload)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
-    try { await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }); }
-    catch (e2) { throw new Error("esta página no permite leerla (interna o de la tienda)"); }
-    return await send();
-  }
 }
 
 // ---- vault (boveda.py). Runs inside every frame of the page (a card form often sits in a payment company's iframe),
@@ -231,8 +181,6 @@ async function vaultFill(a) {
   return { done, bad };
 }
 
-<<<<<<< windows
-=======
 // ---- the sound of a tab: every <video>/<audio> of every page inside it (iframes of other sites too), and the tab's own
 // mute. Nothing here activates the tab or its window. mediaPage runs inside each frame: "ver" lists what there is (their
 // places are kept for the next call), the rest acts on the places asked and tells how they really are a moment later.
@@ -432,7 +380,11 @@ async function mirar(r, id, a, full) {
   try {
     const t = { id };
     const v = await addFrames(t, await Promise.race([toPage(t, { aura: "view", full: !!full, cap: a._cap }), sleep(1500)]), a);
-    if (v && v.text) { r.view = v.text; r.full = !!v.full; }
+    if (v && v.doc) docOf[id] = v.doc;  // the numbers she now holds are this page's
+    if (v && v.text) {
+      r.view = v.text; r.full = !!v.full;
+      if (r._ahora && r.text) r.text = r.text.split(r._ahora).join("");  // the view already says what appeared
+    }
   } catch (e) { /* a page that cannot be read */ }
   return r;
 }
@@ -444,14 +396,13 @@ async function toPage(tab, msg) {
   const send = () => B.tabs.sendMessage(tab.id, msg, { frameId: 0 });
   try { return await send(); }
   catch (e) {
-    if (/^(click|type|key)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
+    if (/^(click|landed|type|key|fill|upload)$/.test(msg.aura) && navAt[tab.id] >= (msg._t0 || Infinity)) throw e;  // the page navigated away mid-action: do not repeat it
     try { await B.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] }); }
     catch (e2) { throw new Error("esta página no permite leerla (interna o de la tienda)"); }
     return await send();
   }
 }
 
->>>>>>> linux_1.5.0
 // ---- site reuse: one registrable domain = one tab
 const SLD = new Set(["co", "com", "org", "net", "gov", "edu", "ac"]);
 function site(u) {
@@ -470,13 +421,23 @@ const alias = new Map();  // host asked -> host it led to (gmail.com -> mail.goo
 
 // ---- never answer before the page is ready: status complete + DOM quiet (content.js settle), at most 7 s
 const navAt = {};  // tabId -> last time the tab started loading / changed url
+let lately = {};  // the last tab opened {id, url, led, t}: the very same request again (a retry) goes back to it
 const mine = new Set();  // tabs Aura opened (she may reuse those for the same kind of page)
 const docOf = {};  // tabId -> the page document whose element numbers Aura holds (content.js DOC of the last reply)
 const born = [];   // [{id, t}] tabs created lately (a click that opens one says which)
 let made = 0, dlAt = 0;  // last time a tab was created / a download started (by anything)
 try { B.tabs.onCreated.addListener(t => { made = Date.now(); born.push({ id: t.id, t: made }); if (born.length > 20) born.shift(); }); } catch (e) { /* ignore */ }
 try { B.downloads.onCreated.addListener(() => { dlAt = Date.now(); }); } catch (e) { /* ignore */ }
-B.tabs.onUpdated.addListener((id, info) => { if (info.status === "loading" || info.url) navAt[id] = Date.now(); });
+B.tabs.onUpdated.addListener((id, info, t) => { if (info.status === "loading" || info.url) navAt[id] = Date.now(); note(t); });
+// ---- the last tabs closed, by anybody («open the one you closed again»): in memory only, a private one too
+const openTabs = new Map(), closedTabs = [];  // id -> {url, title, index, w, inc}
+let closedN = 0;
+const note = t => { if (t && t.id !== undefined && /^https?:/.test(t.url || "")) openTabs.set(t.id, { url: t.url, title: short(t.title, 70), index: t.index, w: t.windowId, inc: !!t.incognito }); };
+B.tabs.query({}).then(ts => ts.forEach(note)).catch(() => {});
+B.tabs.onRemoved.addListener((id, info) => {
+  const t = openTabs.get(id); openTabs.delete(id);
+  if (t) { closedTabs.push({ ...t, n: ++closedN, t: Date.now(), win: !!(info && info.isWindowClosing) }); if (closedTabs.length > 60) closedTabs.shift(); }
+});
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // grace: how long a navigation may take to start (a form post: the browser says «loading» only once the server
 // answers); a navigation noticed after the settle is still reported, and waited for
@@ -485,23 +446,15 @@ async function ready(id, since, force, max = 7000, grace = 50) {
   if (!force) for (const g = Date.now() + grace; !(navAt[id] >= since) && Date.now() < g;) await sleep(25);
   let navigated = !!force || navAt[id] >= since;
   let tab = null;
-<<<<<<< windows
   const loaded = async () => {
+    const patience = Date.now() + Math.min(max, 2500);  // a page that never ends loading (ads, streams) is usable long before
     while (Date.now() < end) {
       tab = await B.tabs.get(id).catch(() => null);
-      if (!tab || tab.status === "complete") break;
+      if (!tab || tab.status === "complete" || Date.now() > patience) break;
       await sleep(80);
     }
   };
   await loaded();
-=======
-  const patience = Date.now() + Math.min(max, 2500);  // a page that never ends loading (ads, streams) is usable long before
-  while (Date.now() < end) {
-    tab = await B.tabs.get(id).catch(() => null);
-    if (!tab || tab.status === "complete" || Date.now() > patience) break;
-    await sleep(80);
-  }
->>>>>>> linux_1.5.0
   let s = {};
   const left = end - Date.now();
   if (tab && left > 0) {
@@ -531,13 +484,10 @@ function done(r, rd, extra, act) {
   r.changed = ch.length > 0;
   const verdict = !act ? (rd.dialog ? " (hay dialogo abierto: lee)" : "")
     : ch.length ? " → cambió: " + ch.join(", ") : " → sin cambios" + (r.hint ? ": " + r.hint : "");
-<<<<<<< windows
-  const now = act && !rd.navigated && rd.added ? " | ahora: «" + rd.added + "»" : "";
-  r.text = (extra || r.text || "") + verdict + now + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
-=======
   delete r.hint;
-  r.text = (extra || r.text || "") + verdict + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
->>>>>>> linux_1.5.0
+  const now = act && !rd.navigated && rd.added ? " | ahora: «" + rd.added + "»" : "";
+  if (now) r._ahora = now;  // mirar() drops it when the page's view goes along
+  r.text = (extra || r.text || "") + verdict + now + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
   return r;
 }
 
@@ -778,23 +728,24 @@ const uploads = {};
 async function run(cmd, a) {
   // fill with frames = the vault's fill (boveda.py); fill with campos = rellenar (content.js), below
   if (cmd === "fill" && Array.isArray(a.frames)) return await vaultFill(a);
+  const numbered = x => x !== undefined && x !== null && x !== "";
   switch (cmd) {
     case "ping": return { v: B.runtime.getManifest().version };
     case "fill_probe": return await fillProbe(a);
-    case "front": {  // does any window we can see have the focus? (a private one is invisible to us)
-      const ws = await B.windows.getAll();
-      return { focused: ws.some(w => w.focused), n: ws.length };
-    }
     case "reload": {  // re-read the extension from disk (a new version): the host reconnects by itself
       setTimeout(() => B.runtime.reload(), 300);
       return { text: "Recargando la extensión (versión cargada " + B.runtime.getManifest().version + ")." };
     }
+    case "front": {  // does any window we can see have the focus? (a private one is invisible to us)
+      const ws = await B.windows.getAll();
+      return { focused: ws.some(w => w.focused), n: ws.length };
+    }
+    case "wins": {  // every window we can see, with its tab on screen (a private one only if he allowed us there)
+      const ws = (await B.windows.getAll({ populate: true })).filter(w => w.type !== "devtools");
+      return ws.map(w => { const t = (w.tabs || []).find(x => x.active) || {};
+        return { w: w.id, inc: !!w.incognito, focused: !!w.focused, geo: [w.left, w.top, w.width, w.height], n: (w.tabs || []).length, tab: t.id, title: short(t.title, 70) }; });
+    }
     case "tabs": {
-<<<<<<< windows
-      const ts = await B.tabs.query({});
-      return ts.map(t => ({ id: t.id, w: t.windowId, title: short(t.title, 70), url: short(t.url, 90),
-                            active: !!t.active, audible: !!t.audible }));
-=======
       const ts = await B.tabs.query({}), lw = await B.windows.getLastFocused().catch(() => null);
       return ts.map(t => ({ id: t.id, w: t.windowId, title: short(t.title, 70), url: short(t.url, 90), full: t.url,
                             active: !!t.active, audible: !!t.audible, muted: tabMuted(t), front: !!(t.active && lw && lw.id === t.windowId), inc: !!t.incognito }));
@@ -803,7 +754,6 @@ async function run(cmd, a) {
       const t = await B.tabs.get(Number(a.tab));
       if (!(await B.windows.get(t.windowId)).focused) await B.windows.update(t.windowId, { focused: true });
       return { id: t.id, title: t.title };
->>>>>>> linux_1.5.0
     }
     case "activate": {
       const t0 = Date.now();
@@ -813,11 +763,6 @@ async function run(cmd, a) {
       return mirar(done({ id: t.id }, rd, "pestaña activa"), t.id, a, true);
     }
     case "open": {
-<<<<<<< windows
-      if (isSearch(a.url)) {
-        const t0s = Date.now(), id = await searchTab(String(a.url).trim());
-        return done({ id, reused: false }, await ready(id, t0s, true), "Busqué «" + short(String(a.url).trim(), 50) + "» en el buscador del navegador");
-=======
       const ver = r => mirar(r, r.id, a, true);
       const w = a.w === undefined || a.w === null ? undefined : Number(a.w), inW = w !== undefined ? { windowId: w } : {};
       if (yes(a.ventana)) {  // a new window, not a tab
@@ -833,17 +778,11 @@ async function run(cmd, a) {
       if (isSearch(a.url)) {
         const t0s = Date.now(), id = await searchTab(String(a.url).trim(), w);
         return ver(done({ id, reused: false }, await ready(id, t0s, true), "Busqué «" + short(String(a.url).trim(), 50) + "» en el buscador del navegador"));
->>>>>>> linux_1.5.0
       }
       const url = okUrl(a.url), t0 = Date.now();
       const nueva = String(a.nueva === undefined ? "" : a.nueva).toLowerCase();
+      const fresh = nueva === "otra" || nueva === "si" || nueva === "true" || a.nueva === true;  // a new tab was asked for
       if (nueva === "no" || nueva === "false" || a.nueva === false) {  // navigate the current tab in place
-<<<<<<< windows
-        const t = await targetTab(a); const u = await B.tabs.update(t.id, { url });
-        return done({ id: u.id }, await ready(u.id, t0, true), "navegué esta pestaña", false);
-      }
-      if (!(nueva === "si" || nueva === "true" || a.nueva === true) && (a.tab === undefined || a.tab === "")) {
-=======
         const t = w !== undefined && !a.tab ? (await B.tabs.query({ active: true, windowId: w }))[0] : await targetTab(a);
         const u = await B.tabs.update(t.id, { url });
         return ver(done({ id: u.id }, await ready(u.id, t0, true), "navegué esta pestaña", false));
@@ -854,16 +793,17 @@ async function run(cmd, a) {
         if (yes(a.al_frente)) await B.windows.update(again.windowId, { focused: true });
         return ver(done({ id: again.id, reused: true }, await ready(again.id, t0, false), "La abrí hace un momento: es la pestaña «" + short(again.title, 40) + "» (para otra igual, nueva=otra)"));
       }
-      if (!(nueva === "otra" || nueva === "si" || nueva === "true" || a.nueva === true) && (a.tab === undefined || a.tab === "")) {
->>>>>>> linux_1.5.0
+      if (!fresh && (a.tab === undefined || a.tab === "")) {
         const key = site(url);
         // the same HOST, not just the same company: mail.google.com is not «open» because a Google search is (20/12
         // 23:02). A bare domain (netflix.com) still matches the host it leads to.
         const want = host(url), goes = alias.get(want);
-        const same = key ? (await B.tabs.query({})).filter(t => {
+        const priv = w !== undefined && !!(await B.windows.get(w).catch(() => ({}))).incognito;  // private and normal never mix
+        const same = key ? (await B.tabs.query({})).filter(t => !!t.incognito === priv).filter(t => {
           const h = t.url ? host(t.url) : "";
           return h && (h === want || h === goes || (want === key && !goes && site(t.url) === key && !specific(url)));
         }) : [];
+        if (w !== undefined) same.sort((x, y) => (y.windowId === w) - (x.windowId === w));
         if (same.length > 1 && want === key) same.sort((x, y) => (host(y.url) === want) - (host(x.url) === want));
         if (same.length) {
           // never take over a tab that shows something else (a search replaced the video he was
@@ -884,38 +824,27 @@ async function run(cmd, a) {
           }
         }
       }
-<<<<<<< windows
-      const t = await B.tabs.create({ url, active: true });
-=======
       const t = await crear({ url, ...inW });
->>>>>>> linux_1.5.0
       mine.add(t.id);
       const rdn = await ready(t.id, t0, true), end = await B.tabs.get(t.id).catch(() => null);
+      lately = { id: t.id, url, led: (end && end.url) || url, t: Date.now() };
       if (end && end.url && /^http/.test(end.url) && host(end.url) !== host(url)) {
         alias.set(host(url), host(end.url));
         // it led to a site that was already open at that very address: that tab, not a second one
-        const twin = (await B.tabs.query({})).find(x => x.id !== t.id && x.url && sameUrl(x.url, end.url));
-        if (twin && !specific(url) && !(nueva === "si" || nueva === "true" || a.nueva === true)) {
+        const twin = (await B.tabs.query({})).find(x => x.id !== t.id && x.url && !!x.incognito === !!end.incognito && sameUrl(x.url, end.url));
+        if (twin && !specific(url) && !fresh) {
           await B.tabs.update(twin.id, { active: true }); await B.tabs.remove(t.id); mine.delete(t.id);
-<<<<<<< windows
           if (yes(a.al_frente)) await B.windows.update(twin.windowId, { focused: true });
-          return done({ id: twin.id, reused: true }, rdn, "Ya estaba abierta: fui a la pestaña «" + short(twin.title, 40) + "»");
-=======
           return ver(done({ id: twin.id, reused: true }, rdn, "Ya estaba abierta: fui a la pestaña «" + short(twin.title, 40) + "»"));
->>>>>>> linux_1.5.0
         }
       }
       return ver(done({ id: t.id, reused: false }, rdn, "Abrí una pestaña nueva"));
     }
     case "images": {
       const t = await targetTab(a);
-<<<<<<< windows
-      const r = await toPage(t, { aura: "images", net: netList(t.id).filter(x => x.tipo === "imagen" || x.tipo === "video").slice(0, 40) });
+      const r = await toPage(t, { aura: "images", max: a.max, net: netList(t.id).filter(x => x.tipo === "imagen" || x.tipo === "video").slice(0, 40) });
       if (r && r.doc) docOf[t.id] = r.doc;
       return r;
-=======
-      return await toPage(t, { aura: "images", max: a.max, net: netList(t.id).filter(x => x.tipo === "imagen" || x.tipo === "video").slice(0, 40) });
->>>>>>> linux_1.5.0
     }
     case "red": {
       const t = await targetTab(a);
@@ -929,7 +858,7 @@ async function run(cmd, a) {
         (x.url.length > 110 ? x.url.slice(0, 109) + "…" : x.url)).join("\n") };
     }
     case "download": return await download(a);
-<<<<<<< windows
+    case "dlstate": { const [it] = await B.downloads.search({ id: Number(a.id) }); return it ? { state: it.state, path: it.filename, size: it.bytesReceived || 0, total: it.totalBytes || 0, error: it.error || "" } : { state: "interrupted" }; }
     case "upchunk": {
       const u = uploads[a.id] || (uploads[a.id] = { parts: [], t: Date.now() });
       u.parts[Number(a.i)] = String(a.data || "");
@@ -940,11 +869,11 @@ async function run(cmd, a) {
       const u = uploads[a.id]; delete uploads[a.id];
       if (!u || u.parts.length !== Number(a.parts) || u.parts.some(x => x === undefined)) throw new Error("el archivo no llegó entero");
       const t = await targetTab(a), t0 = Date.now();
-      const r = await toPage(t, { aura: "upload", n: a.n, en: a.en, _doc: a.n ? docOf[t.id] : undefined, name: a.name, mime: a.mime, b64: u.parts.join("") });
-      if (r && r.error) throw new Error(r.error);
+      const doc = numbered(a.n) && Number(a.n) < 1000 ? docOf[t.id] : undefined;
+      const r = await toPage(t, { aura: "upload", n: a.n, en: a.en, esp: a.esp, _doc: doc, name: a.name, mime: a.mime, b64: u.parts.join("") });
+      if (r && r.error) throw new Error(String(r.error).replace(/^gone: /, ""));
       return { ...done(r, await ready(t.id, t0, false, 4000), r.text, true), tab: t.id };
-=======
-    case "dlstate": { const [it] = await B.downloads.search({ id: Number(a.id) }); return it ? { state: it.state, path: it.filename, size: it.bytesReceived || 0, total: it.totalBytes || 0, error: it.error || "" } : { state: "interrupted" }; }
+    }
     case "media": return await media(a);
     case "closed": return closedTabs.slice();
     case "reopen": {  // exactly these pages: a new window, or tabs where they were
@@ -957,25 +886,20 @@ async function run(cmd, a) {
         await B.windows.update(home.id, { focused: true });
       }
       return done({ id }, await ready(id, t0, true), "reabierta");
->>>>>>> linux_1.5.0
     }
-    case "media": { const t = await targetTab(a); const r = await toPage(t, { aura: "media", ...a }); if (r && r.error) throw new Error(r.error); r.tab = t.id; return r; }
     case "close": {
       const c = await B.tabs.get(Number(a.tab));
       await B.tabs.remove(c.id);
       await new Promise(r => setTimeout(r, 150));
       const [now] = await B.tabs.query({ active: true, windowId: c.windowId });
-      return { text: "Cerrada «" + short(c.title, 40) + "»." + (now && c.active
+      return { inc: !!c.incognito, text: "Cerrada «" + short(c.title, 40) + "»." + (now && c.active
         ? " El navegador trajo al frente «" + short(now.title, 50) + "» por su cuenta: no es la que te pidieron; búscala en pestanas." : "") };
     }
-<<<<<<< windows
-    case "read": case "avisos": case "click": case "type": case "key": case "scroll": case "fill": {
-=======
-    case "aim": case "under": {
->>>>>>> linux_1.5.0
+    case "aim": case "under": {  // the real mouse click (Linux, xdotool): where it is, and whether the pointer is on it
       const t = await targetTab(a);
+      if (cmd === "aim") await arm(t, a);  // the page's own alert/confirm during that click, as with any click
       const r = await toPage(t, { aura: cmd, ...a });
-      if (r && r.error) throw new Error(r.error);
+      if (r && r.error) throw new Error(String(r.error).replace(/^gone: /, ""));
       return r;
     }
     case "find": case "seen": {  // waits a moment for it: the page may still be drawing it
@@ -987,6 +911,7 @@ async function run(cmd, a) {
         await sleep(200);
       }
       if (r && r.error) throw new Error(r.error);
+      if (r && r.doc && (r.n || (r.cands || []).length)) docOf[t.id] = r.doc;  // the numbers it told are this page's
       r = { tab: t.id, ...r };
       return a.mirar ? await mirar(r, t.id, a, false) : r;
     }
@@ -1004,21 +929,17 @@ async function run(cmd, a) {
       if (a.op !== "recargar" && !rd.navigated && rd.url === short(was, 90)) throw new Error(a.op === "adelante" ? "no hay página siguiente en esta pestaña" : "no hay página anterior en esta pestaña");
       return mirar({ ...done({}, rd, { atras: "volví a la página anterior", adelante: "fui a la página siguiente", recargar: "recargué la página" }[a.op], false), tab: t.id }, t.id, a, true);
     }
-    case "read": case "avisos": case "click": case "landed": case "type": case "key": case "scroll": {
+    case "read": case "avisos": case "click": case "landed": case "type": case "key": case "scroll": case "fill": {
       const t = await targetTab(a);
       // a real mouse click happened just before «landed»: a navigation it caused counts from that moment
       const t0 = cmd === "landed" && Number(a.since) > 0 ? Math.min(Number(a.since), Date.now()) : Date.now();
       if ((cmd === "read" || cmd === "avisos") && t.status === "loading") await ready(t.id, t0, true, 6000);
-      if (a.n !== undefined && a.n !== null && a.n !== "" && cmd !== "read") a = { ...a, _doc: docOf[t.id] };
+      // a number of the top page (not of a page inside it, 1000+): it must still be the page she read
+      if (numbered(a.n) && Number(a.n) < 1000 && cmd !== "read") a = { ...a, _doc: docOf[t.id] };
       let r;
-<<<<<<< windows
-      const acts = /^(click|type|key|fill)$/.test(cmd);
+      const acts = /^(click|landed|type|key|fill)$/.test(cmd);
       if (cmd === "click" || cmd === "key" || (a.enter && (cmd === "type" || cmd === "fill"))) await arm(t, a);
-      const fall = { click: "clic en ", type: "escrito en ", key: "tecla ", fill: "rellené y envié " }[cmd] + (a.n || a.en || a.key || "");
-=======
-      const acts = /^(click|landed|type|key)$/.test(cmd);
-      const fall = { click: "clic en ", landed: "clic en ", type: "escrito en ", key: "tecla " }[cmd] + (a.n || a.key || "");
->>>>>>> linux_1.5.0
+      const fall = { click: "clic en ", landed: "clic en ", type: "escrito en ", key: "tecla ", fill: "rellené y envié " }[cmd] + (a.n || a.en || a.key || "");
       let stop = false;
       // an action that navigates kills the content script: the reply may never come (Firefox), so also watch the tab
       const nav = acts ? new Promise(res => { const iv = setInterval(() => { if (stop) { clearInterval(iv); } else if (navAt[t.id] >= t0) { clearInterval(iv); res({ _nav: true }); } }, 40); }) : null;
@@ -1029,45 +950,38 @@ async function run(cmd, a) {
         if (acts && navAt[t.id] >= t0) r = { text: fall };  // it navigated away
         else throw e;
       } finally { stop = true; }
-<<<<<<< windows
-      // a refusal / an ambiguity lists elements of THIS page by number: those numbers are now hers
-      if (r && r.error) { if (r.doc && /^\d+ [a-z]/m.test(r.error)) docOf[t.id] = r.doc; throw new Error(r.error); }
+      if (r && r.error && acts && navAt[t.id] >= t0) r = { text: fall };  // the page it was asked on is gone: it navigated
+      if (r && r.error) {
+        const e = String(r.error), gone = e.startsWith("gone: ");
+        // a refusal / an ambiguity lists elements of THIS page by number: those numbers are now hers
+        if (!gone && r.doc && /^\d+ [a-z]/m.test(e)) docOf[t.id] = r.doc;
+        const v = gone ? await mirar({}, t.id, {}, true) : {};  // the number is old: here is the page with the new ones
+        throw new Error(e.replace(/^gone: /, "") + (gone ? (v.view ? ". No hice nada. La página ahora:\n" + v.view : ": vuelve a leer") : ""));
+      }
       if (r && r.doc) docOf[t.id] = r.doc;
-      const wait = cmd === "click" || (a.enter && (cmd === "type" || cmd === "fill")) || (cmd === "key" && /(^|\+)Enter$/.test(String(a.key)));
+      const quiet = !!(r && r.quiet);  // a one-time code was typed: no view of the page goes with it (it would show the code)
+      if (r) delete r.quiet;
+      const wait = cmd === "click" || cmd === "landed" || (a.enter && (cmd === "type" || cmd === "fill")) || (cmd === "key" && /(^|\+)Enter$/.test(String(a.key)));
       if (wait) {
-        const rd = await ready(t.id, t0, false, 7000, cmd === "click" ? 50 : 350);
+        const rd = await ready(t.id, t0, false, 7000, cmd === "click" || cmd === "landed" ? 50 : 350);
         const out = { ...done(r, rd, r.text, true), tab: t.id };
         if (rd.dl) {  // the click started a download: its file, finished (Aura checks it on disk)
           const it = await lastDownload(t0, 15000);
           if (it && it.state === "complete") { out.text += " | descargado: " + it.filename + " (" + kb(it.fileSize || it.totalBytes) + ")"; out.path = it.filename; }
           else if (it) out.text += " | descarga sin terminar: " + (it.filename || it.url || "") + (it._err ? " (" + it._err + ")" : "");
         }
-        return out;
-      }
-=======
-      if (r && r.error && acts && navAt[t.id] >= t0) r = { text: fall };  // the page it was asked on is gone: it navigated
-      if (r && r.error) {
-        const e = String(r.error), gone = e.startsWith("gone: ");
-        const v = gone ? await mirar({}, t.id, {}, true) : {};  // the number is old: here is the page with the new ones
-        throw new Error(e.replace(/^gone: /, "") + (gone ? (v.view ? ". No hice nada. La página ahora:\n" + v.view : ": vuelve a leer") : ""));
-      }
-      const wait = cmd === "click" || cmd === "landed" || (cmd === "type" && a.enter) || (cmd === "key" && /(^|\+)Enter$/.test(String(a.key)));
-      if (wait) {
-        const rd = await ready(t.id, t0, false);
-        const out = { ...done(r, rd, r.text, true), tab: t.id };
-        if (rd.newTab) {  // it opened another tab: that is where he is now
+        if (rd.newTab && !rd.dl) {  // it opened another tab: that is where he is now
           const [now] = await B.tabs.query({ active: true, windowId: t.windowId });
           if (now && now.id !== t.id) { await ready(now.id, t0, true, 5000); out.tab = now.id; return mirar(out, now.id, a, true); }
         }
-        return mirar(out, t.id, a, rd.navigated);
+        return quiet && !rd.navigated ? out : mirar(out, t.id, a, rd.navigated);
       }
       if (acts) await ready(t.id, t0, false, 1200);  // suggestions and menus that appear while typing
->>>>>>> linux_1.5.0
       const t2 = await B.tabs.get(t.id).catch(() => t);
       r.tab = t.id; r.title = short(t2.title, 70);
       if (cmd !== "read") r.url = short(t2.url, 90);
-      if (cmd === "read") return addFrames(t, r, a);
-      return cmd === "avisos" ? r : mirar(r, t.id, cmd === "scroll" ? { ...a, _cap: 2200 } : a, false);
+      if (cmd === "read") return a.en ? r : addFrames(t, r, a);
+      return cmd === "avisos" || quiet ? r : mirar(r, t.id, cmd === "scroll" ? { ...a, _cap: 2200 } : a, false);
     }
     default: throw new Error("comando desconocido: " + cmd);
   }
