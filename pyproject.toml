@@ -1,6 +1,6 @@
 ﻿[project]
 name = "aura"
-version = "1.6.1"
+version = "2.2.0"
 description = "Aura, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
 readme = "README.md"
 license = { file = "LICENSE" }
