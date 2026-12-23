@@ -49,8 +49,13 @@ def R(text: str, ok: bool = True, **kw) -> dict:
     return {"text": text, "ok": ok, **kw}
 
 
-def _terminal_cmd(cwd: str, shell_cmd: str, tab: bool) -> list[str]:
-    """A terminal running shell_cmd in cwd, left open afterwards."""
+def _terminal_cmd(cwd: str, shell_cmd: str | list[str], tab: bool) -> list[str]:
+    """A terminal running shell_cmd in cwd, left open afterwards. Windows: a list is a program and its arguments
+    (terminal_ia's), run in Windows Terminal or else in a console window of its own (conhost, started in cwd)."""
+    if sys.platform == "win32" and isinstance(shell_cmd, list):
+        if shutil.which("wt.exe"):  # «;» separates wt's own commands: escaped
+            return ["wt.exe", *(["-w", "0", "new-tab"] if tab else []), "-d", cwd, *[x.replace(";", "\\;") for x in shell_cmd]]
+        return ["conhost.exe", *shell_cmd]
     if sys.platform == "win32":  # Windows Terminal when installed (a tab or a window), else a PowerShell window
         ps = ["powershell.exe", "-NoExit", "-NoProfile", "-Command", shell_cmd]
         if shutil.which("wt.exe"):
@@ -80,8 +85,8 @@ def _id_terminal(a: dict) -> str:
     tid = str(a.get("id") or "").strip().lower()
     if tid:
         return tid if tid.startswith("t") else f"t{tid}"
-    cwd = os.path.realpath(_folder(a["carpeta"])) if a.get("carpeta") else ""
-    ts = [t for t in terminal_ia.abiertas() if not cwd or os.path.realpath(t["cwd"]) == cwd]
+    cwd = _folder(a["carpeta"]) if a.get("carpeta") else ""
+    ts = [t for t in terminal_ia.abiertas() if not cwd or terminal_ia.misma_carpeta(t["cwd"], cwd)]
     return ts[-1]["id"] if ts else ""
 
 
@@ -106,7 +111,9 @@ def agente_terminal(a: dict) -> dict:
     mode = {"nuevo": "nueva", "seguir": "continuar", "ultima": "continuar", "última": "continuar",
             "resume": "elegir", "reanudar": "elegir"}.get(mode, mode)
     base = cmds[agent].get(mode) or cmds[agent]["nueva"]
-    exe = base.split()[0]
+    win = sys.platform == "win32" and terminal_ia.DISPONIBLE
+    partes = [x[1:-1] if len(x) > 1 and x[0] == x[-1] == '"' else x for x in shlex.split(base, posix=False)] if win else []
+    exe = partes[0] if win else base.split()[0]
     if not shutil.which(exe):
         return R(f"{exe} no está instalado (no está en el PATH).", False)
     cwd = _folder(a.get("carpeta", ""))
@@ -118,13 +125,19 @@ def agente_terminal(a: dict) -> dict:
     tid, otra = "", None
     if terminal_ia.DISPONIBLE:
         otra = next((t for t in reversed(terminal_ia.abiertas()) if t["agente"] == agent and
-                     os.path.realpath(t["cwd"]) == os.path.realpath(cwd)), None)
+                     terminal_ia.misma_carpeta(t["cwd"], cwd)), None)
         tid = terminal_ia.nueva_id()
-        cmd = " ".join(map(shlex.quote, ("/usr/bin/env", f"AURA_TERMINALES_DIR={terminal_ia.base()}", sys.executable,
-                                         str(HERE / "terminal_ia.py"), "--run", tid, agent, "--", cmd)))
+        if win:  # the agent's arguments as a list: Windows quoting is done once, by terminal_ia
+            if a.get("mensaje") and mode != "elegir":
+                partes += shlex.split(cmds[agent].get("mensaje") or "", posix=False) + [str(a["mensaje"])]
+            cmd = terminal_ia.lanzador(tid, agent, partes)
+        else:
+            cmd = " ".join(map(shlex.quote, ("/usr/bin/env", f"AURA_TERMINALES_DIR={terminal_ia.base()}", sys.executable,
+                                             str(HERE / "terminal_ia.py"), "--run", tid, agent, "--", cmd)))
     tab = str(a.get("donde", "")).lower().startswith("pesta")
-    prioridad.suelta(subprocess.Popen(_terminal_cmd(cwd, cmd, tab), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                      start_new_session=True).pid)
+    # Windows: the window's program keeps its own console handles (conhost given NUL ones never starts the agent)
+    salida = {"cwd": cwd} if isinstance(cmd, list) else {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    prioridad.suelta(subprocess.Popen(_terminal_cmd(cwd, cmd, tab), start_new_session=True, **salida).pid)
     if not tid:
         return R(f"Abrí {'una pestaña' if tab else 'una terminal nueva'} en {cwd} con {base}; aquí no puedo comprobar desde "
                  "dentro si ya trabaja: míralo con leer.", settle=True)

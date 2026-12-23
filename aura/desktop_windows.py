@@ -30,6 +30,7 @@ import comtypes
 
 import system_tools as st
 import desktop_comun as comun
+import sesiones_claude
 # P too: the late tools (navegador, medios, novedades, aura_interfaz) build their specs with desktop.P
 from desktop_comun import ENV, P, R, ask_vision, buscar_archivos, gemini_key, vision_budget  # noqa: F401  (ENV: desktop.ENV)
 
@@ -118,7 +119,7 @@ def wdesc(w) -> str:
     if st.is_browser_proc(pid):
         head = f"navegador {st.window_app(w) or proc} con la pestaña web «{st.strip_browser(title)}» {ids}"
     elif st.is_terminal(w):
-        head = f"terminal «{title}» {ids}"
+        head = f"terminal «{title}»{sesiones_claude.describir(title)} {ids}"
     else:
         app = st.window_app(w)
         if not app or app == title:
@@ -1977,6 +1978,17 @@ def leer(a: dict) -> dict:
     if r.get("tail"):
         return R(f"(final de {where})\n" + text[-6000:])
     return R(text[:6000] + ("\n(sigue…)" if len(text) > 6000 else ""))
+
+
+def texto_terminal(xid: int) -> str:
+    """What a terminal window shows (its screen through UI Automation), read only: nothing typed, no focus.
+    For terminal_ia.ver (his own agent terminals). "" when it is gone or shows no text."""
+    w = st.by_xid(int(xid))
+    if w is None or not st.is_terminal(w):
+        return ""
+    info = {**_info(w), "chromium": False}
+    r = uia(_leer_ax, info, None, timeout=8) or {}
+    return str(r.get("text") or "")
 
 
 def leer_pagina(a: dict) -> dict:
