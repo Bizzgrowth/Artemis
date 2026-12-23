@@ -241,7 +241,7 @@ def cadena(pid: int) -> list[int]:
 
 
 def suyo(f: dict) -> bool:
-    """Aura's own voice and chimes: her process, or a process of her own interpreter that she started (her voice's
+    """Artemis's own voice and chimes: her process, or a process of her own interpreter that she started (her voice's
     player). What she opened for him (another program) is his."""
     me = os.getpid()
     if f["pid"] == me:

@@ -1,6 +1,6 @@
 """Echo cancellation on Windows: the system's own Voice Capture DSP (CWMAudioAEC, wmcodecdsp / msdmo.dll), the
 same processor Windows uses for calls. In "source mode" it opens the microphone and listens to what the speakers
-play, and returns the microphone with the speakers removed (Aura's own voice, and any music or video), plus noise
+play, and returns the microphone with the speakers removed (Artemis's own voice, and any music or video), plus noise
 suppression and automatic gain. Used by audio_win.py `captura --eco`; 16 kHz mono PCM16, 10 ms frames.
 
 COM through comtypes (pure Python over the official DLLs).

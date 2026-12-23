@@ -1,5 +1,5 @@
 """Background commands run as routines (REQUISITOS, Plan «super asistente» item 4): a `comando` that goes on in the
-background after fondo_s survives an Aura restart, like a routine, and «para» still stops it.
+background after fondo_s survives an Artemis restart, like a routine, and «para» still stops it.
 
 The engine runs the command as a job of the REAL routines reactor (rutinas.py, kind «fondo»; on Windows under
 rutinas_worker.py exec) from the start, so nothing is restarted or run twice at the hand-off. Checked with real
@@ -10,7 +10,7 @@ the jobs running; a new engine and a new reactor re-attach them):
      card, routine notice or «rutina:» row (it is the engine's command, not a routine the user made);
   3. «para» (cancel_fondo) stops it: its whole process tree, the notice says cancelled;
   4. restart while it runs: the new engine has it again (store row, status), and «para» still stops it;
-  5. it ends while Aura is closed: after the restart the notice arrives once, with its output.
+  5. it ends while Artemis is closed: after the restart the notice arrives once, with its output.
 Windows: only commands with a time limit past the default go this way (a job starts a cold PowerShell, ~2.5 s), so
 the commands here ask for timeout=120. AURA_DB and AURA_RUTINAS_DIR are temp folders. No network, no paid API.
 
@@ -176,19 +176,19 @@ def test_ended_while_closed():
     }, settings={"fondo_s": FONDO_S})
     run(eng, "breve")
     rid = detached_id(eng)
-    rutinas.shutdown()  # Aura closed...
+    rutinas.shutdown()  # Artemis closed...
     time.sleep(3.0 if WIN else 1.6)  # ...while the command ends
     reactor()  # the reactor first, the engine later: the event waits for its hook
     eng3, _llm3, events3 = O.new_engine({}, settings={"fondo_s": FONDO_S})
     ok = wait_for(lambda: fondo_notes(events3, rid), 5)
     notes = fondo_notes(events3, rid)
-    check("a command that ended while Aura was closed: its notice after the restart, once, with its output",
+    check("a command that ended while Artemis was closed: its notice after the restart, once, with its output",
           ok and len(notes) == 1 and notes[0]["state"] == "done" and "listo" in notes[0]["result"], str(notes))
 
 
 def test_sudo_and_env():
     """Linux: the user's comando run as a routine asks sudo's password with the system's dialog (sudo -A; a fake
-    zenity and a fake sudo first in PATH, no real prompt), never sees Aura's keys; the routines the model
+    zenity and a fake sudo first in PATH, no real prompt), never sees Artemis's keys; the routines the model
     schedules (rutina iniciar) still refuse sudo."""
     os.environ["AURA_PRUEBA_API_KEY"] = "secreto-de-prueba"
     env = rutinas.get()._env({})
@@ -224,7 +224,7 @@ def test_sudo_and_env():
         print(f"  sudo: aprobación pedida como {asked}")
         check("comando as a routine: sudo asks with the system's dialog (sudo -A, SUDO_ASKPASS)",
               "sudo-ok echo hola-root" in out, out)
-        check("…and the command does not see Aura's keys", out.rstrip().endswith("\n0"), out[-80:])
+        check("…and the command does not see Artemis's keys", out.rstrip().endswith("\n0"), out[-80:])
         check("…it did run as a routine", any(r.get("kind") == "fondo" and "sudo -A" in str(r.get("cmd"))
                                                for r in rutinas.get().all()))
         r = rutinas.t_rutina({"accion": "iniciar", "comando": "sudo apt update"})

@@ -1,6 +1,6 @@
 """The drawing layer is transparent on the real screen: whatever is under a circle, a highlight or a label must
 still be seen around and through it (never a white or grey box). A test window of our own is painted with a
-strong checker pattern, Aura draws on it, and only that window's rectangle of the screen is captured and checked:
+strong checker pattern, Artemis draws on it, and only that window's rectangle of the screen is captured and checked:
 pixels away from the shapes must be the pattern's exact colours; pixels inside the highlight must still show the
 pattern (tinted). The test window is closed at the end; nothing else of the user's screen is captured.
 
@@ -34,7 +34,7 @@ app = QApplication(sys.argv)
 bucle.usar_qt()
 from ui_qt import dibujo  # noqa: E402
 
-A, B = QColor(220, 40, 40), QColor(40, 160, 60)  # red / green checker: nothing Aura draws uses these
+A, B = QColor(220, 40, 40), QColor(40, 160, 60)  # red / green checker: nothing Artemis draws uses these
 CELL = 20
 
 

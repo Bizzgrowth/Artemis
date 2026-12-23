@@ -1,4 +1,4 @@
-"""The global hotkey (Ctrl+Space: talk to Aura) without GTK's Keybinder.
+"""The global hotkey (Ctrl+Space: talk to Artemis) without GTK's Keybinder.
 
     atajo.registrar(app.talk)            -> bool   # Windows: RegisterHotKey on its own thread
     atajo.registrar(fn, "Ctrl+Alt+F9")   -> bool   # any other key ("<Primary>space", GTK's form, works too)

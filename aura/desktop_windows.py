@@ -1,4 +1,4 @@
-"""Aura's hands and eyes on Windows: the desktop through the OS's own APIs, screenshots only as a last resort.
+"""Artemis's hands and eyes on Windows: the desktop through the OS's own APIs, screenshots only as a last resort.
 
 - windows: Win32 (EnumWindows, DWM, SetForegroundWindow verified, ShowWindow, SetWindowPos on the monitor's work
   area, WM_CLOSE); virtual desktops through IVirtualDesktopManager and the standard Win+Ctrl+arrow keys
@@ -97,7 +97,7 @@ def set_target(w) -> None:
 
 
 def target():
-    """The window being worked on: the last one a tool touched, else the one in front (not Aura's own)."""
+    """The window being worked on: the last one a tool touched, else the one in front (not Artemis's own)."""
     if _target_xid:
         w = st.by_xid(_target_xid)
         if w is not None:
@@ -929,7 +929,7 @@ def _visible(rect, win) -> bool:
 def _is_caption(kind: str, rect, info: dict, chain: tuple, in_doc: bool, cls: str = "", aid: str = "") -> bool:
     """A window's own caption button (close / minimise / maximise), told by STRUCTURE, not by its name in any
     language: in the title bar, or a button outside any web page in the top strip of its window within its
-    rightmost or leftmost edge (scaled to the monitor). 20/12: «ciérralo» meant an update notice and Aura
+    rightmost or leftmost edge (scaled to the monitor). 20/12: «ciérralo» meant an update notice and Artemis
     pressed the browser window's close."""
     if kind not in ("button", "toggle") or in_doc:
         return False
@@ -3717,7 +3717,7 @@ def volumen(a: dict) -> dict:
 
 
 def notificar(a: dict) -> dict:
-    title = str(a.get("titulo") or "Aura").strip()
+    title = str(a.get("titulo") or "Artemis").strip()
     body = str(a.get("texto") or "").strip()
     urgent = st.norm(a.get("urgencia") or "") in ("alta", "critica", "critical")
     try:
@@ -3959,7 +3959,7 @@ DENY = re.compile(
     # private data: shell histories (PSReadLine's ConsoleHost_history), browser profiles (cookies, logins...)
     r"histor|consolehost|cookie|login ?data|logins\.json|key[34]\.db|web ?data|places\.sqlite|user ?data|"
     r"mozilla|bravesoftware|google.chrome|microsoft.edge|vivaldi|opera software|librewolf|"
-    # Aura's own data, the environment, the registry, certificates, remote machines (UNC paths)
+    # Artemis's own data, the environment, the registry, certificates, remote machines (UNC paths)
     r"appdata.(roaming|local).aura\b|\benv:|variable:|function:|hk(lm|cu|cr|u|cc):|registry::|cert:|wsman:|"
     r"\\\\|"
     # flags that write, run code, reach other machines or other credentials
@@ -4017,7 +4017,7 @@ def is_safe(cmd: str) -> bool:
     return True
 
 
-# Every Aura PowerShell reads and writes UTF-8: its output, what it pipes to programs, and files (Windows
+# Every Artemis PowerShell reads and writes UTF-8: its output, what it pipes to programs, and files (Windows
 # PowerShell 5.1 reads a UTF-8 file without BOM as ANSI: «dÃ­a» for «día»). Only the file cmdlets get the default
 # (a blanket *:Encoding breaks the cmdlets whose -Encoding is not a name, like Send-MailMessage).
 PS_UTF8_CMDLETS = ("Get-Content", "Set-Content", "Add-Content", "Out-File", "Select-String", "Export-Csv",
@@ -4033,7 +4033,7 @@ def _kill(p) -> None:
     st.kill_tree(p.pid)
 
 
-# The warm shell: starting powershell.exe costs ~1-1.5 s, so each Aura session keeps one hidden PowerShell that
+# The warm shell: starting powershell.exe costs ~1-1.5 s, so each Artemis session keeps one hidden PowerShell that
 # runs the commands one after another. A command goes in as one line (folder and text in base64) over a pipe of
 # its own (its stdin is NUL, like before: a program that reads stdin gets end-of-file); its output comes back
 # as it is printed, then a line with the session's own mark and the exit code. Each command runs in its own
@@ -4042,17 +4042,17 @@ def _kill(p) -> None:
 # warmed for the next one. A command that arrives while another runs gets a shell of its own (started cold),
 # closed when it ends.
 #
-# Surviving an Aura restart (arrancar.py reiniciar = `taskkill /T /F` on her, a crash, an update): the shell is not
-# her child. SHELL_HOST (below; written to rutas.RUN) starts it: Aura runs the host through a launcher that exits at
+# Surviving an Artemis restart (arrancar.py reiniciar = `taskkill /T /F` on her, a crash, an update): the shell is not
+# her child. SHELL_HOST (below; written to rutas.RUN) starts it: Artemis runs the host through a launcher that exits at
 # once, so the host's parent no longer exists and `taskkill /T` (which follows parent pids) does not reach it; it
 # also breaks away from her Job Object when that job allows it. The host passes command lines in and output out as
-# they come (two pipe hops, well under a millisecond: the warm shell stays as fast). If Aura goes away while a
+# they come (two pipe hops, well under a millisecond: the warm shell stays as fast). If Artemis goes away while a
 # command runs (her ends of the pipes close), the host keeps it running, writes its output to the routine's log
 # and its exit code to the routine's .rc file (each command is a rutinas record: Manager.adopt, re-attached after
 # the restart like any job, «para» included), stops it at its time limit, then ends with its PowerShell. An idle
-# host whose Aura went away just ends: nothing is left behind.
+# host whose Artemis went away just ends: nothing is left behind.
 #
-# Every shell starts with comando's environment (desktop_comun.comando_env): none of Aura's keys, and git, its credential manager, pip
+# Every shell starts with comando's environment (desktop_comun.comando_env): none of Artemis's keys, and git, its credential manager, pip
 # and pagers never wait for a keyboard (-NonInteractive makes Read-Host fail at once).
 PS_HOST = r"""$ErrorActionPreference='Continue'
 __PRELUDE__
@@ -4098,15 +4098,15 @@ while ($true) {
 """
 
 
-SHELL_HOST = r'''"""Aura's warm-shell host. Written by desktop_windows.py (SHELL_HOST), which explains it: edit there.
+SHELL_HOST = r'''"""Artemis's warm-shell host. Written by desktop_windows.py (SHELL_HOST), which explains it: edit there.
 
     python -I -S aura_shell_host.py lanzar <aura dir> <mark> <PowerShell command line, base64 (with __HANDLE__)>
 
 lanzar (builtins only: every cold start pays for it) starts the PowerShell and the host at the same time (the host's
 Python starts while the PowerShell loads), hands them their pipes and exits: neither is anybody's child then.
-anfitrion says "@@AURA-W <its pid> <its start> <PowerShell pid> <its start>" and relays: each line from Aura
-("<folder b64> <command b64> <meta b64 JSON>") goes to the PowerShell, its output goes to Aura. meta: t (time
-limit, s), since (FILETIME the command began), log / rc (the routine's files, written only if Aura goes away).
+anfitrion says "@@AURA-W <its pid> <its start> <PowerShell pid> <its start>" and relays: each line from Artemis
+("<folder b64> <command b64> <meta b64 JSON>") goes to the PowerShell, its output goes to Artemis. meta: t (time
+limit, s), since (FILETIME the command began), log / rc (the routine's files, written only if Artemis goes away).
 """
 import os
 import sys
@@ -4141,7 +4141,7 @@ def _cmdline(args) -> str:  # subprocess.list2cmdline
 
 
 def _create(app, line, si, flags):
-    """CreateProcess, out of Aura's Job Object when that job allows it. -> (process handle, pid)."""
+    """CreateProcess, out of Artemis's Job Object when that job allows it. -> (process handle, pid)."""
     import _winapi
     err = None
     for f in (flags | BREAKAWAY, flags):
@@ -4272,8 +4272,8 @@ def anfitrion() -> int:
                 pass
 
     def record(c):
-        """The routine record of this command, on disk before Aura could need it: after a restart rutinas adopts
-        every record it finds (pid + start, log, .rc, what to stop). Removed when the command ends with Aura here."""
+        """The routine record of this command, on disk before Artemis could need it: after a restart rutinas adopts
+        every record it finds (pid + start, log, .rc, what to stop). Removed when the command ends with Artemis here."""
         m = c["meta"]
         if not m.get("rec") or c.get("done"):
             return
@@ -4290,7 +4290,7 @@ def anfitrion() -> int:
             pass
         with lock:
             late = c.get("done")
-        if late:  # it ended (with Aura here) while this was being written
+        if late:  # it ended (with Artemis here) while this was being written
             unlink(m["rec"])
 
     def to_log(c, data: bytes):
@@ -4308,7 +4308,7 @@ def anfitrion() -> int:
         except OSError:
             pass
 
-    def finish(c, rc: int, tail: int = 0):  # the command ended with Aura gone: its output and exit code on disk
+    def finish(c, rc: int, tail: int = 0):  # the command ended with Artemis gone: its output and exit code on disk
         to_log(c, b"" if c["log"] is not None else bytes(c["buf"]))
         f, c["log"] = c["log"], None
         if f is not None:
@@ -4327,7 +4327,7 @@ def anfitrion() -> int:
             except OSError:
                 pass
 
-    def watchdog(c):  # the time limit holds without Aura too (Linux: timeout -k 5); it counts from when the
+    def watchdog(c):  # the time limit holds without Artemis too (Linux: timeout -k 5); it counts from when the
         limit = float(c["meta"].get("t") or 30)  # PowerShell could start the command (loading it is not the command)
         while True:
             with lock:
@@ -4345,7 +4345,7 @@ def anfitrion() -> int:
             to_log(c, f"\nTiempo agotado ({limit:g} s): lo paro.\n".encode())
         kill_tree(proc_win, ps_pid, int(c["meta"].get("since") or 0))
 
-    def went_away():  # Aura closed or died: finish the running command on our own, or end now
+    def went_away():  # Artemis closed or died: finish the running command on our own, or end now
         with lock:
             if s["gone"]:
                 return
@@ -4386,7 +4386,7 @@ def anfitrion() -> int:
                 try:
                     os.write(fd, f[0] + b" " + (f[1] if len(f) > 1 else b"") + b"\n")
                 except OSError:
-                    pass  # the PowerShell is gone: its end of output tells Aura
+                    pass  # the PowerShell is gone: its end of output tells Artemis
                 record(c)  # after handing it over: the command does not wait for the disk
         went_away()
 
@@ -4399,7 +4399,7 @@ def anfitrion() -> int:
             if not chunk:
                 return
             out, done = chunk, None
-            with lock:  # first our state (the command ended?), then Aura: once she has the end, it is ended here
+            with lock:  # first our state (the command ended?), then Artemis: once she has the end, it is ended here
                 if s["ready"] is None:  # the PowerShell's first line: it can run commands from now on
                     s["pre"] += chunk
                     i = s["pre"].find(ready)
@@ -4433,14 +4433,14 @@ def anfitrion() -> int:
                     os.write(1, out)
                 except OSError:
                     went_away()
-                    if done is not None:  # Aura went before she had its end: keep it for the next one
+                    if done is not None:  # Artemis went before she had its end: keep it for the next one
                         c, rc, at = done
                         with lock:
                             c["buf"], c["done"] = c["buf"][:at], False
                             finish(c, rc)
                         record(c)
                         done = None
-            if done is not None:  # Aura has its result: nothing to adopt after a restart
+            if done is not None:  # Artemis has its result: nothing to adopt after a restart
                 unlink(done[0]["meta"].get("rec"))
 
     threading.Thread(target=from_aura, daemon=True).start()
@@ -4490,7 +4490,7 @@ def _host_file() -> str:
 
 def _rutina_nueva() -> dict | None:
     """A routine record for the next command, when the routines reactor runs (the app; not tests or the bench): its
-    id and the files the host writes if Aura goes away while it runs."""
+    id and the files the host writes if Artemis goes away while it runs."""
     rut = sys.modules.get("rutinas")
     mgr = getattr(rut, "_MGR", None) if rut is not None else None
     if mgr is None or not hasattr(mgr, "adopt_shells"):
@@ -4556,7 +4556,7 @@ def _kill_command_tree(root: int, since: int) -> None:
 
 
 def _rutina_fin(reg: dict | None) -> None:
-    """Aura stopped the command herself (or its shell ended): its files mean nothing after a restart."""
+    """Artemis stopped the command herself (or its shell ended): its files mean nothing after a restart."""
     if not reg:
         return
     for k in ("rec", "log", "rc"):
@@ -4753,7 +4753,7 @@ class _Shell:
 
     def _stop(self, since: int | None, files: dict | None = None) -> None:
         """Kill the shell and everything the current command started (younger than `since`), forget it. Host
-        mode: the host is told to die first (it must not take this for Aura gone and go on), the command's tree is
+        mode: the host is told to die first (it must not take this for Artemis gone and go on), the command's tree is
         stopped and checked again until nothing new appears (_kill_command_tree), and then, off this thread, once
         the host is really gone: our pipe end, its handle and the command's files (`files`, from _rutina_nueva).
         The caller has its result at once: process teardown on a loaded machine can take seconds."""
@@ -4866,7 +4866,7 @@ class _Shell:
                     except OSError:
                         self._start_here()
                 meta = b""
-                if not self.here:  # the host finishes it on its own if Aura goes away meanwhile, and writes its
+                if not self.here:  # the host finishes it on its own if Artemis goes away meanwhile, and writes its
                     reg = reg or _rutina_nueva()  # record (rutinas adopts it after a restart)
                     m = {"t": timeout, "since": since}
                     if reg:
@@ -4946,7 +4946,7 @@ _SHELL = _Shell()
 
 def _run_shell(cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict | None:
     """The session's warm shell; while it is busy, a shell of its own (started now, closed after: it survives an
-    Aura restart like the warm one)."""
+    Artemis restart like the warm one)."""
     r = _SHELL.run(cmd, cwd, timeout, cancel, progress)
     if r is not None:
         return r
@@ -5010,7 +5010,7 @@ def _admin_script(cmd: str, folder: str, out, rc_f) -> str:
 
 
 def _comando_admin(cmd: str, cwd: str, timeout: int, cancel=None, progress=None) -> dict:
-    """As administrator: Windows shows its own UAC prompt (the user approves or cancels it, never Aura). The
+    """As administrator: Windows shows its own UAC prompt (the user approves or cancels it, never Artemis). The
     elevated PowerShell writes its output and exit code to files we read back (it cannot write into our pipe)."""
     import tempfile
     from pathlib import Path
@@ -5048,7 +5048,7 @@ def _comando_admin(cmd: str, cwd: str, timeout: int, cancel=None, progress=None)
 
 
 def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict | None:
-    """A message for the agent who programs Aura is not typed into a terminal. None = go ahead and type."""
+    """A message for the agent who programs Artemis is not typed into a terminal. None = go ahead and type."""
     try:
         import canal
     except Exception:  # noqa: BLE001

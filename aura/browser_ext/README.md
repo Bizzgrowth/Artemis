@@ -1,6 +1,6 @@
-# Puente de navegador de Aura (extensión + mensajería nativa)
+# Puente de navegador de Artemis (extensión + mensajería nativa)
 
-Aura controla tu navegador real (con tus sesiones) sin depurador, sin barra de aviso y sin tocar `navigator.webdriver`.
+Artemis controla tu navegador real (con tus sesiones) sin depurador, sin barra de aviso y sin tocar `navigator.webdriver`.
 Sirve para cualquier navegador: **Brave, Chrome, Chromium, Edge, Vivaldi, Opera** (misma extensión MV3) y **Firefox,
 LibreWolf** (variante generada del mismo código). Puede haber varios conectados a la vez: `navegador` usa el que
 tienes delante, o el que pidas (`navegador=firefox`, o `tab=firefox:12`); `pestanas` los lista todos etiquetados.
@@ -10,7 +10,7 @@ Versión 1.5.1: une las dos líneas que salieron de la 1.2.10, la de Windows (1.
 la página, `n` por texto, `pasos`, marcos y componentes web, clic real, pestañas en segundo plano, descargas).
 
 Una sola fuente (`manifest.json`, `background.js`, `content.js`, `popup.*`, `icons/`, `_locales/` con nombre y
-descripción en español e inglés: «Aura navegador · BizzGrowth») y un generador:
+descripción en español e inglés: «Artemis navegador · BizzGrowth») y un generador:
 
     python3 aura/browser_build.py        # escribe browser_ext/dist/chromium/, dist/firefox/ y dist/aura-bridge-firefox.zip
     python3 aura/browser_build.py --icons   # regenera los iconos desde aura/icons/aura.svg
@@ -32,10 +32,10 @@ Chrome Web Store también vale en `browser_ext/ids.json`, `chrome_web_store`). F
    Si ya la tenías cargada, pulsa **Recargar** en su tarjeta; si pide aceptar permisos nuevos (descargas, red), acéptalos.
    *Chrome 137+ ya no acepta `--load-extension` por línea de comandos; desde la página de extensiones sigue funcionando.*
 4. **Firefox / LibreWolf**: ver abajo (Firefox de serie no conserva extensiones sin firmar).
-5. Aura detecta la conexión sola (unos segundos). El icono de la barra se pone azul con «Conectada a Aura» y gris con
-   «Aura no está abierta»; pulsarlo abre un panel de solo lectura (navegador, hora del último comando).
+5. Artemis detecta la conexión sola (unos segundos). El icono de la barra se pone azul con «Conectada a Artemis» y gris con
+   «Artemis no está abierta»; pulsarlo abre un panel de solo lectura (navegador, hora del último comando).
 
-Si mueves o renombras la carpeta de Aura, vuelve a ejecutar `browser_install.py` (el manifiesto guarda la ruta de
+Si mueves o renombras la carpeta de Artemis, vuelve a ejecutar `browser_install.py` (el manifiesto guarda la ruta de
 `browser_host.py`). Para quitarlo: `python3 aura/browser_install.py --remove` y elimina la extensión.
 
 ## Firefox: permanencia de la extensión
@@ -44,7 +44,7 @@ Firefox «Release» solo conserva para siempre los complementos **firmados por M
 *temporal*: funciona hasta que cierras Firefox y hay que volver a cargarlo. Opciones reales:
 
 1. **Firma «unlisted» en AMO (recomendada, gratis, autodistribución).** Hay que hacerla tú con tu cuenta de Mozilla
-   (Aura no crea cuentas ni firma nada):
+   (Artemis no crea cuentas ni firma nada):
    1. Entra en <https://addons.mozilla.org/developers/> con tu cuenta de Firefox (o crea una).
    2. **Submit a New Add-on** → elige **On your own** (distribución propia, «unlisted»; no se publica en la tienda).
    3. Sube `aura/browser_ext/dist/aura-bridge-firefox.zip` (lo genera `browser_build.py`). El ID es
@@ -88,11 +88,11 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
   hasta 8 s a que aparezca. `rellenar campos={etiqueta: valor}` (texto, desplegable, casillas, grupos de opciones,
   fechas, listas de sugerencias) con `enter=si` envía el formulario solo si es válido. `subir archivo=` lo pone en el
   campo de archivo o lo suelta en la zona de arrastrar (la extensión recibe los bytes en trozos de 700 KB).
-- `alert`/`confirm`/`prompt` y `window.open` de la página se atienden solo durante 6 s tras una acción de Aura (en el
+- `alert`/`confirm`/`prompt` y `window.open` de la página se atienden solo durante 6 s tras una acción de Artemis (en el
   mundo de la página, `scripting` MAIN): aviso aceptado y contado, pregunta respondida con `dialogo=` (si no, Cancelar),
   emergente abierta como pestaña. Fuera de ese momento la página se comporta como siempre.
 - Contraseñas, códigos, tarjetas y botones que envían un login o un pago: nunca por `en=` ni `rellenar`; solo por su
-  número, cuando Aura ya conoce esos hechos del DOM (así el permiso de sus modos se pide siempre). Leer nunca devuelve
+  número, cuando Artemis ya conoce esos hechos del DOM (así el permiso de sus modos se pide siempre). Leer nunca devuelve
   el valor de un campo de contraseña, código o tarjeta, aunque sea de texto normal: sale `=(oculto)`, después de sus
   hechos (`[pw] =(oculto)`).
 - Bóveda (`boveda.py`): `fill_probe {tab?}` inyecta una función del paquete (`vaultPage`, `scripting` en todos los
@@ -106,7 +106,7 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
   abrió/cerró un diálogo; `vista=no` la omite) y espera a que la página termine, también si dice «Cargando…».
   `pasos` encadena varias acciones en una llamada. `esperar texto=` hasta que aparezca en pantalla (`seen`).
   `atras`/`adelante`/`recargar` (`hist`), ventana nueva (`ventana=nueva`), pestañas cerradas (`closed`, `reopen`) y
-  ventanas normales y privadas (`wins`, `inc` en cada respuesta: de una privada Aura no guarda nada).
+  ventanas normales y privadas (`wins`, `inc` en cada respuesta: de una privada Artemis no guarda nada).
 - Botones iguales en cada tarjeta («Añadir al carrito» bajo cada producto) llevan el texto de su tarjeta; las listas
   muestran sus opciones al leer (`{Elige|Colombia|México}`); una casilla dice al pulsarla si quedó `(marcado)`; un cuadro
   de escribir dice de qué panel es (`en «Marta»`) y nunca se queda fuera del límite de la lectura; `agregar=si` escribe
@@ -114,7 +114,7 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
 - Componentes web (shadow DOM abierto y cerrado), cosas que solo tienen el puntero de mano, y marcos: los de la misma web
   se leen dentro de la página; los grandes de otra web (o los de un formulario o diálogo) se leen aparte, con números
   1000+, 2000+…
-- Clic real (Linux, `xdotool`): con el navegador delante, Aura lleva el puntero al elemento (`aim`), la página confirma
+- Clic real (Linux, `xdotool`): con el navegador delante, Artemis lleva el puntero al elemento (`aim`), la página confirma
   con un evento de verdad que está encima (`under`) y solo entonces hace clic; `landed` cuenta lo que pasó.
   `modo=derecho|encima`: clic derecho, solo pasar el puntero.
 - Una pestaña en segundo plano va igual de rápido (sus relojes los cuenta la extensión) y su sonido se controla en todos

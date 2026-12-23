@@ -1,8 +1,8 @@
-"""Aura's ear: microphone -> voice activity (Silero VAD) -> Spanish text (Canary).
+"""Artemis's ear: microphone -> voice activity (Silero VAD) -> Spanish text (Canary).
 
 Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path.wav]`.
 - Captures with parec from the given source (the GUI passes the PipeWire
-  echo-cancel source: WebRTC noise suppression + Aura's own voice removed; on Linux the DeepFilterNet suppressor
+  echo-cancel source: WebRTC noise suppression + Artemis's own voice removed; on Linux the DeepFilterNet suppressor
   and the noise gate run in PipeWire, mic_chain.py). On Windows: audio_win.py (the system's voice processor
   cancels her echo) and then, here, the same DeepFilterNet3 suppressor + noise gate (supresor.Cadena), so VAD,
   transcription and «Escucharme» get exactly what the Linux chain would give.
@@ -16,15 +16,15 @@ Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path
   anything else 1.5 s; never more than 2.5 s; "para"/"cancela" 0.35 s (voice.turn_budget, settings
   via stdin). Speech inside the pause continues the same utterance. Each close is logged to stderr.
   When the turn closes on a valid draft, that draft is Canary's final text (no second decode).
-- Barge-in: 420 ms of continuous speech; while Aura is talking ({"tts": true}) it
+- Barge-in: 420 ms of continuous speech; while Artemis is talking ({"tts": true}) it
   needs p >= 0.75 for 240 ms and a level clearly above the playback residual.
 - Text: Canary always; Gemini (CloudSTT, AURA_STT_MODEL, default gemini-flash-lite-latest) is used when
   its text arrives within 1.8 s of the request (8 s when Canary heard no words: nothing else to give). Cost gate (stdin "cloud", default "conversation"):
     engaged (GUI says {"engaged": true}, or short_ok, or cloud=always): every utterance goes to Gemini,
       at most one speculative request (sent 0.4 s before a finished-looking turn closes) + one final;
-    idle (open mic, nobody talking with Aura): Gemini only if the audio is >= 0.35 s with mean Silero
+    idle (open mic, nobody talking with Artemis): Gemini only if the audio is >= 0.35 s with mean Silero
       p >= 0.5 AND Canary's text looks addressed to her (voice.for_aura: name, an order, a vocab name) OR is short
-      (<= idle_short words, 0 included: Canary writes «Hola, Aura» as «Hola, o» and loses whole turns) and does
+      (<= idle_short words, 0 included: Canary writes «Hola, Artemis» as «Hola, o» and loses whole turns) and does
       not carry her name already; never a turn of her own echo, never longer than CLOUD_MAX_S;
     off (cloud=off, AURA_STT=local or no GEMINI_API_KEY): Canary only.
   Only utterances are sent, never a continuous stream.
@@ -55,11 +55,11 @@ stdout, one JSON per line:
   {"error": str}
 stdin, one JSON per line (keys can be combined):
   {"pause": bool} | {"end": true} | {"sensitivity": "normal"|"alta"|"baja"}
-  | {"tts": bool}       Aura is sounding: stricter barge-in, her playback residual is not speech
+  | {"tts": bool}       Artemis is sounding: stricter barge-in, her playback residual is not speech
   | {"short_ok": bool}  a confirmation/conversation is open: "sí"/"no" (180 ms of speech) count
   | {"vocab": str}      comma-separated names on this PC (apps, people, projects): a hint for Gemini
   | {"cloud": "conversation"|"always"|"off"}   cloud transcription policy (see above)
-  | {"engaged": bool}   Aura is in a conversation / waiting for an answer / working on a task
+  | {"engaged": bool}   Artemis is in a conversation / waiting for an answer / working on a task
   | {"spectrum": bool}  add "bands" to level events, ~15/s (default off: costs nothing then)
   | {"end_ms": n, "think_ms": n, "max_pause_ms": n}   end-of-turn silences (settings ear.*), 300..5000
   | {"idle_short": n}   idle: phrases of up to n words are confirmed with the cloud (default 4; 0 = never)
@@ -116,8 +116,8 @@ SPEC_NO_DRAFT_MS = 480  # no local draft after this much silence: the cloud is a
 SPEC_LEAD_MS = 700      # the speculative cloud request goes this long before the turn would close
 MIN_SPEECH_MS = 320     # less real speech than this = a cough, a knock: dropped
 SHORT_SPEECH_MS = 180   # ... while the GUI expects a short answer ("sí", "no", "dale")
-BARGE_MS = 420          # continuous speech needed to interrupt Aura (no TTS flag)
-TTS_BARGE_MS = 240      # while Aura sounds: this long at p >= TTS_BARGE_P and above the residual
+BARGE_MS = 420          # continuous speech needed to interrupt Artemis (no TTS flag)
+TTS_BARGE_MS = 240      # while Artemis sounds: this long at p >= TTS_BARGE_P and above the residual
 TTS_BARGE_P = 0.75
 BARGE_WIN = -(-TTS_BARGE_MS // HOP_MS)  # 8 hops = 256 ms
 TTS_LEARN_HOPS = 24     # her first ~0.8 s: learn the playback residual, no new utterance starts
@@ -225,7 +225,7 @@ def save_utterance(pcm: bytes, text: str, meta: dict | None = None) -> str:
 
 def brighten(pcm: bytes, k: float = 0.7) -> bytes:
     """A first-difference pre-emphasis (y = x - k·x[-1]): Canary's empty answers on his muffled, echo-cancelled
-    voice («Hola, Aura, ¿por qué hay tanta latencia?» -> "") came back right with it (20/12)."""
+    voice («Hola, Artemis, ¿por qué hay tanta latencia?» -> "") came back right with it (20/12)."""
     x = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32)
     if len(x) < 2:
         return pcm
@@ -505,7 +505,7 @@ def _record(source: str, server: str = "", diag: bool = False):
                     "--hpf", os.environ.get("AURA_MIC_WEBRTC_HPF", "1")]
     else:
         cmd = ["parec", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=30",
-               "--client-name=Aura (oído)"]
+               "--client-name=Artemis (oído)"]
         if source:
             cmd.append(f"--device={source}")
         if server:  # if that mic goes away it must END: moved to the default source it would hear the PC itself
@@ -717,7 +717,7 @@ def main() -> int:
     draft_words: dict = {}  # utterance id -> words in its last draft
 
     def policy() -> str:
-        """off: Canary only. always (cloud=always): Gemini for every utterance, as before 20/12. engaged: Aura is
+        """off: Canary only. always (cloud=always): Gemini for every utterance, as before 20/12. engaged: Artemis is
         in a conversation, waiting for an answer or working: Gemini only when Canary's text is not good enough
         (voice.local_ok). idle: open mic with nobody talking to her: Gemini only for what Canary already hears as
         addressed to her and is not sure of. Never for a turn that sounded while she was speaking (her echo).
@@ -837,7 +837,7 @@ def main() -> int:
                 if mode == "idle" and not want and not echo and pol.get("idle_ok") and secs <= CLOUD_MAX_S \
                         and idle_short_check(local or "", ctl["idle_short"]):
                     # nobody talking with her and a SHORT phrase (or no words at all): the cloud confirms it, even
-                    # when Canary's text looks finished: «Hola, o.» / «Oh, ¿ah, o?» were «Hola, Aura» (20/12)
+                    # when Canary's text looks finished: «Hola, o.» / «Oh, ¿ah, o?» were «Hola, Artemis» (20/12)
                     want = True
                 if want and echo and secs > CLOUD_MAX_S:
                     want = False
@@ -972,14 +972,14 @@ def main() -> int:
     run_on = run_off = 0
     speech_hops = 0
     cont_hops = 0    # continuous speech in a row (for barge-in)
-    win: list[tuple[float, float]] = []  # last hops (p, rms): barge-in and residual gate while Aura sounds
+    win: list[tuple[float, float]] = []  # last hops (p, rms): barge-in and residual gate while Artemis sounds
     barged = False
     level_tick = 0
     uid = 0
     last_voiced = 0  # len(utt) at the last hop with p >= off
     draft_sent = None
     floor = 0.002    # background level (EMA of non-speech hops)
-    resid = 0.002    # same, measured while Aura sounds: what is left of her voice after echo cancel
+    resid = 0.002    # same, measured while Artemis sounds: what is left of her voice after echo cancel
     was_tts = False
     tts_hops = 0
     tail_until = 0.0  # her voice counts as still sounding until then (TTS_TAIL_MS after she stops)
@@ -1071,7 +1071,7 @@ def main() -> int:
         win.append((p, rms))
         del win[:-BARGE_WIN]
         if tts:
-            # What is left of Aura's voice after echo cancel (an upper envelope: Silero may call it
+            # What is left of Artemis's voice after echo cancel (an upper envelope: Silero may call it
             # speech). Learnt fast in her first ~0.8 s (no utterance starts then); afterwards it follows
             # levels up to 2.5x itself and decays slowly, and is frozen while the last 128 ms are clearly
             # louder (the user). Below 1.5x it nothing counts as speech.
@@ -1226,7 +1226,7 @@ def main() -> int:
             gfuts.clear()
             mode = policy()
             # Idle: only real speech (>= 0.35 s, mean Silero p >= 0.5) may go to the cloud, and only if
-            # Canary hears it as addressed to Aura (decided in the finalizer). Echo: never.
+            # Canary hears it as addressed to Artemis (decided in the finalizer). Echo: never.
             pol = utt_pol(mode, secs)
             if d is not None and d["text"] is not None and not d["text"].strip() \
                     and (not pol["idle_ok"] or (mode == "idle" and not rescue_ok())):

@@ -1,12 +1,12 @@
-"""Windows: a command survives a REAL Aura restart (REQUISITOS, Plan «super asistente» item 4, «comandos de fondo
+"""Windows: a command survives a REAL Artemis restart (REQUISITOS, Plan «super asistente» item 4, «comandos de fondo
 como rutinas»). Before, only commands with timeout > 30 s ran as routines, and even those died: arrancar.py restarts
-Aura with `taskkill /T /F`, which stops every process whose parent chain leads to her (the warm PowerShell and the
+Artemis with `taskkill /T /F`, which stops every process whose parent chain leads to her (the warm PowerShell and the
 rutinas_worker were her children).
 
-A child process plays Aura (the real engine with a fake LLM, the real routines reactor, the real `comando`: the same
+A child process plays Artemis (the real engine with a fake LLM, the real routines reactor, the real `comando`: the same
 tool path the model uses, with the default time limit), starts `powershell -c "Start-Sleep 8; 'listo'"` and is
 killed the way arrancar.py restarts her (taskkill /PID <aura> /T /F) while the command runs. This process is then
-the new Aura (a new reactor adopts the record the shell host wrote and re-attaches it, and before rutinas.init()
+the new Artemis (a new reactor adopts the record the shell host wrote and re-attaches it, and before rutinas.init()
 returns the new engine has it) and checks, with no short deadline anywhere (a loaded machine is slow, not broken):
   1. the command kept running through the kill and its output «listo» is delivered after the restart, once,
      and nothing is left behind (host, PowerShell, files);
@@ -59,7 +59,7 @@ def only_comando(name, args, confirm=None, task=None):
 
 
 def child() -> int:
-    """Aura: run one command through the engine, say when its routine record is on disk, then wait to be killed."""
+    """Artemis: run one command through the engine, say when its routine record is on disk, then wait to be killed."""
     cmd, extra, fondo_s = sys.argv[2], json.loads(sys.argv[3]), float(sys.argv[4])
     L.setup_module_fakes()
     engine.rutinas = rutinas
@@ -103,7 +103,7 @@ def running_record() -> dict:
 
 
 def aura_child(cmd: str, extra: dict | None = None, fondo_s: float = 20.0):
-    """Start the child Aura; -> (its Popen, the record of its running command)."""
+    """Start the child Artemis; -> (its Popen, the record of its running command)."""
     with open(Path(TMP, "hija.log"), "ab") as err:
         p = subprocess.Popen([sys.executable, __file__, "hija", cmd, json.dumps(extra or {}), str(fondo_s)],
                              stdout=subprocess.PIPE, stderr=err, env=os.environ.copy(),
@@ -120,7 +120,7 @@ def aura_child(cmd: str, extra: dict | None = None, fondo_s: float = 20.0):
 
 
 def restart_kill(p) -> None:
-    """What arrancar.py reiniciar does to the running Aura."""
+    """What arrancar.py reiniciar does to the running Artemis."""
     subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
     p.wait(10)
 
@@ -175,17 +175,17 @@ def test_survives_restart():
     inner = programs(sh)
     t_kill = time.monotonic()
     restart_kill(p)
-    check("taskkill /T on Aura leaves the host, its PowerShell and the command running",
+    check("taskkill /T on Artemis leaves the host, its PowerShell and the command running",
           proc_win.alive(rec.get("pid", 0), rec.get("start_ticks"))
           and proc_win.alive(sh.get("ps", 0), sh.get("ps_start"))
           and inner and all(proc_win.alive(q) for q in inner), f"host {rec.get('pid')} ps {sh.get('ps')} {inner}")
     eng, events = new_aura()
-    print(f"  retomado {time.monotonic() - t_kill:.2f} s tras matar a Aura")
-    check("the new Aura has it again as soon as she is up (re-attached, «¿cómo vas?» lists it)",
+    print(f"  retomado {time.monotonic() - t_kill:.2f} s tras matar a Artemis")
+    check("the new Artemis has it again as soon as she is up (re-attached, «¿cómo vas?» lists it)",
           rid in eng.fondo and "Start-Sleep" in eng.status_text(), eng.status_text()[:200])
     ok = wait_for(lambda: notes(events, rid), 300)
     n = notes(events, rid)
-    print(f"  aviso {time.monotonic() - t_kill:.2f} s tras matar a Aura: {n[:1]}")
+    print(f"  aviso {time.monotonic() - t_kill:.2f} s tras matar a Artemis: {n[:1]}")
     check("its result arrives after the restart: done, with «listo»", ok and bool(n) and n[0]["state"] == "done"
           and "listo" in n[0]["result"], str(n))
     time.sleep(0.5)
@@ -206,7 +206,7 @@ def test_para_after_restart():
     check("(the command's record and its program before the restart)", bool(rid and programs(sh)), f"{rec} {inner}")
     restart_kill(p)
     eng, events = new_aura()
-    check("the new Aura has it as soon as she is up", rid in eng.fondo, str(list(eng.fondo)))
+    check("the new Artemis has it as soon as she is up", rid in eng.fondo, str(list(eng.fondo)))
     tc = time.monotonic()
     stopped = eng.cancel_fondo()
     ok = wait_for(lambda: (rutinas.status(rid) or {}).get("state") == "cancelled", 60)
@@ -270,7 +270,7 @@ def test_worker_survives_restart():
     check("timeout > 30 s: a rutinas_worker job", rid.startswith("c") and rec.get("job_name"), str(rec))
     time.sleep(1.0)
     restart_kill(p)
-    check("taskkill /T on Aura leaves the worker running", proc_win.alive(rec.get("pid", 0), rec.get("start_ticks")))
+    check("taskkill /T on Artemis leaves the worker running", proc_win.alive(rec.get("pid", 0), rec.get("start_ticks")))
     eng, events = new_aura()
     ok = wait_for(lambda: notes(events, rid), 700)
     n = notes(events, rid)

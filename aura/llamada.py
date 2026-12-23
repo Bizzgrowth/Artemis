@@ -1,11 +1,11 @@
 """Is he in a call? Another app (a browser with Meet, Zoom, Discord, OBS...) is capturing a real microphone. Then what
-he says without her real name is usually for the people in the call, not for Aura (on a Meet with
+he says without her real name is usually for the people in the call, not for Artemis (on a Meet with
 another person, «Ahora, cliquean en iniciar grabación» was taken as her name and as an order, and she wrote in the
 call's chat on her own).
 
-Generic: it asks the sound server (PulseAudio / PipeWire) which apps record from a microphone; Aura's own streams
+Generic: it asks the sound server (PulseAudio / PipeWire) which apps record from a microphone; Artemis's own streams
 (her ear, her filter, her virtual devices) and monitors of the speakers do not count. Windows: the system's own record of
-who uses the microphone (the privacy settings' «recently used»: an app with a start and no stop has it now); Aura's own
+who uses the microphone (the privacy settings' «recently used»: an app with a start and no stop has it now); Artemis's own
 programs (her ear) do not count, nor a record left by a program that is no longer running. A background thread
 refreshes it every few seconds: lookups never wait."""
 from __future__ import annotations
@@ -27,7 +27,7 @@ _started = False
 
 
 def _own_pids() -> set[int]:
-    """Aura's process and everything it started (ear, filter, players)."""
+    """Artemis's process and everything it started (ear, filter, players)."""
     me, out = os.getpid(), set()
     try:
         kids: dict[int, list[int]] = {}
@@ -56,7 +56,7 @@ def _own_pids() -> set[int]:
 
 
 def leer(own: set[int] | None = None, data: str | None = None) -> tuple[str, ...]:
-    """The apps (names) recording from a real microphone right now, Aura's own left out. data: pactl's answer (tests)."""
+    """The apps (names) recording from a real microphone right now, Artemis's own left out. data: pactl's answer (tests)."""
     if WINDOWS and data is None:
         return leer_windows()
     if data is None:
@@ -94,7 +94,7 @@ def leer(own: set[int] | None = None, data: str | None = None) -> tuple[str, ...
             pid = 0
         name = p.get("application.name") or p.get("application.process.binary") or ""
         if not pid or pid in own or not name or name == "(null)":
-            continue  # no app behind it (an echo canceller of the sound server) or one of Aura's own
+            continue  # no app behind it (an echo canceller of the sound server) or one of Artemis's own
         name = name.removesuffix(" input")
         if name not in apps:
             apps.append(name)
@@ -157,7 +157,7 @@ def _nombre_win(r: dict) -> str:
 
 
 def leer_windows(own: set[str] | None = None, rows: list[dict] | None = None, vivos: set[str] | None = None) -> tuple[str, ...]:
-    """The apps using a microphone right now by the system's record: started and not stopped. own: exe paths of Aura's
+    """The apps using a microphone right now by the system's record: started and not stopped. own: exe paths of Artemis's
     own processes (lowercase); vivos: exe paths running now (a record of a program that is gone is stale)."""
     rows = _registro() if rows is None else rows
     now = [r for r in rows if r["start"] and not r["stop"]]

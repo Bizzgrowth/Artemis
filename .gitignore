@@ -21,7 +21,7 @@ dist/
 .scratch/
 .DS_Store
 
-# Aura
+# Artemis
 aura/.aura-edit.lock
 aura/browser_ext/dist/
 aura/icons/

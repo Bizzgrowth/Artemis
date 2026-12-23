@@ -1,6 +1,6 @@
 """Lo que el banco monta para cada tarea y desmonta al terminar: carpetas temporales (también la «casa» y la
-configuración de Aura), los archivos de prueba, la app de prueba, un servidor web local con páginas de prueba y
-un navegador propio con un perfil desechable y la extensión de Aura cargada (versión de prueba que llega al
+configuración de Artemis), los archivos de prueba, la app de prueba, un servidor web local con páginas de prueba y
+un navegador propio con un perfil desechable y la extensión de Artemis cargada (versión de prueba que llega al
 browser_host.py real por el relevo WebSocket de relevo.py: sin claves de registro ni manifiestos del usuario), así la
 herramienta `navegador` está registrada en las tareas del navegador. Nada de esto toca las ventanas, archivos ni
 perfiles del usuario.
@@ -53,7 +53,7 @@ DESCARGAS_BYTES = sum(DESCARGAS.values())  # 3.500.000 bytes = 3,5 MB = 3,34 MiB
 
 PAGINAS = {
     "inicio.html": ("Inicio de prueba", """<h1>Tienda de prueba</h1>
-<p>Bienvenido a la tienda de prueba del banco de Aura.</p>
+<p>Bienvenido a la tienda de prueba del banco de Artemis.</p>
 <nav><a href="precios.html">Precios</a> · <a href="contacto.html">Contacto</a> ·
 <a href="noticias.html">Noticias</a></nav>"""),
     "precios.html": ("Precios de prueba", """<h1>Planes</h1>
@@ -194,9 +194,9 @@ class Entorno:
         self.ext = None
         self.con_extension = False  # el navegador abierto ahora la tiene
 
-    # -------------------------------------------------------------- entorno del proceso (antes de importar Aura)
+    # -------------------------------------------------------------- entorno del proceso (antes de importar Artemis)
     def variables(self) -> dict:
-        """Carpetas de Aura, casa y base de datos, todas temporales."""
+        """Carpetas de Artemis, casa y base de datos, todas temporales."""
         vacio = self.raiz / "vacio.env"
         vacio.write_text("", encoding="utf-8")
         v = {"AURA_DB": str(self.db), "AURA_ENV_FILE": str(vacio), "AURA_SIN_MICRO": "1",
@@ -367,7 +367,7 @@ class Entorno:
 
     def abrir_navegador(self, paginas: list[str], extension: bool = True) -> bool:
         """Un navegador propio (Edge en Windows, Chrome en Linux; perfil desechable en la carpeta temporal) con estas
-        páginas de prueba y, si extension, la extensión de Aura (versión de prueba, por el relevo)."""
+        páginas de prueba y, si extension, la extensión de Artemis (versión de prueba, por el relevo)."""
         self.cerrar_navegador()
         exe = navegador_path()
         if not exe:

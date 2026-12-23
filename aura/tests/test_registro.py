@@ -53,15 +53,15 @@ t = ver(desde=ayer, lineas="60")
 sigue = t.rsplit("desde=", 1)[-1].rstrip(")")
 check("too much: says where to go on, within the limit", len(t) <= s.MAX_OUT and s._desde(sigue) is not None, t[-120:])
 check("without desde: the newest", "número 39" in ver() and len(ver()) <= s.MAX_OUT, ver()[-200:])
-store.event("utterance", {"text": "ciérralo", "for_aura": False, "why": "libre y no dirigido a Aura"}, "ciérralo")
-store.event("utterance", {"text": "Aura, la hora", "for_aura": True, "why": "named"}, "Aura, la hora")
+store.event("utterance", {"text": "ciérralo", "for_aura": False, "why": "libre y no dirigido a Artemis"}, "ciérralo")
+store.event("utterance", {"text": "Artemis, la hora", "for_aura": True, "why": "named"}, "Artemis, la hora")
 store.flush()
 t = ver()
 check("the log of requests also says what she left out", "NO atendiste" in t and "«ciérralo»" in t and len(t) <= s.MAX_OUT, t[-300:])
 check("the same from a moment on", "«ciérralo»" in ver(desde=ayer) and len(ver(desde=ayer, lineas="60")) <= s.MAX_OUT)
 check("and nothing from before it", "«ciérralo»" not in ver(desde=manana))
 t = s.aura_diagnostico({"que": "oido"})["text"]
-check("why she ignored something", "«ciérralo» NO atendida: libre y no dirigido" in t and "«Aura, la hora» atendida" in t, t)
+check("why she ignored something", "«ciérralo» NO atendida: libre y no dirigido" in t and "«Artemis, la hora» atendida" in t, t)
 
 # he says the same again: her old answer is not in front of her, and she is told to look
 from types import SimpleNamespace as NS  # noqa: E402

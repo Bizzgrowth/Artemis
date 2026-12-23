@@ -323,7 +323,7 @@ def test_second_correction_says_so():
     wait_for(lambda: len(llm.bodies) == 1)
     eng.inject(t.id, "te dije incógnito", "modify")
     wait_for(lambda: len(llm.bodies) == 2)
-    eng.inject(t.id, "Aura, incógnito", "modify")
+    eng.inject(t.id, "Artemis, incógnito", "modify")
     ended(t)
     txt = users(llm.bodies[2])[-1]
     check("A: the second time she knows he is repeating himself", "te dije incógnito" in txt and "Cambia de vía" in txt, txt)
@@ -514,7 +514,7 @@ def test_what_she_learns():
     time.sleep(.02)
     store.task_state("t7", "running", text="abre incógnito")
     key6 = store.task_key("t6")
-    for x in ("te dije una pestaña en incógnito", "Aura, incógnito"):
+    for x in ("te dije una pestaña en incógnito", "Artemis, incógnito"):
         store.event("route", {"intent": "modify", "target": "t7", "text": x}, x, task="t7")
         memory.remember(f"Corrección: a «¿puedes cerrar esa ventana?» respondí/hice «Listo, cerré la ventana» y el usuario dijo «{x}»",
                         "correction", source=key6)
@@ -588,7 +588,7 @@ def test_lines_without_her_name():
     check("C: every decision is logged with its reason", len(rows) >= 8 and all("razon" in str(r["data"]) for r in rows), len(rows))
     import router
     u = router.build_user("ciérrala", {"last_said": "Listo", "since_said": 14, "sin_nombre": True})
-    check("C: the router knows he did not say her name", "sin nombrar a Aura" in u and "hace 14 s" in u, u)
+    check("C: the router knows he did not say her name", "sin nombrar a Artemis" in u and "hace 14 s" in u, u)
 
 
 def test_the_app_end_to_end():
@@ -705,7 +705,7 @@ def test_measure_on_heldout():
     ctx1 = {"tasks": [{"id": "t1", "state": "running", "text": "abre una ventana de incógnito y entra al correo"}], "recent": "t1",
             "hands_owner": "t1", "recent_age": 30, "recent_acted": True, "recent_source": "voice"}
     import router
-    for t in ("Aura, te dije una pestaña en incógnito", "te estoy diciendo incógnito"):
+    for t in ("Artemis, te dije una pestaña en incógnito", "te estoy diciendo incógnito"):
         d = router.fallback(t, ctx1, "timeout")
         check(f"A: the router did not answer: «{t}» still corrects the task", d.intent == "modify" and d.target == "t1", d)
     check("A: and an unrelated request is still a new one", router.fallback("pon música", ctx1, "timeout").intent == "new_task")

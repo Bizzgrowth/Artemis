@@ -1,7 +1,7 @@
-"""Aura's panel by the tray: status header, the typed-request field with its mic, the always-listening controls and
+"""Artemis's panel by the tray: status header, the typed-request field with its mic, the always-listening controls and
 voice filters, and below them what is happening (answer, the current task with its steps, the conversation).
 
-Its CSS is also the style sheet of every other Aura window (approval card, settings, vault)."""
+Its CSS is also the style sheet of every other Artemis window (approval card, settings, vault)."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def _css() -> str:
         (".au-pop label.au-who-aura", f"background-color: {c['canopy']}; color: #FFFFFF"),
         (".au-pop label.au-who-omit", f"background-color: {c['sunken']}; color: {c['ink3']}"),
         (".au-pop label.au-omit", f"color: {c['ink3']}; font-style: italic"),
-        # stock widgets inside Aura's windows
+        # stock widgets inside Artemis's windows
         (".au-pop combobox entry, .au-pop combobox button", "min-height: 0; padding-top: 3px; padding-bottom: 3px"),
         (".au-pop spinbutton", "min-height: 0"),
         (".au-pop switch", f"background-image: none; background-color: {track}; border: none; border-radius: 10px;"
@@ -143,7 +143,7 @@ def _shape(lb, cls, wrap: bool, lines: int, ellipsize: bool):
 
 def label(text: str = "", cls: str | tuple = (), xalign: float = 0.0, wrap: bool = False,
           lines: int = 0, ellipsize: bool = False) -> Gtk.Label:
-    """A label with Aura's style classes; `wrap` breaks it at 44 characters, `lines` caps the wrapped lines."""
+    """A label with Artemis's style classes; `wrap` breaks it at 44 characters, `lines` caps the wrapped lines."""
     return _shape(Gtk.Label(label=textos.ui(text), xalign=xalign), cls, wrap, lines, ellipsize)
 
 
@@ -285,7 +285,7 @@ def ago(s: float) -> str:
     return f"{int(s // 3600)} h" if s >= 3600 else f"{max(1, int(s // 60))} m"
 
 
-_SPEAKER = {"tu": "Tú", "aura": "Aura", "omit": "Omitido"}
+_SPEAKER = {"tu": "Tú", "aura": "Artemis", "omit": "Omitido"}
 
 
 def _age_label(seconds: float) -> Gtk.Label:
@@ -309,7 +309,7 @@ class Popover(Gtk.Window):
     """The panel. `app` supplies settings and the actions (talk, request, stop_all, mic_* ...)."""
 
     def __init__(self, app):
-        super().__init__(title="Aura")
+        super().__init__(title="Artemis")
         self.app = app
         self.state = "idle"
         self.connected = False
@@ -369,7 +369,7 @@ class Popover(Gtk.Window):
 
         row = _margins(Gtk.Box(spacing=8), 12, 10)
         row.pack_start(drawing(16, 16, self._paint_logo), False, False, 0)
-        row.pack_start(label("Aura", "au-title"), False, False, 0)
+        row.pack_start(label("Artemis", "au-title"), False, False, 0)
         row.pack_end(gear, False, False, 0)
         row.pack_end(status, False, False, 6)
         return row
@@ -406,7 +406,7 @@ class Popover(Gtk.Window):
         self.entry = Gtk.Entry()
         self.entry.set_has_frame(False)
         self.entry.set_margin_end(8)
-        self.entry.set_placeholder_text(textos.ui("Pídele algo a Aura"))
+        self.entry.set_placeholder_text(textos.ui("Pídele algo a Artemis"))
         self.entry.connect("activate", lambda *_: self._submit())
         self.entry.connect("focus-in-event", lambda *_: ctx.add_class("focused") or False)
         self.entry.connect("focus-out-event", lambda *_: ctx.remove_class("focused") or False)
@@ -447,7 +447,7 @@ class Popover(Gtk.Window):
         self.monitor_switch = _switch(False, monitor)
         hear = Gtk.Box(spacing=8)
         hear.pack_start(_vbox(0, label("Escucharme en tiempo real", "au-label"),
-                              label("Prueba de micrófono: Aura no responde mientras tanto. Usa audífonos.",
+                              label("Prueba de micrófono: Artemis no responde mientras tanto. Usa audífonos.",
                                     "au-caption", wrap=True)), True, True, 0)
         hear.pack_end(self.monitor_switch, False, False, 0)
         panel.pack_start(hear, False, False, 0)
@@ -770,7 +770,7 @@ class Popover(Gtk.Window):
         self.steps_area.queue_draw()
 
     def set_feed(self, items: list[dict]) -> None:
-        """The conversation, newest first (up to 8): what he said (Tú), what she answered (Aura) and what she let
+        """The conversation, newest first (up to 8): what he said (Tú), what she answered (Artemis) and what she let
         pass (Omitido, dimmed, the reason in its tooltip), each with a coloured speaker tag."""
         now = time.time()
         rows = []

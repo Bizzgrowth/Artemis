@@ -162,7 +162,7 @@ pop.present_near_tray()
 pop.set_connection(True)
 now = time.time()
 pop.set_feed([{"who": "aura", "text": "Abrí la carpeta Descargas.", "at": now - 20},
-              {"who": "tu", "text": "Aura, abre Descargas.", "at": now - 30}])
+              {"who": "tu", "text": "Artemis, abre Descargas.", "at": now - 30}])
 pump(0.1)
 pop.resize(popover.WIDTH, pop.natural_height())
 pump(0.1)
@@ -190,7 +190,7 @@ check("menu: folded again", not pop.mic_panel.isVisibleTo(pop) and app.settings[
 pop2 = popover.Popover(App(**{"ui.mic_abierto": True}))
 check("menu: opens as he left it", not pop2.mic_panel.isHidden())
 pop2.deleteLater()
-pop.set_sending("Lo que le dices a Aura se transcribe en la nube y lo entiende DeepSeek.")
+pop.set_sending("Lo que le dices a Artemis se transcribe en la nube y lo entiende DeepSeek.")
 pump(0.05)
 check("menu: says what leaves this computer", pop.sending.isVisibleTo(pop) and "DeepSeek" in pop.sending.get_text())
 pop.set_sending("")
@@ -255,7 +255,7 @@ r = by.get("Pararla con la tecla Escape")
 check("escape: the switch, on by default", r is not None and r["w"].get_active())
 interfaz.cambiar(r, "no")
 check("escape: off is saved", app.settings["escape_para"] is False)
-check("how to stop her, said", "Para detenerla: di «Aura, para» o pulsa el botón de parar de su menú."
+check("how to stop her, said", "Para detenerla: di «Artemis, para» o pulsa el botón de parar de su menú."
       in textos_de(win))
 
 # MODELO
@@ -305,7 +305,7 @@ for f in src_files:
                 a = consts[a.id]
             for s in literals(a):
                 if (re.search(r"[A-Za-zÀ-ÿ]{2}", s) and not s.startswith("ff-") and not s.endswith(" ")
-                        and not re.fullmatch(r"[a-z0-9_.]+", s) and s != "Aura" and s not in textos._EN_UI):
+                        and not re.fullmatch(r"[a-z0-9_.]+", s) and s != "Artemis" and s not in textos._EN_UI):
                     missing.append(f"{f}: {s}")
 for k in ("CINTILLO_CUANDO", "CINTILLO_EJEMPLO", "OIDO"):
     v = getattr(ajustes, k)
@@ -334,7 +334,7 @@ win.close()
 pop_en = popover.Popover(app_en)
 pump(0.05)
 check("in English: the menu", pop_en.mic_mas.text() == "▸ Adjust the microphone"
-      and pop_en.entry.placeholderText() == "Ask Aura for something", pop_en.mic_mas.text())
+      and pop_en.entry.placeholderText() == "Ask Artemis for something", pop_en.mic_mas.text())
 idioma.set_configured([])
 print("FAILS", fails)
 sys.exit(bool(fails))

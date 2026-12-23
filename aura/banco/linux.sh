@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Banco de Aura en Linux, sobre una pantalla virtual (nunca la del usuario):
+# Banco de Artemis en Linux, sobre una pantalla virtual (nunca la del usuario):
 #   Xvfb :93 (si no está) + sesión D-Bus propia (AT-SPI) + gestor de ventanas mínimo + correr.py con el Python del
 #   sistema (GTK, Wnck, AT-SPI). La app de prueba usa un Python con PySide6 (AURA_BANCO_PY_QT, o ~/aura-venv).
 # Uso: aura/banco/linux.sh [opciones de correr.py]      p. ej.  aura/banco/linux.sh --seco

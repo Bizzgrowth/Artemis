@@ -1,4 +1,4 @@
-"""Aura's drawing overlay (Qt): circles, boxes, highlights, arrows, labels, numbered steps, notes and lines drawn
+"""Artemis's drawing overlay (Qt): circles, boxes, highlights, arrows, labels, numbered steps, notes and lines drawn
 over the screen. Same interface, shapes, timing and look as overlay.py (GTK).
 
     from ui_qt import dibujo
@@ -407,7 +407,7 @@ class Scene:
         text = text[:MAX_NOTE] if kind == "nota" else text[:MAX_LABEL]
         if len(text) == MAX_LABEL and kind != "nota":
             text = text[:-1] + "…"
-        default = CIELO if kind == "resaltar" else AZUL  # Aura's blues; amber only if asked
+        default = CIELO if kind == "resaltar" else AZUL  # Artemis's blues; amber only if asked
         color = parse_color(cmd.get("color"), default)
         fixed = bool(cmd.get("fijo") or cmd.get("keep"))
         try:
@@ -620,7 +620,7 @@ class Scene:
             raise ValueError("nota necesita texto")
         text_w = 268.0
         body = _layout(it.text, 13.5, "normal", width=text_w, max_lines=14)
-        head = _layout("Aura", 11.5, "semibold")
+        head = _layout("Artemis", 11.5, "semibold")
         bw, bh = _size(body)
         hw, hh = _size(head)
         w = max(150.0, min(text_w, bw) + 34)
@@ -970,7 +970,7 @@ class _Window(QWidget):
     def __init__(self, ov: "Overlay"):
         super().__init__(None)
         piezas.floating(self, through=True)
-        self.setWindowTitle("Aura dibujo")
+        self.setWindowTitle("Artemis dibujo")
         self.ov = ov
 
     def paintEvent(self, ev) -> None:  # noqa: N802

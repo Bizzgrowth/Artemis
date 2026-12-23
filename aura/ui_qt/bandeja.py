@@ -1,4 +1,4 @@
-"""Aura's tray icon (Qt): left click opens her panel, right click shows the short menu (Abrir Aura, Hablar,
+"""Artemis's tray icon (Qt): left click opens her panel, right click shows the short menu (Abrir Artemis, Hablar,
 Detener, the three modes as radio items, Ajustes, Salir). Same items and app calls as aura_app._tray_menu (GTK).
 
     tray = Bandeja(app)       # sets app.mode_items (get_active/set_active, what app.set_modo uses)
@@ -36,7 +36,7 @@ class Bandeja:
         self.icons = {False: tema.tray_icon(False), True: tema.tray_icon(True)}
         self.busy = False
         self.icon = QSystemTrayIcon(self.icons[False])
-        self.icon.setToolTip("Aura")
+        self.icon.setToolTip("Artemis")
         self.menu = QMenu()
         self.menu.setStyleSheet(tema.qss())
         self.menu.setObjectName("aura-bandeja")
@@ -51,7 +51,7 @@ class Bandeja:
         if isinstance(own, dict):
             labels.update(own)
         self.actions: dict[str, QAction] = {}
-        for text, fn in (("Abrir Aura", lambda: app.pop.toggle()), ("Hablar (Ctrl+Espacio)", lambda: app.talk()),
+        for text, fn in (("Abrir Artemis", lambda: app.pop.toggle()), ("Hablar (Ctrl+Espacio)", lambda: app.talk()),
                          ("Detener", lambda: app.stop_all()), (None, None), ("MODOS", None), (None, None),
                          ("Ajustes", lambda: app.open_settings()), ("Salir", lambda: app.quit())):
             if text is None:
@@ -102,7 +102,7 @@ class Bandeja:
         if busy != self.busy:
             self.busy = busy
             self.icon.setIcon(self.icons[busy])
-            self.icon.setToolTip("Aura trabajando" if busy else "Aura")
+            self.icon.setToolTip("Artemis trabajando" if busy else "Artemis")
 
     @staticmethod
     def available() -> bool:

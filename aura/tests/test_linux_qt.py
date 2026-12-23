@@ -1,4 +1,4 @@
-"""Aura on Linux with the Qt interface (the default since 1.5.0): the whole app (aura_app.App) on Qt over X11, with
+"""Artemis on Linux with the Qt interface (the default since 1.5.0): the whole app (aura_app.App) on Qt over X11, with
 the Linux desktop tools (Wnck, Gdk, AT-SPI, Keybinder, the GTK clipboard) running inside Qt's own loop.
 
     DISPLAY=:91 dbus-run-session -- python3 aura/tests/test_linux_qt.py [out_dir]
@@ -20,7 +20,7 @@ Checks, in one run of the real app:
     and is answered with a real click, and the tools fill the benchmark's test app (app_prueba.py) through AT-SPI
   - drawing goes to the Qt layer (ui_qt/dibujo.py), never GTK's overlay.py; the clipboard tool round-trips
   - Ajustes opens (with its CONECTORES section) and its PNG is saved
-  - one Aura at a time: the abstract socket GTK used too
+  - one Artemis at a time: the abstract socket GTK used too
   - the watchdog (bucle.Vigia) saw no stall over 100 ms during the run (building Ajustes when it opens has its
     own budget, 250 ms; on WSL with the code on the Windows disk, a module's first import is only noted); the app
     quits cleanly and opened no network connection
@@ -426,7 +426,7 @@ def main() -> int:
         shot("linux_qt_ajustes_pantalla")
         on_main(lambda: app.settings_win.close())
 
-        # ---- one Aura at a time (the abstract socket GTK uses too)
+        # ---- one Artemis at a time (the abstract socket GTK uses too)
         held = aura_app._una_sola()
         ok(held is not None, "una sola: el primero toma el candado")
         if held is not None:

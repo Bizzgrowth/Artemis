@@ -20,7 +20,7 @@ class ApprovalCard(QWidget):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.on_answer = on_answer  # fn(approved: bool, always: str | None)  always: None | "session" | "forever"
-        self.setWindowTitle("Aura: ¿lo hago?")
+        self.setWindowTitle("Artemis: ¿lo hago?")
         self.setObjectName("aura-aprobacion")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)  # never steals the focus
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)

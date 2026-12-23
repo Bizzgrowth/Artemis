@@ -1,5 +1,5 @@
 """One picture of every browser on Windows: browsers -> windows (normal / private, which is in front) -> tabs, with or
-without Aura's extension, and the hands for the windows the extension does not reach (UI Automation + keyboard).
+without Artemis's extension, and the hands for the windows the extension does not reach (UI Automation + keyboard).
 Same functions, data and texts as browser_map_linux (see browser_map.py).
 
 - Which browsers: the ones installed are those Windows lists as able to open https pages (StartMenuInternet with

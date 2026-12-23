@@ -1,4 +1,4 @@
-"""In a call (another app records a real microphone): who has the mic, Aura's own streams and speaker monitors
+"""In a call (another app records a real microphone): who has the mic, Artemis's own streams and speaker monitors
 left out; the router is told; «Ahora, …» is not her name then."""
 import json
 import sys
@@ -25,10 +25,10 @@ def data(outs):
 def test_who_has_the_mic():
     own = {100, 101}
     assert llamada.leer(own, data([out(52, 500, "Brave input", "brave"), out(52, 500, "Brave input", "brave")])) == ("Brave",)
-    assert llamada.leer(own, data([out(52, 101, "aura-oido")])) == ()  # Aura's own ear
+    assert llamada.leer(own, data([out(52, 101, "aura-oido")])) == ()  # Artemis's own ear
     assert llamada.leer(own, data([out(52, 0, None)])) == ()  # the sound server's echo canceller
     assert llamada.leer(own, data([out(50, 600, "OBS")])) == ()  # recording the speakers is not a call
-    assert llamada.leer(own, data([out(8297, 700, "pacat")])) == ()  # Aura's virtual mic
+    assert llamada.leer(own, data([out(8297, 700, "pacat")])) == ()  # Artemis's virtual mic
     assert llamada.leer(own, data([out(52, 500, "Zoom", corked=True)])) == ()  # paused stream
     assert llamada.leer(own, data([out(52, 500, "Brave input"), out(52, 900, "OBS")])) == ("Brave", "OBS")
     assert llamada.leer(own, "basura\n\x00\n[]") == ()
@@ -51,8 +51,8 @@ def test_mention_is_not_a_call():
     import aura_app as g
     assert g._solo_mencion("Primero, Zevas, que te ayude con las ideas. Luego, lo de la aura.") is False  # last words
     assert g._solo_mencion("Luego lo de la aura y después lo de las ventas") is True
-    assert g._solo_mencion("Aura, abre OBS") is False
-    assert g._solo_mencion("abre OBS, Aura") is False
+    assert g._solo_mencion("Artemis, abre OBS") is False
+    assert g._solo_mencion("abre OBS, Artemis") is False
     assert g._solo_mencion("abre OBS") is False
 
 

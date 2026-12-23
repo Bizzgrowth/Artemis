@@ -181,7 +181,7 @@ class Seccion:
         self.lay = win.lay
         self.filas: dict[str, Fila] = {}
         win.section("CONECTORES")
-        self.lay.addWidget(label("Aura usa estos servicios por su API, sin abrir el navegador. Pulsa Conectar y "
+        self.lay.addWidget(label("Artemis usa estos servicios por su API, sin abrir el navegador. Pulsa Conectar y "
                                  "aprueba en la página del servicio. Lo que lea de ellos va solo al modelo de IA que "
                                  "elegiste, para hacer lo que le pides; BizzGrowth no lo recibe ni lo guarda. Los "
                                  f"permisos quedan solo en este equipo, en el {boveda.backend_texto()}. Enviar, borrar "

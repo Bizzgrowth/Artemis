@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""Aura: the desktop app (Qt on every system; GTK 3 on X11 stays as the Linux fallback: AURA_UI=gtk).
+"""Artemis: the desktop app (Qt on every system; GTK 3 on X11 stays as the Linux fallback: AURA_UI=gtk).
 
 - Tray icon and the command box (popover.py).
-- The Drop (companion.py): follows the pointer, flies to where Aura acts, shows the state, what you said and what
-  Aura answers. Approvals (per mode: manual / normal / auto) on a card with a countdown (time-out means no).
+- The Drop (companion.py): follows the pointer, flies to where Artemis acts, shows the state, what you said and what
+  Artemis answers. Approvals (per mode: manual / normal / auto) on a card with a countdown (time-out means no).
 - Hearing (ear_worker.py: Silero VAD + Canary on this computer, the cloud only for what is said to her), routing of
   each utterance (router.py), the LLM loop that acts through the OS APIs (engine.py, desktop.py), her voice (tts.py).
 
@@ -29,10 +29,10 @@ import time
 from functools import partial
 from pathlib import Path
 
-# GTK's own accessibility bridge (atk-bridge) drives libatspi on the GTK thread, while Aura's AT-SPI reader
+# GTK's own accessibility bridge (atk-bridge) drives libatspi on the GTK thread, while Artemis's AT-SPI reader
 # (system_tools, its own thread and main context) drives the same library: two threads in one non-thread-safe
 # library -> heap corruption ("corrupted double-linked list", segfaults in Gtk.main, 20/12).
-# Aura reads OTHER apps' accessibility; her own windows do not need to export theirs.
+# Artemis reads OTHER apps' accessibility; her own windows do not need to export theirs.
 os.environ["NO_AT_BRIDGE"] = "1"
 
 import faulthandler  # noqa: E402
@@ -53,7 +53,7 @@ def _qt_wanted() -> bool:
         return False
     import importlib.util
     if importlib.util.find_spec("PySide6") is None:
-        print("Aura: este Python no tiene PySide6; uso la interfaz GTK (aura/install.sh prepara la de Qt).",
+        print("Artemis: este Python no tiene PySide6; uso la interfaz GTK (aura/install.sh prepara la de Qt).",
               file=sys.stderr)
         return False
     return True
@@ -84,7 +84,7 @@ import bucle  # noqa: E402
 import rutas  # noqa: E402
 import reinicio  # noqa: E402
 import system_tools  # noqa: E402
-try:  # Chrome Remote Desktop's sound (PulseAudio): Linux only for now; elsewhere Aura runs without it
+try:  # Chrome Remote Desktop's sound (PulseAudio): Linux only for now; elsewhere Artemis runs without it
     import remoto  # noqa: E402
 except Exception:  # noqa: BLE001
     remoto = None
@@ -96,7 +96,7 @@ import desktop_comun  # noqa: E402  (its SETTINGS: the capture limits, read live
 import intent
 import router
 import tasks as tasks_mod
-try:  # MEMORIA: events in SQLite, memories by search, self-improvement (optional: Aura runs without them)
+try:  # MEMORIA: events in SQLite, memories by search, self-improvement (optional: Artemis runs without them)
     import store
 except Exception:  # noqa: BLE001
     store = None
@@ -112,7 +112,7 @@ try:  # RUTINAS: background jobs/monitors/downloads/installs that report themsel
     import rutinas
 except Exception:  # noqa: BLE001
     rutinas = None
-try:  # the message channel with Claude Code (the session that builds Aura)
+try:  # the message channel with Claude Code (the session that builds Artemis)
     import canal
 except Exception:  # noqa: BLE001
     canal = None
@@ -135,7 +135,7 @@ if QT:
     from ui_qt.popover import Popover  # noqa: E402
     label = opt_label = None
 else:
-    try:  # the HUD: optional, Aura works without it
+    try:  # the HUD: optional, Artemis works without it
         import hud as hud_mod
     except Exception:  # noqa: BLE001
         hud_mod = None
@@ -164,11 +164,11 @@ DEFAULTS = {
     "show_buddy": True,
     "follow": True,
     "wake_word": False,
-    "modo": "manual",  # manual | normal | auto: what Aura asks before doing (tasks.needs_confirm)
+    "modo": "manual",  # manual | normal | auto: what Artemis asks before doing (tasks.needs_confirm)
     "approval_timeout": 60,  # s to approve; no answer = no (announced)
-    "followup_s": 5,  # after her answer ENDS sounding, a follow-up within this time needs no «Aura» (UI: 0–60 s)
+    "followup_s": 5,  # after her answer ENDS sounding, a follow-up within this time needs no «Artemis» (UI: 0–60 s)
     "followup_pregunta_s": 15,  # the same when she has just asked him something (UI: 0–60 s)
-    "seguir_s": 30,  # after that window, for this long, a line without «Aura» is judged by its MEANING: only one that
+    "seguir_s": 30,  # after that window, for this long, a line without «Artemis» is judged by its MEANING: only one that
     #                  goes on with what they were doing is for her (0 = off; UI: 0–60 s)
     "cintillo": "sin_voz",  # her words pass under the HUD: sin_voz = when they will not sound | siempre | nunca
     "cintillo_vel": 180,  # px per second (UI: 60–400)
@@ -183,8 +183,8 @@ DEFAULTS = {
     #                   Ajustes 5–80)
     "capturas_max": 20,  # paid screenshots (ver_pantalla) per task; 0 = no limit (Ajustes, read live)
     "capturas_dia": 200,  # and per day; 0 = no limit (Ajustes, read live)
-    "arranque_sesion": False,  # start Aura when the user logs in (sistema.fijar_arranque_con_sesion; Ajustes)
-    "sesion_s": 0,  # he talked to her this recently: a request without «Aura» is not dropped blind, the LLM router
+    "arranque_sesion": False,  # start Artemis when the user logs in (sistema.fijar_arranque_con_sesion; Ajustes)
+    "sesion_s": 0,  # he talked to her this recently: a request without «Artemis» is not dropped blind, the LLM router
     #                 decides (house talk stays silent). 0 = off (UI: 0–600 s). Only with solo_nombre off.
     "approval_rules": [],  # «Siempre»: [{"key", "desc", "added"}] (engine.allow), removable in Ajustes
     "countdown": 10,
@@ -198,9 +198,9 @@ VENDORS = {
 }
 
 
-# Utterances that act at once when Aura is busy/talking/asking (no debounce, no merge with other pieces).
+# Utterances that act at once when Artemis is busy/talking/asking (no debounce, no merge with other pieces).
 CONTROL = {"cancel_all", "confirm_yes", "confirm_no", "pause", "resume", "speech_ctl"}
-# Also at once (no debounce) while Aura is busy or talking: "¿cómo vas?", "¿qué?".
+# Also at once (no debounce) while Artemis is busy or talking: "¿cómo vas?", "¿qué?".
 QUICK = {"status", "repeat"}
 
 
@@ -262,7 +262,7 @@ def speech_blocks(text: str, one: int = ONE_BLOCK, first_min: int = FIRST_MIN) -
     return [text[:pos].strip(), text[pos:].strip()]
 
 
-# Why an utterance went to Aura (utterance event "why"). Only these open/extend the follow-up window when she
+# Why an utterance went to Artemis (utterance event "why"). Only these open/extend the follow-up window when she
 # answers: a name-less match of this PC's vocabulary (a video saying its own title) never starts a conversation.
 # «conversation» (a follow-up inside the window) and «named_like» re-open it too: the chain goes on as long as he
 # keeps answering in time (20/12 22:33: «¿puedes abrirlo?» worked, her answer to it opened nothing, and «¿sabes manejar
@@ -290,7 +290,7 @@ def vocab_guard(cloud: str, local: str, vocab: str) -> str:
     if not cloud or not local or not vocab:
         return cloud
     import difflib
-    # her own name is never undone: the hint is right there (20/12 cloud «Hola Aura» became the local
+    # her own name is never undone: the hint is right there (20/12 cloud «Hola Artemis» became the local
     # «Hola Laura» and he was ignored)
     names = {w for n in vocab.lower().split(",") for w in re.findall(r"\w{3,}", n)} - {"aura"}
     cw = cloud.split()
@@ -347,8 +347,8 @@ def spoken_target(summary: str) -> str:
 
 
 def _solo_mencion(text: str) -> bool:
-    """Her name in the middle of a sentence («luego, lo de la Aura»): he talks ABOUT her, he is not calling her. A
-    call puts it first or last («Aura, …», «…, Aura»)."""
+    """Her name in the middle of a sentence («luego, lo de la Artemis»): he talks ABOUT her, he is not calling her. A
+    call puts it first or last («Artemis, …», «…, Artemis»)."""
     w = re.sub(r"[^\wáéíóúñü ]", " ", (text or "").lower()).split()
     at = [i for i, x in enumerate(w) if x in ("aura", "ura")]
     return bool(at) and all(2 < i < len(w) - 2 for i in at)
@@ -395,7 +395,7 @@ def _pactl(*args: str) -> str:
 
 
 def real_device(kind: str, settings: dict | None = None) -> str:
-    """The real speaker ('sink') or mic ('source') under Aura's filters: the default if it is not one of hers,
+    """The real speaker ('sink') or mic ('source') under Artemis's filters: the default if it is not one of hers,
     else the one remembered in settings (mic.sink_real / mic.source_real), else the first real one."""
     settings = settings if settings is not None else {}
     key = f"mic.{kind}_real"
@@ -411,7 +411,7 @@ def real_device(kind: str, settings: dict | None = None) -> str:
 
 
 def route_all_audio(settings: dict, on: bool) -> None:
-    """mic.eco_todo: everything the PC plays goes through Aura's echo canceller (aura_out -> the real speaker),
+    """mic.eco_todo: everything the PC plays goes through Artemis's echo canceller (aura_out -> the real speaker),
     so music and videos are removed from the mic like her own voice. Off: back to the real speaker."""
     real = real_device("sink", settings)
     if not real:
@@ -430,13 +430,13 @@ def route_all_audio(settings: dict, on: bool) -> None:
         p = st_.get("properties") or {}
         if p.get("media.name") == "Echo-Cancel Playback" or str(p.get("application.process.binary")) in (
                 "pacat", "paplay") or "loopback" in str(p.get("media.name", "")).lower():
-            continue  # the canceller's own output, Aura's voice, the "escucharme" monitor: never moved
+            continue  # the canceller's own output, Artemis's voice, the "escucharme" monitor: never moved
         if str(st_.get("sink")) != sinks[target]:
             _pactl("move-sink-input", str(st_.get("index")), target)
 
 
 def _aec_modules() -> list[tuple[str, str]]:
-    """(id, args) of every echo-cancel module that makes Aura's mic."""
+    """(id, args) of every echo-cancel module that makes Artemis's mic."""
     try:
         out = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.TimeoutExpired):
@@ -450,7 +450,7 @@ def _aec_modules() -> list[tuple[str, str]]:
 
 
 def load_clean_mic(settings: dict | None = None) -> int | None:
-    """PipeWire's echo-cancel filter (WebRTC): Aura's own voice (played into its sink) removed from what the ear
+    """PipeWire's echo-cancel filter (WebRTC): Artemis's own voice (played into its sink) removed from what the ear
     hears, plus noise suppression and voice enhancement as set in MICRÓFONO. A module left by an earlier run is
     kept if its settings match, else replaced. None: no clean mic (echo cancellation off, or it failed).
     Returns the module id when this run loaded it (to unload at exit), 0 when an equal one was already there."""
@@ -474,8 +474,8 @@ def load_clean_mic(settings: dict | None = None) -> int | None:
             subprocess.run(["pactl", "unload-module", mid], capture_output=True, timeout=5)
         r = subprocess.run(["pactl", "load-module", "module-echo-cancel", "aec_method=webrtc", want, *pins,
                             f"source_name={AEC_SOURCE}", f"sink_name={AEC_SINK}",
-                            "source_properties=device.description=Aura-microfono",
-                            "sink_properties=device.description=Aura-voz"],
+                            "source_properties=device.description=Artemis-microfono",
+                            "sink_properties=device.description=Artemis-voz"],
                            capture_output=True, text=True, timeout=8)
         mid = int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else None
         if mid is not None:
@@ -498,7 +498,7 @@ class Ear:
         self.running = False
         self._paused = False
         self.source = ""
-        self.closing = False  # Aura is quitting: a dead ear is expected, not respawned
+        self.closing = False  # Artemis is quitting: a dead ear is expected, not respawned
 
     remoto = ""  # the sound server of whoever is connected from another computer (remoto.py): its mic is heard too
 
@@ -701,14 +701,14 @@ class App:
         self.aura_level = 0.0
         self._aura_level_pending = False
         try:
-            self.voice_out.on_level = self._aura_level  # HUD: Aura's voice level while she talks
+            self.voice_out.on_level = self._aura_level  # HUD: Artemis's voice level while she talks
             self.voice_out.on_spectrum = lambda bands: self._hud("set_aura_spectrum", bands)  # thread-safe setter
         except Exception:  # noqa: BLE001
             pass
         self.task_ui: dict[str, dict] = {}  # per task: title, steps, spoken text...
         self.confirm_queue: list = []  # (summary, reply, task_id): one visible at a time
         self.confirm_current = None
-        self.duck_until = 0.0  # safety: Aura's volume comes back after 3 s whatever happened
+        self.duck_until = 0.0  # safety: Artemis's volume comes back after 3 s whatever happened
         self.one_shot_close_at = 0.0
         self._ear_flags: dict = {}
         self._hud_mode = ""
@@ -793,7 +793,7 @@ class App:
 
     def _stall(self, ms: float, stack: str) -> None:
         """The interface thread was stuck ms (called on the watchdog's thread): one store event with where it was
-        (the innermost frame of Aura's own code), so it can be found and fixed."""
+        (the innermost frame of Artemis's own code), so it can be found and fixed."""
         files = [ln.strip() for ln in stack.splitlines() if ln.strip().startswith("File ")]
         ours = [ln for ln in files if re.search(r"[\\/]aura[\\/][^\\/]+\.py", ln) and "bucle.py" not in ln]
         where = (ours or files or [""])[-1]
@@ -827,7 +827,7 @@ class App:
     def _build_tray(self) -> None:
         """Left click on her icon opens her panel directly; right click shows the short menu. Mint's XApp
         status icon tells the two clicks apart (an AppIndicator only ever shows a menu: it made three layers,
-        tray menu -> "Abrir Aura" -> panel). AppIndicator stays as the fallback. Qt: its own tray (bandeja.py)."""
+        tray menu -> "Abrir Artemis" -> panel). AppIndicator stays as the fallback. Qt: its own tray (bandeja.py)."""
         if QT:
             self.indicator = bandeja.Bandeja(self)
             return
@@ -838,7 +838,7 @@ class App:
 
             icon = XApp.StatusIcon.new()
             icon.set_name("aura")
-            icon.set_tooltip_text("Aura")
+            icon.set_tooltip_text("Artemis")
             icon.set_icon_name(str(ICON_DIR / "aura-tray.svg"))
             icon.set_secondary_menu(menu)
             icon.connect("activate", lambda _i, button, _t: button == 1 and self._tray_click())
@@ -857,7 +857,7 @@ class App:
 
     def _tray_menu(self):
         menu = Gtk.Menu()
-        for text, fn in (("Abrir Aura", self.pop.toggle), ("Hablar (Ctrl+Espacio)", self.talk),
+        for text, fn in (("Abrir Artemis", self.pop.toggle), ("Hablar (Ctrl+Espacio)", self.talk),
                          ("Detener", self.stop_all), (None, None), ("MODOS", None), (None, None),
                          ("Ajustes", self.open_settings), ("Salir", self.quit)):
             if text is None:
@@ -875,10 +875,10 @@ class App:
     def _build_tray_appindicator(self, menu) -> None:
         ind = AppIndicator.Indicator.new("aura", "aura-tray", AppIndicator.IndicatorCategory.APPLICATION_STATUS)
         ind.set_icon_theme_path(str(ICON_DIR))
-        ind.set_icon_full("aura-tray", "Aura")
-        ind.set_attention_icon_full("aura-tray-active", "Aura trabajando")
+        ind.set_icon_full("aura-tray", "Artemis")
+        ind.set_attention_icon_full("aura-tray-active", "Artemis trabajando")
         ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
-        ind.set_title("Aura")
+        ind.set_title("Artemis")
         ind.set_menu(menu)
         ind.set_secondary_activate_target(menu.get_children()[0])
         self.indicator = ind
@@ -936,7 +936,7 @@ class App:
 
     SECRET_KEY = re.compile(r"(?i)(KEY|TOKEN|SECRET|PASS)")
     reinicio_at = 0.0  # next look at a pending restart
-    mejora_restart = None  # an improvement waiting for an idle moment to restart Aura
+    mejora_restart = None  # an improvement waiting for an idle moment to restart Artemis
     mejora_check_at = float("inf")  # next idle mejoras.decide()
     mejora_deciding = False
     rutinas_ui: dict = {}  # replaced per instance in _memoria_start
@@ -955,7 +955,7 @@ class App:
         try:
             store.add_secrets(v for k, v in self.env.items() if self.SECRET_KEY.search(k))
             sid = store.session()
-            store.event("startup", {"session": sid, "modo": self.engine.mode(), "pid": os.getpid()}, "Aura arranca")
+            store.event("startup", {"session": sid, "modo": self.engine.mode(), "pid": os.getpid()}, "Artemis arranca")
             store.subscribe(lambda e: bucle.post(partial(self._semaforo, e)), kinds={"task_state", "improvement"})
         except Exception as exc:  # noqa: BLE001
             print("store:", exc, file=sys.stderr)
@@ -968,7 +968,7 @@ class App:
                 pass
 
     def _rutinas_start(self) -> None:
-        """Services thread: the routines reactor (re-attaches jobs a previous Aura left). Its callbacks come from
+        """Services thread: the routines reactor (re-attaches jobs a previous Artemis left). Its callbacks come from
         its notifier thread and are marshalled to GTK here. The mode table already decided (needs_confirm in the
         engine), so its own permit says yes."""
         if rutinas is None:
@@ -986,7 +986,7 @@ class App:
                      "failed": "failed", "cancelled": "failed", "timed_out": "failed"}
 
     def _rutina_notice(self, rid, kind: str, text: str, data) -> bool:
-        """What a routine wants Aura to know (GTK thread). If its task is still live, it goes into that task's
+        """What a routine wants Artemis to know (GTK thread). If its task is still live, it goes into that task's
         conversation (engine.inject kind="rutina"); otherwise it is said as is (level 1, zero LLM tokens).
         A "batch" carries several notices in data["items"]: each one is routed the same way; the ones to say
         are said together in one sentence."""
@@ -1053,7 +1053,7 @@ class App:
         return False
 
     def _memoria_services(self) -> None:
-        """Services thread: the memory observer + embedder, and improvements a previous Aura left running."""
+        """Services thread: the memory observer + embedder, and improvements a previous Artemis left running."""
         self._rutinas_start()
         try:
             if QT:  # her own menu / Ajustes as a tool
@@ -1162,7 +1162,7 @@ class App:
         if kind == "question":
             self._agente_pregunta(tag, data)
             return
-        if data.get("job") == "encargo":  # a delegated job (not Aura's own code): its result is what matters
+        if data.get("job") == "encargo":  # a delegated job (not Artemis's own code): its result is what matters
             if kind in ("finished", "failed"):
                 result = engine.clean_speech(str(data.get("result") or text or ""))
                 head = textos.t("job_done" if kind == "finished" else "job_failed", tag=tag)
@@ -1497,7 +1497,7 @@ class App:
             except Exception as exc:  # noqa: BLE001
                 self.remoto = None
                 log_task(f"a distancia: no arrancó: {exc}")
-        # Aura acts through the desktop APIs: the old screenshot brain is not started.
+        # Artemis acts through the desktop APIs: the old screenshot brain is not started.
         bucle.post(partial(self._engine_ready, self.engine.ready()))
         self.aec_module = load_clean_mic(self.settings)
         clean = self.aec_module is not None
@@ -1539,11 +1539,11 @@ class App:
 
     VOCAB_ORDER = {"en la barra de tareas": 0, "ventana abierta": 1, "web abierta en una pestaña": 2,
                    "app instalada": 3}
-    VOCAB_PEOPLE = ["Aura", "Claude Code"]  # + perfil.nombres() and the company (perfil.json: data, not code)
+    VOCAB_PEOPLE = ["Artemis", "Claude Code"]  # + perfil.nombres() and the company (perfil.json: data, not code)
 
     # ---------------------------------------------------------------- MICRÓFONO: what the ear hears
     def _mic_settings(self, inner, section, switch) -> None:
-        section("MICRÓFONO (lo que oye Aura)")
+        section("MICRÓFONO (lo que oye Artemis)")
         for k in ("mic.eco", "mic.ruido", "mic.ruido_fuerte", "mic.mejora"):
             self.settings.setdefault(k, True)
         self.settings.setdefault("mic.puerta", bool(self._chain_settings().get("mic.puerta", True)))
@@ -1556,7 +1556,7 @@ class App:
         switch("Quitar también la música y los vídeos del PC", "mic.eco_todo",
                lambda v: threading.Thread(target=route_all_audio, args=(
                    self.settings, bool(v) and bool(self.settings.get("mic.eco", True))), daemon=True).start(),
-               "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la letra de una "
+               "Todo lo que suena en el PC pasa por el cancelador de eco: Artemis no confunde la letra de una "
                "canción o un vídeo con tu voz. Se oye igual, por tus mismos altavoces.")
         switch("Supresor de ruido", "mic.ruido", apply_now,
                "Supresor neuronal (DeepFilterNet) más el de WebRTC: ventilador, calle, teclado, eco del cuarto.")
@@ -1572,14 +1572,14 @@ class App:
         switch("Oír este PC a distancia", "remoto.sonido", None,
                "Con Chrome Remote Desktop, lo que suena aquí (su voz, los vídeos) se oye donde estés.")
         switch("Hablarle a distancia", "remoto.micro", None,
-               "Con Chrome Remote Desktop, Aura escucha el micrófono del computador desde el que te conectas.")
+               "Con Chrome Remote Desktop, Artemis escucha el micrófono del computador desde el que te conectas.")
         from popover import MIC_KNOBS, mic_knob
         for key, name, lo, hi, step, unit in MIC_KNOBS:
             mic_knob(inner, self, key, name, lo, hi, step, unit)
         row = Gtk.Box(spacing=12)
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         col.pack_start(label("Escucharme en tiempo real", "au-body"), False, False, 0)
-        col.pack_start(label("Oyes tu voz tal como le llega, ya limpia. Mientras está activo, Aura no te "
+        col.pack_start(label("Oyes tu voz tal como le llega, ya limpia. Mientras está activo, Artemis no te "
                              "transcribe ni responde. Con altavoces puede acoplarse: usa audífonos.", ("au-caption",),
                              wrap=True), False, False, 0)
         sw = Gtk.Switch()
@@ -1604,7 +1604,7 @@ class App:
 
     def _mic_apply(self) -> None:
         """Rebuild the mic filter with the new settings, live: the filter is reloaded and the ear restarted on it
-        (about 3 s without hearing); Aura herself keeps running."""
+        (about 3 s without hearing); Artemis herself keeps running."""
         self.save()
         if getattr(self, "_mic_reloading", False):
             return
@@ -1663,7 +1663,7 @@ class App:
             # the ear's high-pass (rumble/hum out; its automatic gain stays off: it raised her echo as much as his
             # voice). «Supresor fuerte» has no Windows equivalent and Ajustes says so.
             # mic.motor "webrtc" (default, 21/12): the Linux chain, WebRTC (echo + noise + high-pass + gain as
-            # aec_args sets them there) with Aura's own sound as reference (all the PC's with mic.eco_todo), then
+            # aec_args sets them there) with Artemis's own sound as reference (all the PC's with mic.eco_todo), then
             # DeepFilterNet and the gate in the ear. "windows": the system's voice processor as before.
             webrtc = self.settings.get("mic.motor", "webrtc") == "webrtc"
             boost = bool(self.settings.get("mic.mejora", True))
@@ -1749,8 +1749,8 @@ class App:
 
     def _mic_monitor(self, on: bool, keep_switch: bool = False, tries: int = 1) -> None:
         """Mic test: his cleaned voice (exactly what the ear gets), live, to the real speakers/headphones (a
-        loopback into Aura's own sink is refused by PipeWire: a loop through the echo canceller). While it is
-        on, Aura neither transcribes nor answers. The pactl work runs off the GTK thread: the UI never freezes."""
+        loopback into Artemis's own sink is refused by PipeWire: a loop through the echo canceller). While it is
+        on, Artemis neither transcribes nor answers. The pactl work runs off the GTK thread: the UI never freezes."""
         for sw in (getattr(self.pop, "monitor_switch", None), getattr(self, "monitor_switch_settings", None)):
             try:
                 if sw is not None and sw.get_active() != bool(on) and not keep_switch:
@@ -2025,7 +2025,7 @@ class App:
     def _update_live(self) -> None:
         on = self.settings["open_mic"]
         if on and self.settings["wake_word"]:
-            sub = "Empieza con «Aura…» y di lo que quieras"
+            sub = "Empieza con «Artemis…» y di lo que quieras"
         elif on:
             sub = "Te escucho. Pídeme algo: «abre Brave», «busca…»"
         elif on:
@@ -2042,7 +2042,7 @@ class App:
         if set_sending is None:
             return
         who = VENDORS.get(self.engine.provider()[0], self.engine.provider()[0])
-        set_sending(f"Lo que le dices a Aura se transcribe en la nube y lo entiende {who}. "
+        set_sending(f"Lo que le dices a Artemis se transcribe en la nube y lo entiende {who}. "
                     "Tu pantalla solo se mira si hace falta; el resto se queda en este equipo.")
 
     def open_vault(self) -> bool:
@@ -2069,7 +2069,7 @@ class App:
             self.settings_win.present()
             return
         self.pop.hide()
-        w = Gtk.Window(title="Ajustes de Aura")
+        w = Gtk.Window(title="Ajustes de Artemis")
         # Scrollable and resizable: the content is taller than the screen (the bottom was unreachable).
         scr = Gdk.Screen.get_default()
         try:
@@ -2130,7 +2130,7 @@ class App:
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         col.pack_start(label("Idiomas que hablas", "au-body", wrap=True), False, False, 0)
         col.pack_start(label("Códigos separados por comas (es, en, fr). El primero es el de la interfaz. Vacío = el "
-                             "del sistema. El oído cambia al reiniciar Aura.", ("au-caption",), wrap=True),
+                             "del sistema. El oído cambia al reiniciar Artemis.", ("au-caption",), wrap=True),
                        False, False, 0)
         row.pack_start(col, True, True, 0)
         langs = Gtk.Entry(text=", ".join(self.settings.get("idiomas") or []), width_chars=12)
@@ -2150,19 +2150,19 @@ class App:
         switch("Mostrar la gota también cuando está libre", "follow",
                lambda v: setattr(self.companion, "follow", v), "Si está apagado, solo aparece mientras trabaja.")
         self.settings["arranque_sesion"] = sistema.arranque_con_sesion()
-        switch("Abrir Aura al iniciar sesión", "arranque_sesion",
+        switch("Abrir Artemis al iniciar sesión", "arranque_sesion",
                lambda v: sistema.fijar_arranque_con_sesion(v) == v, "Arranca sola cuando entras en tu cuenta.")
         self._cintillo_settings(inner, section, label)
         self._engine_voice_settings(inner, section, label)
         switch("Micrófono abierto", "open_mic", lambda v: self.set_open_mic(v),
                "Escucha siempre; tu voz se transcribe aquí")
-        switch("Solo si empiezo con «Aura»", "wake_word", lambda v: bucle.post(self._update_live) and None,
+        switch("Solo si empiezo con «Artemis»", "wake_word", lambda v: bucle.post(self._update_live) and None,
                "Opcional, si el ruido o tus conversaciones lanzan tareas.")
         section("BÓVEDA")
         row = Gtk.Box(spacing=12)
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         col.pack_start(label("Tus cuentas y tarjetas", "au-body", wrap=True), False, False, 0)
-        col.pack_start(label("Cifradas en el llavero de tu sistema. Aura las usa sin ver los valores; las tarjetas, "
+        col.pack_start(label("Cifradas en el llavero de tu sistema. Artemis las usa sin ver los valores; las tarjetas, "
                              "siempre con tu permiso.", ("au-caption",), wrap=True), False, False, 0)
         row.pack_start(col, True, True, 0)
         vb = Gtk.Button()
@@ -2216,7 +2216,7 @@ class App:
         row.pack_end(spin, False, False, 0)
         inner.pack_start(row, False, False, 0)
         row = Gtk.Box(spacing=12)
-        row.pack_start(label("Seguir hablando sin decir «Aura» (tras su respuesta), en segundos", "au-body",
+        row.pack_start(label("Seguir hablando sin decir «Artemis» (tras su respuesta), en segundos", "au-body",
                              wrap=True), True, True, 0)
         fspin = Gtk.SpinButton.new_with_range(0, 60, 1)
         fspin.set_value(float(self.settings.get("followup_s", 5) or 0))
@@ -2250,18 +2250,18 @@ class App:
         spin_row("Si ella te preguntó algo, esperar tu respuesta, en segundos", "", "followup_pregunta_s", 0, 60, 1,
                  15)
         spin_row("Después de ese tiempo, entender si sigues hablando con ella, en segundos",
-                 "Una frase sin «Aura» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los "
+                 "Una frase sin «Artemis» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los "
                  "vídeos no. 0 = apagado.", "seguir_s", 0, 60, 5, 30)
         spin_row("Revisar en la nube las frases cortas (palabras)",
-                 "El transcriptor local a veces oye «Aura» como «o» u «hola». Sin conversación abierta, las frases de "
+                 "El transcriptor local a veces oye «Artemis» como «o» u «hola». Sin conversación abierta, las frases de "
                  "hasta estas palabras se confirman con el de la nube para no perderte. 0 = nunca.",
                  "stt_idle_corto", 0, 12, 1, 4, lambda v: self.ear._send({"idle_short": v}))
         switch("Solo despierta con su nombre", "solo_nombre", None,
-               "Sin «Aura» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
+               "Sin «Artemis» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
                "Apagado: también toma órdenes sueltas sin su nombre.")
         row = Gtk.Box(spacing=12)
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        col.pack_start(label("Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Aura» no se "
+        col.pack_start(label("Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Artemis» no se "
                              "descarta a ciegas", "au-body", wrap=True), False, False, 0)
         col.pack_start(label("El modelo decide si era para ella (la charla de la casa sigue en silencio). 0 = apagado.",
                              ("au-caption",), wrap=True), False, False, 0)
@@ -2315,13 +2315,13 @@ class App:
         self.rules_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         inner.pack_start(self.rules_box, False, False, 0)
         self._fill_rules()
-        inner.pack_start(label("Para detenerla: di «Aura, para» o pulsa el botón de parar de su menú.",
+        inner.pack_start(label("Para detenerla: di «Artemis, para» o pulsa el botón de parar de su menú.",
                                ("au-caption",), wrap=True), False, False, 0)
         self._mic_settings(inner, section, switch)
         section("MODELO")
         prov, _p, model, _k = self.engine.provider()
         inner.pack_start(label(f"{VENDORS.get(prov, prov)} · {model}", "au-body", wrap=True), False, False, 0)
-        inner.pack_start(label("El oído: Canary en este equipo, y la nube solo para lo que le dices a Aura.",
+        inner.pack_start(label("El oído: Canary en este equipo, y la nube solo para lo que le dices a Artemis.",
                                ("au-caption",), wrap=True), False, False, 0)
         envb = Gtk.Button(label=textos.ui("Cambiar modelo o clave (.env)"))
         envb.get_style_context().add_class("au-secondary")
@@ -2329,7 +2329,7 @@ class App:
         bb = Gtk.Box()
         bb.pack_start(envb, False, False, 0)
         inner.pack_start(bb, False, False, 4)
-        inner.pack_start(label("Tras cambiar .env, sal de Aura y ábrela de nuevo.", ("au-caption",), wrap=True),
+        inner.pack_start(label("Tras cambiar .env, sal de Artemis y ábrela de nuevo.", ("au-caption",), wrap=True),
                          False, False, 0)
         w.show_all()
         self.settings_win = w
@@ -2472,7 +2472,7 @@ class App:
         c = self.settings.get("stt_cloud") or {}
         calls = c.get("calls") or c.get("n") or 0
         if not c:
-            return "Tu voz se transcribe en este PC (la nube solo cuando hablas con Aura)."
+            return "Tu voz se transcribe en este PC (la nube solo cuando hablas con Artemis)."
         toks = c.get("tokens") or 0
         cost = next((v for k, v in c.items() if ("usd" in k or "cost" in k) and isinstance(v, (int, float))), None)
         bits = [f"{int(calls):,} transcripciones en la nube"] if calls else ["Transcripción en la nube"]
@@ -2852,7 +2852,7 @@ class App:
         return any(ui.get("live") and ui.get("followup") for ui in self.task_ui.values())
 
     def _addressed_why(self, text: str, named: bool) -> str:
-        """Why this utterance is for Aura ("" = it is not). Never empty for one that goes to her."""
+        """Why this utterance is for Artemis ("" = it is not). Never empty for one that goes to her."""
         if self.one_shot:
             return "one_shot"
         if named:
@@ -2877,7 +2877,7 @@ class App:
         if self.settings.get("solo_nombre", True):
             # he wakes her with her name; after that only the follow-up window (followup_s after her voice ends)
             # and a running task listen without it (20/12 20:13: background talk 2 min later was taken as orders).
-            # A word that sounds like «Aura» at the start («Auda, …», «Ahora vamos a Netflix») counts if it is an
+            # A word that sounds like «Artemis» at the start («Auda, …», «Ahora vamos a Netflix») counts if it is an
             # order or a question for her (by meaning: «ahora vamos a comer» does not).
             if voice.calls_aura(text) or voice.calls_aura(getattr(self, "_heard_local", "") or ""):
                 return "named_like"
@@ -2948,7 +2948,7 @@ class App:
             self._charla.append(now)
         sev("seguimiento", {"p": round(p, 3), "queja": round(r["queja"], 3) if r else None, "tarde_s": round(late, 1),
                             "ruido": ruido or None, "why": why or None, "razon": reason}, text)
-        log_task(f"  sin «Aura», {late:.0f} s tarde: {reason} (p={p:.2f}): «{text[:80]}»")
+        log_task(f"  sin «Artemis», {late:.0f} s tarde: {reason} (p={p:.2f}): «{text[:80]}»")
         return why
 
     def _feed_soon(self) -> None:
@@ -3060,7 +3060,7 @@ class App:
                 self.pop.set_state("idle")
             return False
         # her name in either transcript: 20/12 11:05 the cloud wrote «Okay, ahora pausa…» where the local model
-        # heard «Okay, Aura, eh, pausa…», and the playing video's gate dropped his order as its dialogue.
+        # heard «Okay, Artemis, eh, pausa…», and the playing video's gate dropped his order as its dialogue.
         local = getattr(self, "_heard_local", "") or ""
         named = bool(voice.is_named(text, local)
                      or re.search(r"\b(?:aura|ura)\b", text, re.I)
@@ -3070,7 +3070,7 @@ class App:
         busy = self.engine.busy
         talking = self.voice_out.speaking or self.voice_speaking
         if (named or voice.only_her_name(text)) and getattr(self, "_heard_echo", False) and self._her_words(text):
-            # «Soy Aura» in HER voice, back through the speakers: her own name never stops her or answers «¿Sí?»
+            # «Soy Artemis» in HER voice, back through the speakers: her own name never stops her or answers «¿Sí?»
             log_task(f"  descartado (eco de su voz con su nombre): «{text[:80]}»")
             self._utter(text, False, "eco de su voz")
             self._unduck()
@@ -3086,8 +3086,8 @@ class App:
             self.voice_out.hush()
             talking = False
         if voice.only_her_name(text) and not self.pending_parts:
-            # only her name («Aura», «Oye Aura»): answer at once, no model call, and listen (20/12 20:37: a lone
-            # «Aura» got no answer at all). «¿Sí?» is a question: the window is followup_pregunta_s.
+            # only her name («Artemis», «Oye Artemis»): answer at once, no model call, and listen (20/12 20:37: a lone
+            # «Artemis» got no answer at all). «¿Sí?» is a question: the window is followup_pregunta_s.
             self._utter(text, True, "named")
             self.companion.heard(text)
             self.followup_armed = True
@@ -3132,19 +3132,19 @@ class App:
             self._utter(text, False, f"media:{media}", was=why)
             self._unduck()
             if not busy:
-                self.companion.heard(text, hint="suena un vídeo: dime «Aura»")
+                self.companion.heard(text, hint="suena un vídeo: dime «Artemis»")
                 if self.companion.state == "listening":
                     self.companion.set_state("idle")
                     self.pop.set_state("idle")
             self._resume_parts()
             return False
         if not why:
-            # Chatter or noise, not for Aura: shown dim, nothing sent.
+            # Chatter or noise, not for Artemis: shown dim, nothing sent.
             log_task(f"  descartado (no era para mí, estaba libre): «{text[:80]}»")
-            self._utter(text, False, "libre y no dirigido a Aura")
+            self._utter(text, False, "libre y no dirigido a Artemis")
             hint = ""
             if len(text.split()) > 4 and time.monotonic() - self.conversation_until < 120:
-                hint = "no me dijiste «Aura»"  # just after a conversation he probably meant her: never invisible
+                hint = "no me dijiste «Artemis»"  # just after a conversation he probably meant her: never invisible
             self._unduck()
             if not busy or hint:
                 self.companion.heard(text, hint=hint)
@@ -3161,7 +3161,7 @@ class App:
                 self.voice_out.fade_out()
             except Exception:  # noqa: BLE001
                 pass
-        # Pieces of one sentence (you paused mid-way) are joined before Aura acts.
+        # Pieces of one sentence (you paused mid-way) are joined before Artemis acts.
         self.pending_parts.append(text)
         self.parts_since = time.monotonic()
         joined = " ".join(self.pending_parts)
@@ -3349,7 +3349,7 @@ class App:
     def route_and_dispatch(self, text: str, source: str = "typed", why: str = "", merged: bool = False) -> None:
         """Every utterance. Stage 0 (the small semantic head: an embedding, ~10 ms but up to 0.35 s when the
         embedder is busy indexing memory) runs on its own thread, in order, so the interface never waits for it;
-        the decision comes back here (_routed). When Aura is busy and no rule fits, the LLM router (its own
+        the decision comes back here (_routed). When Artemis is busy and no rule fits, the LLM router (its own
         thread too). «Para», «pausa», «¿cómo vas?» are decided by stage 0 and answered at once."""
         problem = self.engine.ready()
         if problem:
@@ -3360,7 +3360,7 @@ class App:
         ctx = self._route_ctx()
         if why in ("named", "named_like", "conversation", "typed", "session") or source != "voice":
             # he called her by name (stripped from text by now) or typed it: never dropped by the small head alone
-            # («Hola Aura, parece que ya te restauraron…» -> not_for_aura 0.83 once the name was cut)
+            # («Hola Artemis, parece que ya te restauraron…» -> not_for_aura 0.83 once the name was cut)
             ctx["conversation"] = True
         if "duda:" in why:  # said without her name a little after the window: the router decides, with what she said
             ctx.update(conversation=True, sin_nombre=True, last_said=self.last_said or ctx.get("last_said"))
@@ -3441,7 +3441,7 @@ class App:
                 self.routing = max(0, self.routing - 1)
                 if duda:
                     si = dec.intent != "not_for_aura"
-                    self._utter(text, si, why if si else "libre y no dirigido a Aura", decide=f"router ({dec.source})")
+                    self._utter(text, si, why if si else "libre y no dirigido a Artemis", decide=f"router ({dec.source})")
                 if utt is not None:
                     utt["routing"] = False
                     if utt.get("dropped"):  # merged into the next utterance while it was routing
@@ -3570,7 +3570,7 @@ class App:
                 self._callar()  # she goes quiet; the tasks go on
                 self._muda = True  # and stays quiet (text only) until he calls her by name
                 sev("muda", {"on": True}, text)
-                self.companion.set_state("idle", "Callada hasta que digas «Aura»")
+                self.companion.set_state("idle", "Callada hasta que digas «Artemis»")
             elif not any(callable(getattr(self.voice_out, k, None)) for k in ("louder", "softer", "slower", "faster")):
                 # her voice has no such quick knob, and «baja un poco más» may be about what she just did (20/12,
                 # a page): the engine has the conversation and the settings
@@ -3775,7 +3775,7 @@ class App:
             self._hud("set_mode", mode)
 
     def _sync_ear(self) -> None:
-        """What the ear needs to know: a short "sí"/"no" counts (short_ok), and Aura is engaged (a conversation,
+        """What the ear needs to know: a short "sí"/"no" counts (short_ok), and Artemis is engaged (a conversation,
         a question, a task or her voice): only then is the cloud transcriber worth paying for."""
         now = time.monotonic()
         confirm = self.confirm_current is not None
@@ -3841,7 +3841,7 @@ class App:
         self.save()
 
     def _ear_flag(self, key: str, value: bool) -> None:
-        """Tell the ear what the GUI knows: Aura is sounding ("tts"), a short answer is expected ("short_ok")."""
+        """Tell the ear what the GUI knows: Artemis is sounding ("tts"), a short answer is expected ("short_ok")."""
         if not self.ear.ready or self._ear_flags.get(key) == value:
             return
         self._ear_flags[key] = value
@@ -4285,7 +4285,7 @@ class App:
                 self._say(line, level=2, append=True, tag=tid)
 
     def _followup(self) -> float:
-        """Seconds he may go on without «Aura». Longer when the last thing she said is a question he has not answered
+        """Seconds he may go on without «Artemis». Longer when the last thing she said is a question he has not answered
         (his answer, 11 s later, was dropped), and by the reading time when her voice cannot sound."""
         def num(k, d):
             try:
@@ -4438,7 +4438,7 @@ class App:
 
     def _her_words(self, text: str) -> bool:
         """Every word of text is in what she is saying / just said: her own voice back (used with the ear's echo
-        flag, so a short «Soy Aura» of hers never counts as him calling her)."""
+        flag, so a short «Soy Artemis» of hers never counts as him calling her)."""
         said = getattr(self.voice_out, "said", "")
         said = (said if isinstance(said, str) else "") or self.last_said or ""
         mine, hers = voice._words(text), set(voice._words(said))
@@ -4639,7 +4639,7 @@ class App:
         self._quit_rest()
 
     def _quit_rest(self) -> None:
-        sev("shutdown", None, "Aura se cierra")
+        sev("shutdown", None, "Artemis se cierra")
         try:
             if self.vigia is not None:
                 self.vigia.stop()
@@ -4680,7 +4680,7 @@ class App:
 
 
 def _una_sola() -> tuple | None:
-    """Linux: one Aura at a time, whatever her interface (GTK or Qt hold the same abstract socket, so neither starts
+    """Linux: one Artemis at a time, whatever her interface (GTK or Qt hold the same abstract socket, so neither starts
     next to the other). None: another one runs (it was asked to open its box). Else (lock, opener): keep both open;
     a datagram on `opener` means «a second launch: open your box»."""
     lock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -4740,7 +4740,7 @@ def _glib_en_qt():
 
 
 def main_qt() -> int:
-    """The Qt interface (every system; Linux unless AURA_UI=gtk). One Aura at a time: a second launch opens the
+    """The Qt interface (every system; Linux unless AURA_UI=gtk). One Artemis at a time: a second launch opens the
     first one's box (Linux: the abstract socket GTK used too; elsewhere a QLocalServer)."""
     from PySide6.QtCore import QSocketNotifier, QTimer
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -4749,7 +4749,7 @@ def main_qt() -> int:
     argv = list(sys.argv)
     if linux:
         if not os.environ.get("DISPLAY") and not os.environ.get("QT_QPA_PLATFORM"):
-            print("Aura necesita una sesión gráfica X11 (DISPLAY).", file=sys.stderr)
+            print("Artemis necesita una sesión gráfica X11 (DISPLAY).", file=sys.stderr)
             return 1
         if not os.environ.get("QT_QPA_PLATFORM"):
             argv[1:1] = ["-platform", "xcb"]  # the tools are X11 (Wnck, XTest): her windows too, even on XWayland
@@ -4760,14 +4760,14 @@ def main_qt() -> int:
     if linux:
         held = _una_sola()
         if held is None:
-            print("Aura ya está abierta.", file=sys.stderr)
+            print("Artemis ya está abierta.", file=sys.stderr)
             return 0
     if linux:  # her own AT-SPI reader asks every app for a direct bus, Qt's bridge answers «not implemented»: noise
         from PySide6.QtCore import QLoggingCategory
         QLoggingCategory.setFilterRules("qt.accessibility.atspi.warning=false")
     qapp = QApplication(argv)
     qapp.setQuitOnLastWindowClosed(False)  # she lives in the tray
-    qapp.setApplicationName("Aura")
+    qapp.setApplicationName("Artemis")
     qapp.setDesktopFileName("aura")  # the menu entry install.sh writes: her icon and name in the panel
     server = None
     if not linux:
@@ -4778,7 +4778,7 @@ def main_qt() -> int:
             probe.write(b"open")
             probe.flush()
             probe.waitForBytesWritten(300)
-            print("Aura ya está abierta.", file=sys.stderr)
+            print("Artemis ya está abierta.", file=sys.stderr)
             return 0
         QLocalServer.removeServer(name)  # a socket left by a crash
         server = QLocalServer()
@@ -4824,14 +4824,14 @@ def main() -> int:
     if QT:
         return main_qt()
     if not os.environ.get("DISPLAY"):
-        print("Aura necesita una sesión gráfica X11 (DISPLAY).", file=sys.stderr)
+        print("Artemis necesita una sesión gráfica X11 (DISPLAY).", file=sys.stderr)
         return 1
     if not VENV_PY.exists() and not os.environ.get("AURA_SIN_MICRO"):
         print(f"Falta {VENV_PY}. Ejecuta aura/install.sh", file=sys.stderr)
         return 1
-    held = _una_sola()  # one Aura at a time: a second launch opens the first one's box
+    held = _una_sola()  # one Artemis at a time: a second launch opens the first one's box
     if held is None:
-        print("Aura ya está abierta.", file=sys.stderr)
+        print("Artemis ya está abierta.", file=sys.stderr)
         return 0
     _proceso_suave()
     app = App()

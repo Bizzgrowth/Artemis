@@ -1,9 +1,9 @@
-"""Aura's voice out: text -> speech, streamed to the speakers as it arrives.
+"""Artemis's voice out: text -> speech, streamed to the speakers as it arrives.
 
 Providers: gemini (TTS models, prebuilt voices like Zephyr), openai (/audio/speech), local (espeak-ng,
 only if the user picks it). Everything goes through the same pacat -> echo-cancel sink (self.device).
 
-Aura's voice is her identity: she never switches to another voice. If every model of her voice fails
+Artemis's voice is her identity: she never switches to another voice. If every model of her voice fails
 (quota or network) she does not speak that sentence: the text stays in her bubble and `error` says why
 (`on_error(msg)` is called once per new reason).
 
@@ -33,7 +33,7 @@ Public API:
   requests_today        {model: requests} today (Pacific day); quota_until: epoch until the configured
                         Gemini model is out of quota (0 = fine); quota_note() -> "voz: 37/100 hoy"
   speaking (bool), busy (bool), chars (int), device (str sink), user_talking (bool, set by the GUI),
-  on_level = fn(0..1)   Aura's output level ~20/s while she sounds (called from a worker thread)
+  on_level = fn(0..1)   Artemis's output level ~20/s while she sounds (called from a worker thread)
   on_spectrum = fn([16 x 0..1])  her voice spectrum (low -> high, hud.spectrum_bands scale) for each
                         32 ms (768 samples) of audio as it actually plays; one all-zero list when she
                         stops. Worker thread. None (default) = not computed at all.
@@ -68,7 +68,7 @@ import textos  # noqa: E402
 RATE = 24_000
 PIECE = 480  # 20 ms: the gain can change every piece
 FADE_STEP = 0.12  # per piece: full volume to silence in ~170 ms
-DUCK = 0.22  # while you start talking, Aura drops to this volume
+DUCK = 0.22  # while you start talking, Artemis drops to this volume
 DUCK_SAFETY_S = 3.0  # a duck nobody confirms (user_talking) is undone after this long
 GRACE_S = 0.3  # between queued sentences "speaking" stays true this long
 LINGER_S = 1.5  # the turn's pacat stays open this long for streamed sentences
@@ -94,7 +94,7 @@ GEMINI_CHAIN = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-
                 "gemini-3.8-flash-lite-tts"]
 # Gemini's documented style-control form ("Say <how>: <text>"). The Spanish "Lee en voz alta…" prefix was
 # sometimes READ ALOUD by flash-tts too (20/12 live); this English form passed every check.
-# OFF: flash-tts read BOTH the Spanish and the English prefix aloud live. Aura sends only the bare
+# OFF: flash-tts read BOTH the Spanish and the English prefix aloud live. Artemis sends only the bare
 # text, exactly as before; one accent per answer comes from one request per answer. Never re-enable it
 # without a listening test with the user.
 STYLE = ""
@@ -334,7 +334,7 @@ def _player_cmd(device: str) -> list[str]:
                 "reproduce", "--rate", str(RATE), "--device", device or ""]
     dev = [f"--device={device}"] if device else []
     return ["pacat", "--raw", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=60",
-            "--client-name=Aura", *dev]
+            "--client-name=Artemis", *dev]
 
 
 def _small_pipe(p: subprocess.Popen) -> None:
@@ -366,7 +366,7 @@ class Speaker:
         self.lock = threading.Lock()  # guards proc
         self.speaking = False
         self.chars = 0  # characters sent to a paid voice (cost)
-        self.device = ""  # the echo-cancel sink, so the ear does not hear Aura
+        self.device = ""  # the echo-cancel sink, so the ear does not hear Artemis
         self.gain = 1.0
         self.target = 1.0
         self.user_talking = False  # the GUI keeps this in step with the ear's speech events
@@ -664,7 +664,7 @@ class Speaker:
         threading.Thread(target=work, daemon=True).start()
 
     def duck(self) -> None:
-        """You started talking: Aura gets quiet at once (not cut: a cough should not cut her).
+        """You started talking: Artemis gets quiet at once (not cut: a cough should not cut her).
         Works before her audio arrives too: the next sound starts quiet."""
         self.ducked_at = time.monotonic()
         if self.target > 0:

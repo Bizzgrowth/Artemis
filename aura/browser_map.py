@@ -1,5 +1,5 @@
 """One picture of every browser (browsers -> windows normal / private, which is in front -> tabs, with or without
-Aura's extension) and the hands for the windows the extension does not reach: this system's implementation under
+Artemis's extension) and the hands for the windows the extension does not reach: this system's implementation under
 one name, like desktop.py.
 
 `import browser_map` gives browser_map_windows on Windows (UI Automation, Win32) and browser_map_linux elsewhere

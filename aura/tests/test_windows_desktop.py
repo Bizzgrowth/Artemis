@@ -38,7 +38,7 @@ app.setQuitOnLastWindowClosed(False)
 import desktop  # noqa: E402
 import system_tools as st  # noqa: E402
 
-TITLE = f"Aura prueba UIA {os.getpid()}"
+TITLE = f"Artemis prueba UIA {os.getpid()}"
 fails = 0
 state = {"clicks": 0, "shortcut": 0}
 
@@ -263,9 +263,9 @@ def body(hwnd: int):
     check("captura GDI de la ventana de prueba a JPEG", jpeg[:2] == b"\xff\xd8" and len(jpeg) > 1000, len(jpeg))
 
     fired = []
-    cancel = desktop.window_hook(r"Aura prueba cambiada", lambda title: fired.append(title))
+    cancel = desktop.window_hook(r"Artemis prueba cambiada", lambda title: fired.append(title))
     time.sleep(0.6)
-    main_call(lambda: win.setWindowTitle(TITLE + " Aura prueba cambiada"))
+    main_call(lambda: win.setWindowTitle(TITLE + " Artemis prueba cambiada"))
     t0 = time.monotonic()
     while not fired and time.monotonic() - t0 < 3:
         time.sleep(0.1)
@@ -301,11 +301,11 @@ def body(hwnd: int):
     if snap is None:
         print("[SKIP] portapapeles: tiene algo que no se puede restaurar exactamente (imagen...)")
     else:
-        ok = st.clipboard_set("prueba Aura ñ 123", history=False)
+        ok = st.clipboard_set("prueba Artemis ñ 123", history=False)
         r = desktop.run("portapapeles", {})
         restored = clipboard_restore(snap)
         after = clipboard_snapshot()
-        check("portapapeles: ida y vuelta", ok and "prueba Aura ñ 123" in r["text"], r["text"])
+        check("portapapeles: ida y vuelta", ok and "prueba Artemis ñ 123" in r["text"], r["text"])
         same = after is not None and all(dict(after).get(f) == b for f, b in snap if f not in (1, 7, 16))
         check("portapapeles: contenido anterior restaurado", restored and same,
               (len(snap), len(after or [])))

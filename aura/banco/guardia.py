@@ -1,4 +1,4 @@
-"""La guardia del banco: envuelve desktop.run para que Aura, con sus herramientas REALES, solo actúe sobre lo que
+"""La guardia del banco: envuelve desktop.run para que Artemis, con sus herramientas REALES, solo actúe sobre lo que
 el banco creó (la app de prueba, el navegador de prueba, la carpeta temporal). Lo demás se bloquea (la llamada
 vuelve como fallo, «Bloqueado por el banco: …», y se cuenta) o se emula cuando hacerlo de verdad saldría del
 banco (abrir un archivo con la app del sistema, abrir una web en el navegador del usuario, una notificación con

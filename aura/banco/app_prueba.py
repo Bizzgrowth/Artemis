@@ -1,4 +1,4 @@
-"""La app de prueba del banco: ventanas Qt que solo existen para que Aura las maneje.
+"""La app de prueba del banco: ventanas Qt que solo existen para que Artemis las maneje.
 
 Ventanas (títulos fijos, todos con «de prueba»):
     formulario   «Formulario de prueba»: nombre, correo, ciudad, casilla, Guardar, contador, tareas, pedido,

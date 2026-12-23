@@ -3,9 +3,9 @@
     .venv\\Scripts\\python.exe aura\\tests\\test_sonido_windows.py
 
 Two throwaway processes play a quiet tone each (winsound, in a loop) under a name of their own (their session's display
-name). Then a test-owned Microsoft Edge (headless, throwaway profile, Aura's extension; the setup of
+name). Then a test-owned Microsoft Edge (headless, throwaway profile, Artemis's extension; the setup of
 test_navegador_windows.py, with sound) plays a quiet tone in two tabs: tabs are paused / silenced one by one through
-the extension, never through the browser's whole session. They are started through the shell so they are not Aura's own (her voice's player is her child: left out).
+the extension, never through the browser's whole session. They are started through the shell so they are not Artemis's own (her voice's player is her child: left out).
 Every action goes through the real tool (`media`, as the model calls it) and the real system calls, with guards: a change
 to any session that is not one of these two processes, a media-session command, a media key or the general volume
 fails the test instead of happening. The user's own sessions are only read (compared before and after). The two
@@ -97,7 +97,7 @@ st.volume_set = refuse("volume_set")
 tone_py = TMP / "tono.py"
 tone_py.write_text(TONE, encoding="utf-8")
 STAMP = str(os.getpid())
-NAMES = {"A": f"Aura prueba Alfa {STAMP}", "B": f"Aura prueba Bravo {STAMP}"}
+NAMES = {"A": f"Artemis prueba Alfa {STAMP}", "B": f"Artemis prueba Bravo {STAMP}"}
 procs: list[int] = []
 before_vol: dict[int, tuple] = {}
 
@@ -154,9 +154,9 @@ def main():
     fa = next(f for f in sw.flujos_so() if f["pid"] == a)
     check("su sesión: proceso, nombre, abierta, con volumen", fa["app"] == NAMES["A"] and not fa["parado"] and fa["vol"] > 0, fa)
     check("suena de verdad (medidor de la sesión)", sw.pasa_sonido(fa["id"]) is True)
-    check("no es de Aura (lo abrió el shell)", not sw.suyo(fa))
+    check("no es de Artemis (lo abrió el shell)", not sw.suyo(fa))
     me = {"id": "x", "pid": os.getpid(), "app": "x"}
-    check("su propio proceso sí es de Aura", sw.suyo(me))
+    check("su propio proceso sí es de Artemis", sw.suyo(me))
 
     r = media(accion="estado")
     check("media estado: los dos suenan, por su nombre", r["ok"] and NAMES["A"] in r["text"] and NAMES["B"] in r["text"]

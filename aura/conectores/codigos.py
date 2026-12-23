@@ -1,4 +1,4 @@
-"""One-time verification codes from the connected mailbox (Gmail, Outlook): when a sign-in or a link Aura is doing
+"""One-time verification codes from the connected mailbox (Gmail, Outlook): when a sign-in or a link Artemis is doing
 asks for a code sent by e-mail, the action `codigo` brings ONLY the newest code (with its sender and age) from the
 mail of the last minutes, so she types it herself. The rest of the mail never leaves this module.
 

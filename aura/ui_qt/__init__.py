@@ -1,4 +1,4 @@
-"""Aura's interface in Qt (PySide6): the same widgets as the GTK ones, for Linux, Windows and macOS.
+"""Artemis's interface in Qt (PySide6): the same widgets as the GTK ones, for Linux, Windows and macOS.
 
     popover.Popover(app)            the command box (tray menu window)       (popover.py)
     gota.Companion(on_confirm, on_stop)   the Drop near the pointer           (companion.py)

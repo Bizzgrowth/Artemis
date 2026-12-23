@@ -287,7 +287,7 @@ def test_ack_text_and_coverage():
         got = engine.ack_text(name, args, result)
         check(f"ack_text {name}: {result[:40]}", got == want, repr(got))
     cov = [("cierra la ventana de prueba 2", "ventana accion cerrar " + CERRADA, True),
-           ("Aura, maximiza las notas", "ventana accion maximizar ventana Notas de prueba", True),
+           ("Artemis, maximiza las notas", "ventana accion maximizar ventana Notas de prueba", True),
            ("busca el informe y ábrelo", "archivos buscar informe archivos abrir x Abrí x", True),
            ("abre la calculadora y suma 12 más 30", "abrir_app nombre Calculadora Abrí «Calculadora»", False),
            ("cierra la ventana 2 y la 3", "ventana accion cerrar ventana 2 Cerrada «Ventana 2»", False),

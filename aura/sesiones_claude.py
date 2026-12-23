@@ -124,7 +124,7 @@ def _abierta(f: Path) -> dict | None:
 
 
 def vivas() -> list[dict]:
-    """The Claude Code sessions people have open (not the jobs Aura runs), the last used first."""
+    """The Claude Code sessions people have open (not the jobs Artemis runs), the last used first."""
     out = [d for d in map(_abierta, (ROOT.parent / "sessions").glob("*.json")) if d and d.get("kind", "interactive") in ("interactive", "bg")
            and str(d.get("entrypoint") or "cli") == "cli"]
     return sorted(out, key=lambda d: -float(d.get("updatedAt") or 0))
@@ -161,7 +161,7 @@ def ultimo(sesion: str) -> dict:
 
 
 def es_mi_codigo(folder: str) -> bool:
-    """True if that folder is Aura's own project (or inside it)."""
+    """True if that folder is Artemis's own project (or inside it)."""
     mio = os.path.normcase(os.path.realpath(Path(__file__).resolve().parent.parent))
     try:
         c = os.path.normcase(os.path.realpath(folder))

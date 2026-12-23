@@ -1,6 +1,6 @@
 """What is sounding, all of it at once, and quieting exactly the right thing.
 
-Three witnesses, joined by process: the sound server (every app's stream: muted, stopped, volume), Aura's extension
+Three witnesses, joined by process: the sound server (every app's stream: muted, stopped, volume), Artemis's extension
 (every tab: sounding, muted, in view, private) and MPRIS (what a player says it plays). None is enough alone: MPRIS
 shows one session per browser, often a stale one; the sound server knows «Brave», not which tab; the extension does
 not see desktop apps nor the private windows it was not allowed into. What nobody can place is told as such.
@@ -78,7 +78,7 @@ def pasa_sonido(sid, secs: float = 0.3) -> bool | None:
     nothing is kept. None = it cannot be measured."""
     try:  # the id of the volume control: the desktop does not take a level meter for somebody using the microphone
         p = subprocess.Popen(["parec", f"--monitor-stream={sid}", "--raw", "--rate=8000", "--channels=1", "--format=s16le", "--latency-msec=20",
-                              "--client-name=Aura", "--property=application.id=org.PulseAudio.pavucontrol"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                              "--client-name=Artemis", "--property=application.id=org.PulseAudio.pavucontrol"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return None
     end, got = time.monotonic() + 1.5, False  # a loaded computer takes its time to give the first piece: counted from it
@@ -115,9 +115,9 @@ def cadena(pid: int) -> list[int]:
 
 
 def _suyo(f: dict) -> bool:
-    """Aura's own voice and chimes: started by her in her own session. What she opened for him (own session) is his."""
+    """Artemis's own voice and chimes: started by her in her own session. What she opened for him (own session) is his."""
     me, ch = os.getpid(), cadena(f["pid"]) if f["pid"] else []
-    if f["app"] == "Aura":
+    if f["app"] == "Artemis":
         return True
     if me not in ch:
         return False

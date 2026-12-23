@@ -4,9 +4,9 @@
   by Windows with the user's own key (DPAPI) and persisted only on this machine. A value larger than one
   credential allows (2560 bytes; Microsoft tokens are bigger) is split over «name», «name/1», «name/2»…
 - Linux: the Secret Service (GNOME Keyring / KWallet) through libsecret (gi.repository.Secret), when it is there.
-- Otherwise (Linux without a keyring, e.g. a server or WSL): an encrypted file per entry under Aura's data folder,
+- Otherwise (Linux without a keyring, e.g. a server or WSL): an encrypted file per entry under Artemis's data folder,
   readable only by the user (0600, folder 0700). The key is a random file beside it (0600): it protects against a
-  copied or backed-up file, not against someone already logged in as the user. Aura says so in Ajustes
+  copied or backed-up file, not against someone already logged in as the user. Artemis says so in Ajustes
   (backend_texto()). AES-GCM when the «cryptography» package is installed (Ubuntu/Mint ship it), else a
   stdlib construction: HMAC-SHA256 in counter mode as the stream cipher, encrypt-then-MAC with a second key.
 
@@ -118,8 +118,8 @@ if sys.platform == "win32":
         base = PREFIJOS[espacio] + nombre
         antes = _w_leer(base)
         for i, p in enumerate(partes[1:], 1):
-            _w_escribir(f"{base}/{i}", p, f"Aura: parte de un {_QUE[espacio]}")
-        _w_escribir(base, partes[0], f"Aura: {_QUE[espacio]} ({len(partes)} partes)")
+            _w_escribir(f"{base}/{i}", p, f"Artemis: parte de un {_QUE[espacio]}")
+        _w_escribir(base, partes[0], f"Artemis: {_QUE[espacio]} ({len(partes)} partes)")
         if antes is not None:  # drop parts the previous, longer value used
             n_antes = _partes(antes[1])
             for i in range(len(partes), n_antes):
@@ -180,7 +180,7 @@ def _sec_guardar(nombre: str, texto: str, espacio: str = "conector") -> None:
     from gi.repository import Gio
     Secret, schema = _secret_mod()
     # the label is readable while the keyring is locked: a vault entry's label names nothing
-    etiqueta = f"Aura: conector {nombre}" if espacio == "conector" else f"Aura: {_QUE[espacio]}"
+    etiqueta = f"Artemis: conector {nombre}" if espacio == "conector" else f"Artemis: {_QUE[espacio]}"
     c = Gio.Cancellable()
     t = threading.Timer(ESPERA_LLAVERO, c.cancel)
     t.daemon = True

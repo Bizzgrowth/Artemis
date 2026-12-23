@@ -30,7 +30,7 @@ mide lo que cuestan las herramientas) o `real` (DeepSeek de verdad: los números
 | `aprobaciones` | veces que el motor pidió confirmación (el banco dice que sí; la guardia ya filtró) | callback `confirm` |
 | `snapshot_chars` | tamaño del estado del escritorio que va en cada petición | `len(desktop.snapshot())` al empezar (en Windows incluye las ventanas del usuario: varía entre corridas) |
 | `historia_msgs` | mensajes de historia antes de la petición (debe ser 0: cada tarea empieza limpia) | `Task.messages` |
-| `respuesta` | lo que Aura diría | `Task.result` |
+| `respuesta` | lo que Artemis diría | `Task.result` |
 
 El resumen da aciertos, mediana de tiempo, media de llamadas y de tokens por tarea, coste total y capturas, por
 categoría y en total. Las tareas de preparación (una tarea que otra necesita antes, p. ej. guardar un recuerdo) se

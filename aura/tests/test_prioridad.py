@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Aura's memory out of swap, what she opens outside of her group, the sound's priority seen, a stall with its cause.
+"""Artemis's memory out of swap, what she opens outside of her group, the sound's priority seen, a stall with its cause.
 Uses only processes of its own. Run: /usr/bin/python3 aura/tests/test_prioridad.py"""
 import sys as _sys  # noqa: E402
 if _sys.platform == "win32":

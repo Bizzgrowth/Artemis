@@ -1,4 +1,4 @@
-"""Aura's own interface as a tool: she opens her menu or her Ajustes window, reads every control in it (with its
+"""Artemis's own interface as a tool: she opens her menu or her Ajustes window, reads every control in it (with its
 section, label and current value) and changes them exactly as a click would (same handlers, same side effects).
 
 The list is read from the live GTK widgets, not from a hand-written catalog, so it never drifts from the UI.

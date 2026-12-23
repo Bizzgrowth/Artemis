@@ -1,4 +1,4 @@
-"""The ticker (Qt): what Aura answers in writing, passing from right to left under her wave (ondas.Hud), like a news
+"""The ticker (Qt): what Artemis answers in writing, passing from right to left under her wave (ondas.Hud), like a news
 strip. Same behaviour and API as cintillo.py (GTK).
 
 One strip, one text. A text that grows (an answer that streams in) keeps passing, the new words join its tail; what she
@@ -64,7 +64,7 @@ class _Strip(QWidget):
     def __init__(self, owner: "Cintillo"):
         super().__init__(None)
         piezas.floating(self, through=True)
-        self.setWindowTitle("Aura")
+        self.setWindowTitle("Artemis")
         self.owner = owner
         self._buf: QImage | None = None
 

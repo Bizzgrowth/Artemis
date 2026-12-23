@@ -35,7 +35,7 @@ check("graph links the suppressor into the gate" if m.LSP.is_file() else "graph 
       ('input = "gate:Input"' in conf) if m.LSP.is_file() else "name = dn" in conf)
 check("output is the clean source", 'node.name = "aura_voz"' in conf)
 check("installer is pinned to releases", all("/releases/download/" in u for u, _ in m.RELEASES.values()))
-check("plugins live in Aura's data folder", str(m.LADSPA).endswith("ladspa") and "aura" in str(m.LADSPA).lower())
+check("plugins live in Artemis's data folder", str(m.LADSPA).endswith("ladspa") and "aura" in str(m.LADSPA).lower())
 check("gain is not a live chain knob", "mic.ganancia" not in m.LIVE_KEYS)
 print("FAILS:", FAILS)
 sys.exit(1 if FAILS else 0)

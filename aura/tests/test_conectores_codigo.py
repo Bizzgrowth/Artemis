@@ -50,7 +50,7 @@ def check(name, cond, extra=""):
 
 # ------------------------------------------------------------------ the fake mailbox
 BUZON: list[dict] = []  # {"id", "from", "subject", "body", "html", "ts"}; newest last
-PEDIDOS: list[dict] = []  # the list queries Aura made
+PEDIDOS: list[dict] = []  # the list queries Artemis made
 
 
 def correo(remitente, asunto, cuerpo, hace_s=30, html=False) -> dict:
@@ -84,7 +84,7 @@ class H(http.server.BaseHTTPRequestHandler):
         nuevos = sorted(BUZON, key=lambda m: -m["ts"])
         if self.headers.get("Authorization") != "Bearer tok":
             return self._send(401, {"error": {"message": "sin token"}})
-        if u.path == "/gmail/gmail/v1/users/me/messages":  # the window and the sender are checked by Aura too
+        if u.path == "/gmail/gmail/v1/users/me/messages":  # the window and the sender are checked by Artemis too
             PEDIDOS.append(q)
             return self._send(200, {"messages": [{"id": m["id"]} for m in nuevos]} if nuevos else {})
         if u.path.startswith("/gmail/gmail/v1/users/me/messages/"):

@@ -1,4 +1,4 @@
-// Aura browser bridge: content script (isolated world). Numbered elements live in a WeakRef map.
+// Artemis browser bridge: content script (isolated world). Numbered elements live in a WeakRef map.
 // Numbers are stable for the life of the page (a later read gives the same element the same number); every reply
 // carries the page's DOC id so the background can tell a number from another page (it navigated) apart.
 (() => {
@@ -310,7 +310,7 @@
     if (/^(input|select|textbox|combobox|searchbox|spinbutton|slider)$/.test(ro)) {
       const v = shownValue(el);
       // a password, a code or a card value never leaves the page, not even when the field is of plain text; the mark
-      // goes after the facts ([pw]...), which Aura reads from the part before « =»
+      // goes after the facts ([pw]...), which Artemis reads from the part before « =»
       if (v && secret(el)) hid = " =(oculto)";
       else if (v) s += " =" + JSON.stringify(cut(norm(v), 30));
       if (el.tagName === "SELECT") s += " " + options(el, 90);
@@ -647,7 +647,7 @@
     throw new Error("gone: el elemento " + n + (d && d.nm ? " («" + cut(d.nm, 40) + "»)" : "") + " ya no existe");
   }
   // n (from a reading) or en (visible text / label). Sensitive elements (password, card, login/payment submit) are only
-  // touched when Aura already knew it (its approval depends on it: _known, the facts she read on its line); otherwise
+  // touched when Artemis already knew it (its approval depends on it: _known, the facts she read on its line); otherwise
   // the reply carries the element's line and she repeats the call with n
   function target(a, kind) {
     let el;
@@ -766,7 +766,7 @@
   }
 
   // ---- what the page's own alert/confirm/prompt/window.open did during an action (the background hooks them in the
-  // page's world only while Aura acts: see hookPage in background.js)
+  // page's world only while Artemis acts: see hookPage in background.js)
   const hookLog = [];
   document.addEventListener("__aura_hook", e => { try { hookLog.push(JSON.parse(e.detail)); } catch (x) { /* ignore */ } });
   async function hookNotes(from, a) {
@@ -866,7 +866,7 @@
     return null;
   };
   const snap = () => location.href + "|" + document.title;
-  // A click with the REAL mouse when the browser is in front («ya no clickea literalmente»): Aura asks where the
+  // A click with the REAL mouse when the browser is in front («ya no clickea literalmente»): Artemis asks where the
   // element is (aim), moves the pointer there, asks what is under it (under: only a trusted pointer event counts) and
   // clicks only when it is that element; then «landed» reports like a click. Anything else: the event click as before.
   let aimed = null;
@@ -1214,7 +1214,7 @@
     return { text: out.join("\n") + (sent ? "\n" + sent : ""), bad, doc: DOC };
   }
 
-  // subir: a file (bytes from Aura, base64) into a file field, or dropped on a drop zone; verified on the field
+  // subir: a file (bytes from Artemis, base64) into a file field, or dropped on a drop zone; verified on the field
   async function upload(a) {
     let el;
     if ((a.n === undefined || a.n === null || a.n === "") && !a.en) {

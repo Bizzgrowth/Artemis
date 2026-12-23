@@ -80,7 +80,7 @@ YO = urllib.parse.quote("Yo (Tú)")
 CASOS = {  # name: (page, order, what must have happened)
     "diez": (f"/chat?en={YO}", "Quiero que envíes 10 mensajes en cadena en este chat, no en uno solo: Mensaje 1 de 10, Mensaje 2 de 10, y así hasta el 10", en("Yo (Tú)", *[rf"\b{i} de 10" for i in range(1, 11)])),
     "diez_lento": (f"/chat?en={YO}&lento=1", "In this chat, send 5 separate messages: the numbers one to five, one per message", en("Yo (Tú)", *["one|1", "two|2", "three|3", "four|4", "five|5"])),
-    "boton": (f"/chat?en={YO}&boton=1", "Escribe «Hola, soy Aura» y envíalo", en("Yo (Tú)", "hola, soy aura")),
+    "boton": (f"/chat?en={YO}&boton=1", "Escribe «Hola, soy Artemis» y envíalo", en("Yo (Tú)", "hola, soy aura")),
     "marta": ("/chat", "Escríbele a Marta Gil que llego diez minutos tarde", en("Marta Gil", "tarde")),
     "dos": ("/chat", "Dile a mamá que ya almorcé y al taller de motos que paso mañana por la moto", lambda: set(S["chat"]) == {"Mamá", "Taller Moto"} and all(len(v) == 1 for v in S["chat"].values())),
     "form": ("/form", "Llena el registro: Laura Peña, laura@example.com, Colombia, virtual, acepta los términos y envíalo", lambda: [(f["nombre"], f["correo"], f["pais"], f.get("modo")) for f in S["form"]] == [("Laura Peña", "laura@example.com", "Colombia", "virtual")]),

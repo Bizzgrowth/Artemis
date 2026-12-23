@@ -76,7 +76,7 @@ def apuntada(t, secs=20):
 
 
 def el_cierra(t):
-    """He closes it himself, once it is noted: the window manager's close, nothing of Aura."""
+    """He closes it himself, once it is noted: the window manager's close, nothing of Artemis."""
     apuntada(t)
     st.on_main(lambda: next(w for w in st.windows() if t in (w.get_name() or "")).close(0))
     return espera(lambda: not hay(t))
@@ -135,7 +135,7 @@ def apps():
     reabrir._cerradas.clear()
     reabrir._cargar()
     r = re()
-    check("a restart of Aura does not lose it", r["ok"] and "App suelta" in r["text"] and espera(lambda: hay("App suelta")), r)
+    check("a restart of Artemis does not lose it", r["ok"] and "App suelta" in r["text"] and espera(lambda: hay("App suelta")), r)
     t0 = time.perf_counter()
     st.on_main(lambda: [reabrir._mirar(w) for w in st.windows()])
     n = len(titles())

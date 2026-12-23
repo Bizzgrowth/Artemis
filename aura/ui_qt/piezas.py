@@ -1,4 +1,4 @@
-"""The small pieces every Aura window is built from (Qt): labels with GTK's set_text/get_text, labels that wrap to
+"""The small pieces every Artemis window is built from (Qt): labels with GTK's set_text/get_text, labels that wrap to
 N lines and end in «…», the switch, the number box with − / +, lists with ids, links, buttons, dividers, painted
 areas; and the window helpers for floating, click-through layers (Windows: extended styles via ctypes).
 The fixed texts of the windows (label, opt_label, boton, link) go through textos.ui, like popover.py (GTK): Spanish

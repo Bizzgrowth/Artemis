@@ -25,7 +25,7 @@ class _XAppTray:
     def set_status(self, status) -> None:
         busy = status == AppIndicator.IndicatorStatus.ATTENTION
         self.icon.set_icon_name(str(ICON_DIR / ("aura-tray-active.svg" if busy else "aura-tray.svg")))
-        self.icon.set_tooltip_text("Aura trabajando" if busy else "Aura")
+        self.icon.set_tooltip_text("Artemis trabajando" if busy else "Artemis")
 
 
 class ApprovalCard(Gtk.Window):
@@ -36,7 +36,7 @@ class ApprovalCard(Gtk.Window):
     def __init__(self, on_answer):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.on_answer = on_answer  # fn(approved: bool, always: str | None)  always: None | "session" | "forever"
-        self.set_title("Aura: ¿lo hago?")
+        self.set_title("Artemis: ¿lo hago?")
         self.set_decorated(False)
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)

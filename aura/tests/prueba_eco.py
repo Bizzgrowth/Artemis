@@ -1,4 +1,4 @@
-"""Real-room echo check (run by hand, with the user's OK): Aura talks through the speakers while the ear listens,
+"""Real-room echo check (run by hand, with the user's OK): Artemis talks through the speakers while the ear listens,
 once with the plain microphone and once with echo cancellation, and the script reports how much of her own voice
 reaches the ear (dB). No audio is saved or sent anywhere: only levels are computed. The volume is not changed.
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 RATE_IN, RATE_OUT = 16000, 24000
-FRASE = ("Hola, soy Aura. Estoy probando si me oigo a mí misma por los altavoces. "
+FRASE = ("Hola, soy Artemis. Estoy probando si me oigo a mí misma por los altavoces. "
          "Si la cancelación de eco funciona, mi voz no debería llegar al micrófono.")
 
 

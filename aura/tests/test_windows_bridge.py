@@ -148,7 +148,7 @@ def test_transport():
         check("conexión sin token / con token falso: rechazada", refused, (a, b, c, d))
         time.sleep(0.3)
         check("rechazada: al navegador no le llegó nada", len(fb.got) == n, fb.got[n:])
-        check("la extensión supo que Aura está", wait_for(lambda: any(s.get("aura") for s in fb.status), 3),
+        check("la extensión supo que Artemis está", wait_for(lambda: any(s.get("aura") for s in fb.status), 3),
               fb.status)
     finally:
         rc = fb.close()

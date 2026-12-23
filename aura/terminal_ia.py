@@ -6,7 +6,7 @@ window is in front: a question asked at the start (trust this folder? accept thi
 answered, a message is known to have arrived, and «dile también…» goes to the same session later.
 
     en la terminal:  python3 terminal_ia.py --run <id> <agente> -- <orden>
-    Aura:            abiertas(), arranque(id, msg), responder(id, opcion), decir(id, texto), ver()
+    Artemis:            abiertas(), arranque(id, msg), responder(id, opcion), decir(id, texto), ver()
 
 One Unix socket per terminal, in a folder only the user can enter; nothing of the screen is written to disk. Works
 where Python has `pty` (Linux, macOS). On Windows the pseudo-terminal is a ConPTY (pty_win.py) and the socket a local
@@ -323,7 +323,7 @@ def _talla(fd: int) -> tuple[int, int]:
 
 
 def correr(tid: str, agente: str, orden: str) -> int:
-    """Run the agent in a pseudo-terminal: his keys go in, its output comes out, and Aura may look and type."""
+    """Run the agent in a pseudo-terminal: his keys go in, its output comes out, and Artemis may look and type."""
     if WINDOWS:
         return _correr_win(tid, agente, orden)
     filas, cols = _talla(0)
@@ -443,7 +443,7 @@ def _marca(tid: str) -> Path:
 
 
 def _correr_win(tid: str, agente: str, orden: str) -> int:
-    """correr() on Windows: the agent in a ConPTY inside this console window, Aura on a local port with a key."""
+    """correr() on Windows: the agent in a ConPTY inside this console window, Artemis on a local port with a key."""
     con = pty_win.Consola()
     filas, cols = con.talla()
     pant, t0 = Pantalla(filas, cols), time.time()
@@ -494,7 +494,7 @@ def _correr_win(tid: str, agente: str, orden: str) -> int:
                 return
             threading.Thread(target=atiende, args=(c,), daemon=True).start()
 
-    def sale() -> None:  # what the agent shows: to his window untouched, and to the screen Aura reads
+    def sale() -> None:  # what the agent shows: to his window untouched, and to the screen Artemis reads
         for d in iter(p.read, b""):
             con.escribe(d)
             try:
@@ -569,7 +569,7 @@ def _pids(e: dict) -> list[int]:
     return [int(e["pid"])]
 
 
-# ------------------------------------------------------------------ Aura's side
+# ------------------------------------------------------------------ Artemis's side
 
 _dichos: dict[str, str] = {}  # terminal -> the message it was opened with
 
@@ -785,7 +785,7 @@ def misma_carpeta(a: str, b: str) -> bool:
 
 def _en_su_ventana(h: dict, n: int) -> str:
     """Windows: what his own terminal of that Claude Code session shows (the window whose title is the session's
-    name), read through UI Automation inside Aura; nothing is typed or focused. "" when not found or elsewhere."""
+    name), read through UI Automation inside Artemis; nothing is typed or focused. "" when not found or elsewhere."""
     dw, st = sys.modules.get("desktop_windows"), sys.modules.get("system_tools_windows")
     if not WINDOWS or dw is None or st is None or not h.get("name"):
         return ""
@@ -828,7 +828,7 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["--run"] and "--" in a:
         cab, resto = a[:a.index("--")], a[a.index("--") + 1:]
-        if "--dir" in cab:  # Windows: the folder comes as an argument (a new tab does not take Aura's environment)
+        if "--dir" in cab:  # Windows: the folder comes as an argument (a new tab does not take Artemis's environment)
             os.environ["AURA_TERMINALES_DIR"] = cab[cab.index("--dir") + 1]
         sys.exit(correr(cab[1], cab[2], resto[0] if resto else _orden_guardada(cab[1])))
     print(__doc__)

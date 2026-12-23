@@ -1,4 +1,4 @@
-"""Aura's Qt interface (aura/ui_qt): builds every widget with a fake app, drives its states, renders PNGs and checks
+"""Artemis's Qt interface (aura/ui_qt): builds every widget with a fake app, drives its states, renders PNGs and checks
 that no text is cut or overflows; checks the API the app calls; on Windows checks that the drawing layer, the Drop
 and the voice waves really let clicks through (on windows this test creates, never on anyone else's).
 
@@ -170,7 +170,7 @@ class FakeApp:
         return "Cuota diaria: 80 % libre. "
 
     def _stt_cost_line(self):
-        return "Tu voz se transcribe en este PC (la nube solo cuando hablas con Aura)."
+        return "Tu voz se transcribe en este PC (la nube solo cuando hablas con Artemis)."
 
     def _remove_rule(self, key):
         self.engine.forget_rule(key)
@@ -319,16 +319,16 @@ def test_popover(app: FakeApp) -> None:
     pop.set_feed([
         {"who": "aura", "text": "Sí: estás en Netflix con From abierto en el reproductor.", "at": now - 20},
         {"who": "omit", "text": "Dursando y bailando.", "why": "semantic", "at": now - 60},
-        {"who": "tu", "text": "Okay, Aura, vamos a mi Netflix, vamos a ver mi serie de From.", "at": now - 90},
+        {"who": "tu", "text": "Okay, Artemis, vamos a mi Netflix, vamos a ver mi serie de From.", "at": now - 90},
     ])
     full(pop)
     check(pop, "menú/conversación")
     tags = [w.get_text() for w in pop.recent_list.findChildren(piezas.Etiqueta) if piezas.has_cls(w, "ff-who")]
-    ok(tags == ["Aura", "Omitido", "Tú"], f"menú: etiquetas Tú / Aura / Omitido ({tags})")
+    ok(tags == ["Artemis", "Omitido", "Tú"], f"menú: etiquetas Tú / Artemis / Omitido ({tags})")
     omit = [w for w in pop.recent_list.findChildren(piezas.Etiqueta) if piezas.has_cls(w, "ff-omit")]
     ok(len(omit) == 1 and "(omitido: semantic)" in omit[0].toolTip(), "menú: Omitido tenue, motivo en el tooltip")
     save(pop, "menu_07_conversacion")
-    long = "Okay Aura, " + "vamos a ver la serie que dejé a medias anoche en el salón, " * 4
+    long = "Okay Artemis, " + "vamos a ver la serie que dejé a medias anoche en el salón, " * 4
     pop.set_feed([{"who": "tu", "text": long, "at": now - 30}])
     full(pop)
     cut = [w for w in pop.recent_list.findChildren(piezas.Etiqueta) if w.is_elided()]
@@ -402,14 +402,14 @@ def test_ajustes(app: FakeApp) -> None:
     rows = interfaz.controles(win)
     secs = [r["section"] for r in rows]
     for s in ("COMPORTAMIENTO", "MOTOR (piensa y actúa)", "VOZ (escucha y habla)", "SEGURIDAD",
-              "MICRÓFONO (lo que oye Aura)", "MODELO"):
+              "MICRÓFONO (lo que oye Artemis)", "MODELO"):
         ok(s in secs, f"ajustes: sección {s}")
     labels = [r["label"] for r in rows]
     for want in ("Mostrar la gota", "Mostrar la gota también cuando está libre", "Proveedor", "Modelo",
                  "Voz de las respuestas", "Timbre", "Si se acaba el cupo de la voz, volver a probar cada (minutos)",
-                 "Micrófono abierto", "Solo si empiezo con «Aura»", "Modo",
+                 "Micrófono abierto", "Solo si empiezo con «Artemis»", "Modo",
                  "Tiempo para aprobar, en segundos (sin respuesta = no)",
-                 "Seguir hablando sin decir «Aura» (tras su respuesta), en segundos",
+                 "Seguir hablando sin decir «Artemis» (tras su respuesta), en segundos",
                  "Mejoras de su código por su cuenta: solo tras estos minutos sin hablarle",
                  "Si un comando tarda, avisarlo en voz a los (segundos)", "Cancelación de eco",
                  "Quitar también la música y los vídeos del PC", "Supresor de ruido", "Supresor de ruido fuerte",
@@ -433,14 +433,14 @@ def test_ajustes(app: FakeApp) -> None:
     flip("Mostrar la gota", "show_buddy")
     ok(app.companion.enabled is False, "ajustes: «Mostrar la gota» llega a companion.enabled")
     flip("Mostrar la gota también cuando está libre", "follow")
-    flip("Solo si empiezo con «Aura»", "wake_word")
+    flip("Solo si empiezo con «Artemis»", "wake_word")
     flip("Supresor de ruido fuerte", "mic.ruido_fuerte")
     flip("Quitar también la música y los vídeos del PC", "mic.eco_todo")
     interfaz.cambiar(by["Micrófono abierto"], "no")
     ok(app.called("set_open_mic")[-1][1] == (False,), "ajustes: «Micrófono abierto» llama a set_open_mic")
     pump(20)
     ok(app.called("_mic_apply"), "ajustes: los filtros aplican con app._mic_apply (por bucle.post)")
-    ok(app.called("_update_live"), "ajustes: «Solo si empiezo con «Aura»» refresca con app._update_live")
+    ok(app.called("_update_live"), "ajustes: «Solo si empiezo con «Artemis»» refresca con app._update_live")
     interfaz.cambiar(by["Tiempo para aprobar, en segundos (sin respuesta = no)"], "90")
     ok(app.settings["approval_timeout"] == 90, "ajustes: tiempo para aprobar")
     interfaz.cambiar(by["Si se acaba el cupo de la voz, volver a probar cada (minutos)"], "20")
@@ -580,11 +580,11 @@ def test_gota() -> None:
     ok("stop" in c.hit_rects and "pill" in c.hit_rects, "gota: píldora con Detener mientras trabaja")
     c.set_state("thinking", "Pensando")
     c.bubble = None
-    c.transcript("Aura, ¿qué tiempo hace mañana en Madrid?", live=True)
+    c.transcript("Artemis, ¿qué tiempo hace mañana en Madrid?", live=True)
     c.timer.stop()
     _frame(c, "gota_pensando_tu")
     c.ububble = None
-    c.heard("hola qué tal", hint="no me dijiste «Aura»")
+    c.heard("hola qué tal", hint="no me dijiste «Artemis»")
     c.set_state("error", "No te entendí")
     c.timer.stop()
     _frame(c, "gota_error_oido")
@@ -724,7 +724,7 @@ def test_dibujo() -> None:
 def test_bandeja(app: FakeApp) -> None:
     tray = bandeja.Bandeja(app)
     texts = [a.text() for a in tray.menu.actions() if not a.isSeparator()]
-    ok(texts == ["Abrir Aura", "Hablar (Ctrl+Espacio)", "Detener", "Modo manual (pregunta todo)",
+    ok(texts == ["Abrir Artemis", "Hablar (Ctrl+Espacio)", "Detener", "Modo manual (pregunta todo)",
                  "Modo normal (pregunta lo sensible)", "Modo automático (casi no pregunta)", "Ajustes", "Salir"],
        f"bandeja: menú ({texts})")
     ok(set(app.mode_items) == {"manual", "normal", "auto"} and app.mode_items[app.engine.mode()].get_active(),
@@ -735,9 +735,9 @@ def test_bandeja(app: FakeApp) -> None:
     tray.actions["Hablar (Ctrl+Espacio)"].trigger()
     ok(app.called("talk"), "bandeja: Hablar")
     tray.set_status(True)
-    ok(tray.icon.toolTip() == "Aura trabajando", "bandeja: icono ocupado")
+    ok(tray.icon.toolTip() == "Artemis trabajando", "bandeja: icono ocupado")
     tray.set_status("IndicatorStatus.ACTIVE")
-    ok(tray.icon.toolTip() == "Aura", "bandeja: icono libre (valores de AppIndicator)")
+    ok(tray.icon.toolTip() == "Artemis", "bandeja: icono libre (valores de AppIndicator)")
     tray._activated(bandeja.QSystemTrayIcon.ActivationReason.Trigger)
     ok(app.called("_tray_click"), "bandeja: clic izquierdo = app._tray_click")
     tray.menu.adjustSize()
@@ -796,7 +796,7 @@ def clicks_child() -> int:
             super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                              | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-            self.setWindowTitle("Aura prueba de clic")
+            self.setWindowTitle("Artemis prueba de clic")
             self.setStyleSheet("background: #E8F3FD;")
             self.clicks = 0
 

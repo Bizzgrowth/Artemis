@@ -1,26 +1,26 @@
-"""Aura's routines: background jobs, monitors, downloads and installs that never hang and report themselves.
+"""Artemis's routines: background jobs, monitors, downloads and installs that never hang and report themselves.
 
 Everything runs on ONE reactor thread (selectors + a timer heap): job exits arrive through pidfds, job output
 and file/log changes through one inotify fd, timers through the heap. Nothing polls while idle (thresholds
 sample /proc every 30-60 s; URLs back off 15 s -> 5 min). No LLM is involved while waiting: state changes are
-pushed to Aura through callbacks.
+pushed to Artemis through callbacks.
 
 Lifecycle ("semáforo"): queued, running, waiting (an armed monitor), done, failed, cancelled, timed_out.
 
 Jobs (`start`): own session/process group (setsid), nice 10, stdin=/dev/null, `timeout -k 5` around the
-command (so the hard limit holds even if Aura dies), output appended to ~/.local/share/aura/jobs/<id>.log
+command (so the hard limit holds even if Artemis dies), output appended to ~/.local/share/aura/jobs/<id>.log
 (read through inotify into a 200-line ring buffer; the file is deleted at the end unless it is large), idle
 watchdog (no output -> probe CPU/IO of the whole session -> "posible cuelgue" -> kill if the policy says so),
 the whole session killed on cancel/timeout (TERM, then KILL after 3 s), children reaped (no zombies), the job
-table persisted (rutinas.json) and re-attached by pid + start time after an Aura restart.
+table persisted (rutinas.json) and re-attached by pid + start time after an Artemis restart.
 
-Push to Aura (all called from one notifier thread, never the reactor; marshal to GTK yourself):
-    set_notifier(fn)  fn(id, kind, text_es, data): what Aura should learn/say (end/fail/match/fire/stalled),
+Push to Artemis (all called from one notifier thread, never the reactor; marshal to GTK yourself):
+    set_notifier(fn)  fn(id, kind, text_es, data): what Artemis should learn/say (end/fail/match/fire/stalled),
                       coalesced (per id+kind >= 4 s apart; > 5 urgent in 5 s -> one "batch")
     set_listener(fn)  same signature, every state change (semáforo UI), not rate-limited
     watch(..., on_event=fn) fn(kind, data) per monitor
     set_fondo_hook(fn) fn(event, data) for the engine's background commands (kind="fondo": a `comando` that the
-                      engine runs as a job so it survives an Aura restart): "reattached" (Aura restarted and the
+                      engine runs as a job so it survives an Artemis restart): "reattached" (Artemis restarted and the
                       command still runs) and "end" (with its state, rc and last lines). Those jobs send nothing to the
                       notifier, the listener or the store: the engine owns their notice and their «fondo:<id>» row.
                       Events before the hook is set wait for it.
@@ -29,8 +29,8 @@ Store: store.task_state("rutina:<id>", state, ...) and store.event("rutina", ...
 
 Windows (same lifecycle, official mechanisms; proc_win.py): select() takes sockets only, so a socket pair wakes the
 reactor; a job runs under `rutinas_worker.py exec`, which puts the command in a named Job Object (BELOW_NORMAL
-priority, no window, its own process group), enforces the time limit even if Aura is gone (rc 124) and writes the
-exit code; the worker is started through a launcher that exits at once, so it is not Aura's descendant and
+priority, no window, its own process group), enforces the time limit even if Artemis is gone (rc 124) and writes the
+exit code; the worker is started through a launcher that exits at once, so it is not Artemis's descendant and
 `taskkill /T` (arrancar.py's restart) does not reach it; comando's warm shell host survives the same way and the
 commands it was running are adopted after a restart (Manager.adopt_shells); cancel/timeout = TerminateJobObject (the
 whole tree at once: there is no polite TERM for a windowless tree). Exits are waited for on threads (no pidfd), logs
@@ -126,7 +126,7 @@ FONDO = "fondo"  # kind of the engine's background commands (see set_fondo_hook)
 
 
 def set_notifier(fn) -> None:
-    """fn(id, kind, text_es, data) for what Aura should know/say. Called from the notifier thread."""
+    """fn(id, kind, text_es, data) for what Artemis should know/say. Called from the notifier thread."""
     global _NOTIFIER
     _NOTIFIER = fn
 
@@ -151,7 +151,7 @@ def set_window_hook(fn) -> None:
 
 def set_fondo_hook(fn) -> None:
     """fn(event, data) for the engine's background commands (kind "fondo"): event "reattached" or "end", data =
-    {"rec": the job's record (with "tail"), "orphan": it ended while Aura was closed}. From the notifier thread;
+    {"rec": the job's record (with "tail"), "orphan": it ended while Artemis was closed}. From the notifier thread;
     events that came before (a restart re-attaches before the engine exists) are delivered now, here."""
     global _FONDO_HOOK
     with _FONDO_LOCK:
@@ -278,9 +278,9 @@ def _alive(pid: int, start: int | None) -> bool:
     return st is not None and (start is None or st == start)
 
 
-# Windows: a job's worker must not be Aura's child. Restarting her (arrancar.py reiniciar) is `taskkill /T /F`, which
+# Windows: a job's worker must not be Artemis's child. Restarting her (arrancar.py reiniciar) is `taskkill /T /F`, which
 # stops every process whose parent chain leads to her: the worker and its command went with her. A launcher that
-# exits at once leaves the worker without a living parent (and outside Aura's Job Object when that job allows it).
+# exits at once leaves the worker without a living parent (and outside Artemis's Job Object when that job allows it).
 _LAUNCH = ("import json,subprocess,sys\n"
            "a=json.loads(sys.argv[1])\n"
            "for f in (a['flags']|0x01000000,a['flags']):\n"  # CREATE_BREAKAWAY_FROM_JOB if allowed
@@ -1114,10 +1114,10 @@ class Manager:
     SHELL_REC = ".anfitrion.json"  # desktop_windows.SHELL_REC: the record a shell host writes for its command
 
     def adopt_shells(self) -> int:
-        """Windows: the commands of comando's warm shell (desktop_windows.SHELL_HOST) that an Aura restart left
+        """Windows: the commands of comando's warm shell (desktop_windows.SHELL_HOST) that an Artemis restart left
         running. Each host writes its command's record (<id>.anfitrion.json: pid + start of the host, log, .rc,
-        what to stop) as it hands the command over, and removes it when the command ends with Aura there; a record
-        still on disk is one Aura did not see end. It becomes a job of kind fondo, re-attached like any other
+        what to stop) as it hands the command over, and removes it when the command ends with Artemis there; a record
+        still on disk is one Artemis did not see end. It becomes a job of kind fondo, re-attached like any other
         (_startup): the engine adopts it, gives its result, and «para» (cancel) stops it. From the reactor."""
         n = 0
         for f in sorted(self.jobs_dir.glob("*" + self.SHELL_REC)):
@@ -1151,7 +1151,7 @@ class Manager:
     def adopt(self, p: subprocess.Popen, cmd: str, log: str, rc_path: str, cwd: str, started: float,
               timeout: float = MAX_TIMEOUT, task: str | None = None) -> str:
         """A command already running (desktop.comando) goes on in the background as a job, as it is: nothing is
-        started again. It survives a restart of Aura and tells how it ended, like any routine."""
+        started again. It survives a restart of Artemis and tells how it ended, like any routine."""
         rid = self.new_id("c")
         rec = {"id": rid, "type": "job", "kind": "fondo", "name": _short(" ".join(cmd.split()), 50), "cmd": cmd,
                "argv": ["bash", "-lc", cmd], "cwd": cwd, "timeout": min(float(timeout), MAX_TIMEOUT), "notify": "end",
@@ -1263,8 +1263,8 @@ class Manager:
 
     def _spawn_win(self, rec: dict, rt: dict, logp: Path, rcp: Path, cwd: str) -> None:
         """Windows: `rutinas_worker.py exec` runs the command in a named Job Object (the whole tree stops at once,
-        BELOW_NORMAL priority, no window, the time limit holds even if Aura is gone, exit code to rcp), started
-        through _launch_win so that restarting Aura (taskkill /T) does not stop it; the launcher (one Python start)
+        BELOW_NORMAL priority, no window, the time limit holds even if Artemis is gone, exit code to rcp), started
+        through _launch_win so that restarting Artemis (taskkill /T) does not stop it; the launcher (one Python start)
         runs on an I/O thread, never on the reactor, and the job stays queued until it is running. Its end is waited
         for on a thread (the pidfd of Linux); its log, appended through an append-only handle, is read every second
         (no inotify)."""
@@ -1601,10 +1601,10 @@ class Manager:
             else:
                 text = textos.t("rt_ok", name=name, id=rid, time=_dur(elapsed)) + \
                        (textos.t("rt_last_line", line=_short(last, 120)) if last else "")
-        elif rc is None and elapsed >= rec["timeout"] - 2:  # killed by `timeout` while Aura was away
+        elif rc is None and elapsed >= rec["timeout"] - 2:  # killed by `timeout` while Artemis was away
             state = "timed_out"
             text = textos.t("rt_timeout_away", name=name, id=rid, time=_dur(rec["timeout"]))
-        elif rc is None:  # no exit code and no rc file: the wrapper was killed (signal) or Aura missed it
+        elif rc is None:  # no exit code and no rc file: the wrapper was killed (signal) or Artemis missed it
             state = "failed"
             text = textos.t("rt_orphan" if orphan else "rt_no_code", name=name, id=rid) + \
                 (textos.t("rt_last_line", line=_short(last, 120)) if last else "")
@@ -1799,7 +1799,7 @@ class Manager:
                 missed = int((now - at) // sp["every"]) + 1
                 at += missed * sp["every"]
                 sp["at"] = at
-        elif at < now and restart:  # came due while Aura was closed
+        elif at < now and restart:  # came due while Artemis was closed
             mrt["timer"] = self.later(0.5, self._timer_fire, rec["id"], True)
             mrt["cleanup"].append(lambda: self.cancel_timer(mrt.get("timer")))
             return
@@ -2102,7 +2102,7 @@ class Manager:
         sub = self._watch_dir(str(path.parent), on)
         mrt["cleanup"].append(lambda: self._unwatch_dir(str(path.parent), sub))
         if restart:
-            read()  # lines written while Aura was closed
+            read()  # lines written while Artemis was closed
 
     # ---- URL reachable / status change (low frequency, backoff, off-reactor HTTP)
     def _arm_url(self, rec, mrt, restart) -> None:
@@ -2655,7 +2655,7 @@ def plan_install(mgr: Manager, name: str, method: str | None = None) -> dict:
         steps.append([str(mgr.venv / "bin/python"), "-m", "pip", "--isolated", "install", "--disable-pip-version-check",
                       name])
         c.append({"method": "pip", "category": "install_user",
-                  "label": f"pip en el entorno de Aura {mgr.venv} (usuario; no toca el Python del sistema)",
+                  "label": f"pip en el entorno de Artemis {mgr.venv} (usuario; no toca el Python del sistema)",
                   "steps": steps})
     if results.get("npm"):
         c.append({"method": "npm", "category": "install_user", "version": results["npm"],
@@ -2707,9 +2707,9 @@ def winget_search(name: str) -> tuple[str, str, str] | None:
 
 def _plan_install_win(mgr: Manager, plan: dict, name: str, method: str | None) -> dict:
     """Windows, least privilege first: winget for this user (--scope user, silent, agreements accepted: no
-    window, no admin rights), pip into Aura's own venv, npm into her folder, a .zip from a link into
+    window, no admin rights), pip into Artemis's own venv, npm into her folder, a .zip from a link into
     %LOCALAPPDATA%\\Programs; the machine-wide winget install and an .msi only as install_system (Windows asks
-    for administrator rights, UAC: that dialog is the user's approval; Aura never elevates by herself)."""
+    for administrator rights, UAC: that dialog is the user's approval; Artemis never elevates by herself)."""
     method = {"apt": "winget_sistema", "sistema": "winget_sistema", "flatpak": "winget", "snap": "winget",
               "usuario": "winget", "tar": "zip"}.get(method or "", method)
     progs = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local") / "Programs"
@@ -2803,7 +2803,7 @@ def _plan_install_win(mgr: Manager, plan: dict, name: str, method: str | None) -
             steps.append([PY, "-m", "venv", str(mgr.venv)])
         steps.append([str(vpy), "-m", "pip", "--isolated", "install", "--disable-pip-version-check", name])
         c.append({"method": "pip", "category": "install_user",
-                  "label": f"pip en el entorno de Aura {mgr.venv} (usuario; no toca el Python del sistema)",
+                  "label": f"pip en el entorno de Artemis {mgr.venv} (usuario; no toca el Python del sistema)",
                   "steps": steps})
     if results.get("npm"):
         c.append({"method": "npm", "category": "install_user", "version": results["npm"],
@@ -2947,7 +2947,7 @@ def get() -> Manager:
 
 
 def init(notifier=None, listener=None, permit=None, window_hook=None) -> Manager:
-    """Call once at Aura start-up (re-attaches jobs left by the previous run)."""
+    """Call once at Artemis start-up (re-attaches jobs left by the previous run)."""
     if notifier:
         set_notifier(notifier)
     if listener:

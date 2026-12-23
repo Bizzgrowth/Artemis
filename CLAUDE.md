@@ -1,1 +1,1 @@
-See AGENTS.md (map of Aura, processes, tests, rules). Read it before changing anything.
+See AGENTS.md (map of Artemis, processes, tests, rules). Read it before changing anything.

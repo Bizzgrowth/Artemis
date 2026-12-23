@@ -1,10 +1,10 @@
-﻿# Aura en Windows: todo en un comando, sin permisos de administrador.
+﻿# Artemis en Windows: todo en un comando, sin permisos de administrador.
 #
 #   powershell -ExecutionPolicy Bypass -File aura\install.ps1
 #   powershell -ExecutionPolicy Bypass -File aura\install.ps1 -Desinstalar   # quita accesos y registros; tus datos se quedan
 #
 # Prepara el entorno (.venv con uv: oído local, interfaz Qt, APIs de Windows), descarga los modelos que corren en
-# este equipo (detección de voz y transcripción), crea el acceso «Aura» en el menú Inicio y el .env de claves si falta.
+# este equipo (detección de voz y transcripción), crea el acceso «Artemis» en el menú Inicio y el .env de claves si falta.
 # Necesita uv: https://docs.astral.sh/uv/getting-started/installation/
 param([switch]$Desinstalar)
 $ErrorActionPreference = "Stop"
@@ -23,7 +23,7 @@ if ($Desinstalar) {
                    (Join-Path ([Environment]::GetFolderPath("Startup")) "Aura.lnk")) {
         if (Test-Path $l) { Remove-Item $l }
     }
-    Write-Host "Aura desinstalada (accesos, arranque y registro del navegador)."
+    Write-Host "Artemis desinstalada (accesos, arranque y registro del navegador)."
     Write-Host "Tus datos siguen en $(Join-Path $env:APPDATA 'Aura') y $(Join-Path $env:LOCALAPPDATA 'Aura'); bórralos a mano si quieres."
     exit 0
 }
@@ -56,7 +56,7 @@ foreach ($f in "config.json", "vocab.txt", "encoder-model.int8.onnx", "decoder-m
 
 Write-Host "==> supresor de ruido del micrófono (DeepFilterNet3, modelo oficial)"
 & (Join-Path $Root ".venv\Scripts\python.exe") -I (Join-Path $Here "supresor.py") instalar
-if ($LASTEXITCODE -ne 0) { Write-Host "No pude bajar el supresor: Aura oye igual, solo con la puerta de ruido. Reintenta: .venv\Scripts\python.exe aura\supresor.py instalar" }
+if ($LASTEXITCODE -ne 0) { Write-Host "No pude bajar el supresor: Artemis oye igual, solo con la puerta de ruido. Reintenta: .venv\Scripts\python.exe aura\supresor.py instalar" }
 
 Write-Host "==> puente con el navegador (Brave, Chrome, Edge, Firefox...)"
 & (Join-Path $Root ".venv\Scripts\python.exe") (Join-Path $Here "browser_install.py")
@@ -69,7 +69,7 @@ $Link = $Shell.CreateShortcut((Join-Path $Programs "Aura.lnk"))
 $Link.TargetPath = $Pythonw
 $Link.Arguments = "`"$(Join-Path $Here 'arrancar.py')`""
 $Link.WorkingDirectory = $Root
-$Link.Description = "Aura: le hablas y ella lo hace en tu computadora"
+$Link.Description = "Artemis: le hablas y ella lo hace en tu computadora"
 $Ico = Join-Path $Here "aura.ico"
 if (Test-Path $Ico) { $Link.IconLocation = $Ico }
 $Link.Save()
@@ -81,5 +81,5 @@ if (-not (Test-Path (Join-Path $Root ".env"))) {
 }
 
 Write-Host ""
-Write-Host "Listo. Abre «Aura» desde el menú Inicio, o: $Pythonw $(Join-Path $Here 'arrancar.py')"
+Write-Host "Listo. Abre «Artemis» desde el menú Inicio, o: $Pythonw $(Join-Path $Here 'arrancar.py')"
 Write-Host "Pon tus claves en $(Join-Path $Root '.env') (al menos DEEPSEEK_API_KEY y GEMINI_API_KEY)."

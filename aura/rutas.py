@@ -1,4 +1,4 @@
-"""Where Aura keeps things on each system. Stdlib only; every module takes its folders from here.
+"""Where Artemis keeps things on each system. Stdlib only; every module takes its folders from here.
 
                Linux (XDG)                 Windows                         macOS
     CONFIG     ~/.config/aura              %APPDATA%\\Aura                  ~/Library/Application Support/Aura

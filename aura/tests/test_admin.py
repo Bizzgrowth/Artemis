@@ -1,5 +1,5 @@
 """comando admin=si: administrator commands go through the system's own prompt (UAC on Windows, polkit/pkexec on
-Linux) and Aura's modes. Never shows a real UAC/polkit dialog: the elevated launch is faked.
+Linux) and Artemis's modes. Never shows a real UAC/polkit dialog: the elevated launch is faked.
 - it is classified as a system change (ajustes_sistema), so manual/normal ask first;
 - the approval text says «como administrador»;
 - a cancelled UAC / polkit prompt is reported plainly, not as a crash."""

@@ -31,10 +31,10 @@ def check(name, ok, info=""):
 dr = voice.drop_reason
 check("solo la nube oyó palabras y no dice su nombre: fuera (20/12 «Ábreme la ventana por 17»)",
       dr("Ábreme la ventana por 17.", local="", stt="gemini").startswith("alucinación"))
-check("solo la nube, pero con su nombre y sin eco: pasa («Hola, Aura, ¿por qué hay tanta latencia?»)",
-      dr("Hola, Aura, ¿por qué hay tanta latencia?", local="", stt="gemini", named=True) == "")
+check("solo la nube, pero con su nombre y sin eco: pasa («Hola, Artemis, ¿por qué hay tanta latencia?»)",
+      dr("Hola, Artemis, ¿por qué hay tanta latencia?", local="", stt="gemini", named=True) == "")
 check("solo la nube con su nombre sobre su voz: pasa (él la llama por encima; el local no pudo leerlo)",
-      dr("Oye, Aura, ¿por qué no te escucho?", local="", stt="gemini", named=True, echo=True) == "")
+      dr("Oye, Artemis, ¿por qué no te escucho?", local="", stt="gemini", named=True, echo=True) == "")
 check("solo la nube sobre su voz y sin nombre: fuera", dr("Hay que tener en cuenta el preparo.", local="",
                                                           stt="gemini", echo=True) != "")
 check("eco sin nombre ni orden de parar: fuera («Ay, mira esa temperatura actual»)",
@@ -64,7 +64,7 @@ check("sobre su voz, frase larga que solo oyó la nube: fuera",
       dr("Es la cuenta, mira la cuenta que dice Azure, esa es la cuenta.", local="", stt="gemini", echo=True,
          her=HER) != "")
 check("eco con su nombre: pasa (él la interrumpe)",
-      dr("Aura, espera.", local="Aura, espera.", stt="local", echo=True, named=True) == "")
+      dr("Artemis, espera.", local="Artemis, espera.", stt="local", echo=True, named=True) == "")
 check("eco que es una orden de parar: pasa", dr("para", local="para", stt="local", echo=True, stop=True) == "")
 check("voz muy baja respecto a la suya, sin nombre: fuera",
       dr("No", local="No", stt="local", db=-35.3, his_db=-16.0).startswith("voz lejana"))
@@ -80,7 +80,7 @@ check("lo que el PC oyó (sin nube) y no es eco ni lejano: pasa",
 check("«Oye, ahora, …» de Canary cuenta como su nombre", voice.is_named("Oye, ahora, ¿por qué no te escucho?"))
 check("«Ahora abre Chrome» no es su nombre", not voice.is_named("Ahora abre Chrome."))
 check("su nombre en el texto local aunque la nube lo cambie",
-      voice.is_named("Okay, ahora pausa.", "Okay, Aura, pausa."))
+      voice.is_named("Okay, ahora pausa.", "Okay, Artemis, pausa."))
 
 # ------------------------------------------------------------------ end of turn
 tb = voice.turn_budget
@@ -88,11 +88,11 @@ check("frase completa: 0,7 s", tb("abre YouTube y busca música.")[0] == voice.E
 check("un sonido sin palabras tras una frase completa ya no espera 2 s",
       tb("¿Qué hora es?", thinking=True)[0] == voice.END_MS)
 check("sin palabras aún: 1,35 s, no 2 s", tb("")[0] == (voice.END_MS + voice.THINK_MS) // 2 < voice.THINK_MS)
-check("solo su nombre: espera la petición", tb("Hola, Aura.")[0] > voice.END_MS and voice.only_name("Oye Aura"))
+check("solo su nombre: espera la petición", tb("Hola, Artemis.")[0] > voice.END_MS and voice.only_name("Oye Artemis"))
 check("frase sin terminar con un sonido: sigue pensando (2 s)",
       tb("abre YouTube y busca música", thinking=True)[0] == voice.THINK_MS)
 check("muletilla al final: 2 s", tb("abre, eh...")[0] == voice.THINK_MS)
-check("texto local completo no necesita la nube", voice.local_ok("Oye, Aura, te estoy hablando."))
+check("texto local completo no necesita la nube", voice.local_ok("Oye, Artemis, te estoy hablando."))
 check("texto local vacío o cortado sí", not voice.local_ok("") and not voice.local_ok("abre el"))
 
 # ------------------------------------------------------------------ ear pieces (need numpy)

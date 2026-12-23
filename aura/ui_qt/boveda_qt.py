@@ -1,8 +1,8 @@
 """Ajustes → BÓVEDA (Qt): his saved accounts and cards (boveda.py keeps them in the system's keychain): list, add,
-change, remove. «Aura, abre la bóveda» opens Ajustes right here.
+change, remove. «Artemis, abre la bóveda» opens Ajustes right here.
 
 A saved secret is never shown again, only replaced: whatever this window displays could be read by any program that
-reads the screen, Aura included. The keychain may block (its unlock dialog), so it is only called from a thread and
+reads the screen, Artemis included. The keychain may block (its unlock dialog), so it is only called from a thread and
 the answer comes back through bucle.post, only if the same view is still shown.
 
     from ui_qt import boveda_qt
@@ -52,7 +52,7 @@ class Seccion:
         anclas = getattr(win, "anclas", None)
         if isinstance(anclas, dict):
             anclas["boveda"] = self.titulo
-        win.lay.addWidget(label(f"Tus cuentas y tarjetas, cifradas en el {_donde()}. Aura las escribe por ti solo en "
+        win.lay.addWidget(label(f"Tus cuentas y tarjetas, cifradas en el {_donde()}. Artemis las escribe por ti solo en "
                                 "el sitio que toca, sin ver los valores: ni el modelo de IA, ni los registros, ni su voz "
                                 "los reciben. Nunca se los dictes.", "ff-caption", wrap=True))
         self.cuerpo, self.cl = box(True, 8)
@@ -149,7 +149,7 @@ class Seccion:
         if CONFIRMAR is not None:
             ok = CONFIRMAR(q)
         else:
-            ok = QMessageBox.question(self.win, "Bóveda de Aura", q, QMessageBox.StandardButton.Cancel |
+            ok = QMessageBox.question(self.win, "Bóveda de Artemis", q, QMessageBox.StandardButton.Cancel |
                                       QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Cancel) \
                 == QMessageBox.StandardButton.Yes
         if ok:
@@ -195,7 +195,7 @@ class Seccion:
         if tipo == "cuenta":
             if m:
                 self.entries["sitios"].setText(", ".join(m["sitios"]))
-            self._add(label("Aura solo escribirá esta cuenta en esos sitios (con https), en ninguno más.",
+            self._add(label("Artemis solo escribirá esta cuenta en esos sitios (con https), en ninguno más.",
                             "ff-caption", wrap=True))
             row, rl = box(False, 12)
             rl.addWidget(label("Preguntarme siempre antes de usarla (banco, pagos…)", "ff-body", wrap=True), 1)
@@ -204,7 +204,7 @@ class Seccion:
             rl.addWidget(self.preguntar, 0, Qt.AlignmentFlag.AlignVCenter)
             self._add(row)
         else:
-            self._add(label("Aura siempre te pedirá permiso antes de escribirla, diciéndote en qué sitio.",
+            self._add(label("Artemis siempre te pedirá permiso antes de escribirla, diciéndote en qué sitio.",
                             "ff-caption", wrap=True))
         self.aviso = self._add(label("", "ff-body", wrap=True))
         row, rl = box(False, 8, (0, 4, 0, 4))

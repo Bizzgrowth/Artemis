@@ -1,4 +1,4 @@
-"""Aura's tools for terminal agents (Claude Code, Codex, Gemini CLI, Aider) and for herself:
+"""Artemis's tools for terminal agents (Claude Code, Codex, Gemini CLI, Aider) and for herself:
 read her own logs and code, send a fix or an improvement to Claude Code, restart.
 
 Registered into desktop.TOOLS (see the end of desktop.py).
@@ -482,7 +482,7 @@ RX_FRAME = re.compile(r'^\s+File "([^"]+)", line (\d+)(?:,? in (\S+))?')  # Pyth
 
 
 def _where(trace: str) -> str:
-    """The module of Aura closest to where it broke (last frame in aura), else the last frame's file."""
+    """The module of Artemis closest to where it broke (last frame in aura), else the last frame's file."""
     frames = []
     lines = trace.splitlines()
     # a fatal dump lists every thread; the one that crashed is the «Current thread», rarely the first printed

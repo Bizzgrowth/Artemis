@@ -296,7 +296,7 @@ def test_plain_answers_still_work():
     llm.script = [{"content": "[ignorar]"}]
     task = run_task(eng, "oye Valentina", "t1")
     check("[ignorar] stays silent", task.result == "")
-    # he said her name (cut from the text): the model is told it is for her (21/12 «Aura, sí me estás escuchando
+    # he said her name (cut from the text): the model is told it is for her (21/12 «Artemis, sí me estás escuchando
     # bien» ended in [ignorar])
     eng, llm, _ = new_engine()
     llm.script = [{"content": "Sí, te oigo."}]

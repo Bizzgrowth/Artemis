@@ -1,4 +1,4 @@
-"""Chrome Web Store package: no "key" (a new item is refused with it), same files as the dev build, and Aura's
+"""Chrome Web Store package: no "key" (a new item is refused with it), same files as the dev build, and Artemis's
 native host accepts the store ID once browser_ext/ids.json has it."""
 import json
 import sys

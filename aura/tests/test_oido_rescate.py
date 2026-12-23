@@ -80,7 +80,7 @@ def caso(name: str) -> None:
             def read(self):
                 time.sleep(0.25)
                 return json.dumps({} if name in ("saldo", "sinsaldo") else {"candidates": [{"content": {"parts": [
-                    {"text": "Aura, abre la carpeta de descargas."}]}}]}).encode()
+                    {"text": "Artemis, abre la carpeta de descargas."}]}}]}).encode()
 
         class C:
             def request(self, *a): pass
@@ -89,7 +89,7 @@ def caso(name: str) -> None:
         ew.CloudSTT._conn = lambda self: (C(), False)
     f = tempfile.mktemp(suffix=".wav")
     frases = {"trozos": ["Listo, mira la página ahora mismo.", "Dale en el botón de desactivar.", "Y luego revisa la anterior."],
-              "saldo": ["Abre la carpeta de descargas."]}.get(name, ["Aura, abre la carpeta de descargas."])
+              "saldo": ["Abre la carpeta de descargas."]}.get(name, ["Artemis, abre la carpeta de descargas."])
     if name == "tos":
         with wave.open(f, "wb") as o:
             o.setnchannels(1), o.setsampwidth(2), o.setframerate(16000)
@@ -115,17 +115,17 @@ def caso(name: str) -> None:
         assert "descargas" in dichos and textos[0]["stt"] == "local", evs
     elif name == "lento":
         d = next(t for t, o in evs if "text" in o) - next(t for t, o in evs if o.get("speech") is True)
-        assert "Aura" in dichos and textos[0]["stt"] == "gemini", evs
+        assert "Artemis" in dichos and textos[0]["stt"] == "gemini", evs
         assert d < 4.6, (d, evs)  # ~2.6 s of voice + 1 s of pause: not + 2 s waiting for the local model
         print("  del inicio de la voz al texto:", round(d, 2))
     elif name == "reposo":
-        assert "Aura, abre" in dichos, evs
+        assert "Artemis, abre" in dichos, evs
     elif name == "arranque":
         assert "descargas" in dichos and evs[0][1].get("ready") and evs[0][0] >= 3, evs
     elif name == "tos":
         assert not dichos, evs
     elif name == "solonube":
-        assert "Aura" in dichos and textos[0]["stt"] == "gemini" and textos[0]["local"] is None, evs
+        assert "Artemis" in dichos and textos[0]["stt"] == "gemini" and textos[0]["local"] is None, evs
     elif name == "sinsaldo":
         assert {"cloud_down": "saldo", "only": True} in [o for _t, o in evs], evs
         assert not dichos and any("japonés" in o.get("error", "") for o in textos), evs

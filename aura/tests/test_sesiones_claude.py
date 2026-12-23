@@ -1,4 +1,4 @@
-"""A Claude Code terminal says which folder its session works in, and whether that folder is Aura's own code."""
+"""A Claude Code terminal says which folder its session works in, and whether that folder is Artemis's own code."""
 import json
 import os
 import sys

@@ -244,13 +244,13 @@ def test_rutinas_done_and_timeout(mgr, events, said):
           rec.get("tail"))
     states = [e[1] for e in events if e[0] == rid]
     check("rutina PowerShell: avisó del inicio y del final", "running" in states and "done" in states, states)
-    check("rutina PowerShell: Aura recibe el «terminó bien»",
+    check("rutina PowerShell: Artemis recibe el «terminó bien»",
           wait_for(lambda: any(r == rid and "terminó bien" in t for r, _k, t in said), 10), said[-3:])
     fail = mgr.start(cmd="exit 3", name="falla a propósito", timeout=30, idle=None)
     check("rutina PowerShell: el código de salida cuenta",
           wait_for(lambda: (mgr.get(fail) or {}).get("state") == "failed", 30)
           and (mgr.get(fail) or {}).get("rc") == 3, mgr.get(fail))
-    # time limit: the exec worker stops the whole tree (rc 124) even without Aura's backstop
+    # time limit: the exec worker stops the whole tree (rc 124) even without Artemis's backstop
     d = TMP / "tiempo"
     d.mkdir()
     rid = mgr.start(argv=[sys.executable, "-c", SPAWNER, str(d)], name="se pasa de tiempo", timeout=4, idle=None)
@@ -365,7 +365,7 @@ def test_install_fake(mgr):
 
 
 def test_reattach():
-    """Aura restarts: the job keeps running (its exec worker holds the named job); the new Aura re-attaches it and
+    """Artemis restarts: the job keeps running (its exec worker holds the named job); the new Artemis re-attaches it and
     can still stop the whole tree."""
     import proc_win
     import rutinas
@@ -379,13 +379,13 @@ def test_reattach():
     m1.shutdown()
     rutinas._WIN_JOBS.clear()  # a new process knows nothing but the saved table
     time.sleep(0.5)
-    check("reinicio: el trabajo sigue vivo sin Aura", all(proc_win.alive(p) for p in pids.values()), pids)
+    check("reinicio: el trabajo sigue vivo sin Artemis", all(proc_win.alive(p) for p in pids.values()), pids)
     m2 = rutinas.Manager(base)
     try:
-        check("reinicio: la nueva Aura lo retoma en curso", (m2.get(rid) or {}).get("state") == "running"
+        check("reinicio: la nueva Artemis lo retoma en curso", (m2.get(rid) or {}).get("state") == "running"
               and (m2.get(rid) or {}).get("reattached") == 1, m2.get(rid))
         m2.cancel(rid)
-        check("reinicio: cancelado desde la nueva Aura", wait_for(lambda: (m2.get(rid) or {}).get("state")
+        check("reinicio: cancelado desde la nueva Artemis", wait_for(lambda: (m2.get(rid) or {}).get("state")
                                                                    == "cancelled", 10), m2.get(rid))
         check("reinicio: todo el árbol parado", wait_for(lambda: not any(proc_win.alive(p) for p in pids.values()),
                                                           10))

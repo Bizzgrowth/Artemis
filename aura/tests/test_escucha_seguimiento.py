@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """How long she listens without her name (Linux 1.0.12, ported): the follow-up window after her answer, longer when
-she asked something, plus the reading time when she has no voice; a lone «Aura» gets «¿Sí?» at once and opens the
+she asked something, plus the reading time when she has no voice; a lone «Artemis» gets «¿Sí?» at once and opens the
 window; a long sentence that STARTED inside the window counts. No window, no API, no microphone."""
 import os
 import sys
@@ -39,7 +39,7 @@ check("mute: he gets the time to read it",
 check("0 turns it off", f("¿Lo abro?", followup_s=0) == 0)
 
 
-# a lone «Aura»: «¿Sí?» at once (no router, no model) and the window opens for his request
+# a lone «Artemis»: «¿Sí?» at once (no router, no model) and the window opens for his request
 class Fake:
     pass
 
@@ -61,7 +61,7 @@ a._followup = lambda: App._followup(a)
 a._sync_ear = lambda: None
 a._unduck = a._resume_parts = lambda: None
 a._woke = lambda: App._woke(a)
-App._transcribed(a, "Oye, Aura.", None, complete=True)
+App._transcribed(a, "Oye, Artemis.", None, complete=True)
 check("lone name: «¿Sí?» at once", said[-1:] == ["¿Sí?"] and "WOKE" in said, said)
 check("it counts as said to her", utt and utt[-1][1] is True and utt[-1][2] == "named", utt)
 left = a.conversation_until - time.monotonic()
@@ -71,17 +71,17 @@ check("and he has the question's window to ask (15 s + her voice)", 14 < left <=
 said.clear()
 a.voice_out.speaking = True
 a.conversation_until, a.stt_pending = 0.0, 1
-App._transcribed(a, "Aura.", None, complete=True)
+App._transcribed(a, "Artemis.", None, complete=True)
 check("her name over her voice stops her", "HUSH" in said and said[-1] == "¿Sí?", said)
 
-# her own «Soy Aura» back through the speakers never stops her nor gets «¿Sí?»
+# her own «Soy Artemis» back through the speakers never stops her nor gets «¿Sí?»
 said.clear()
 utt.clear()
-a.voice_out.said, a.last_said = "Hola, soy Aura, tu asistente.", ""
+a.voice_out.said, a.last_said = "Hola, soy Artemis, tu asistente.", ""
 a._her_words = lambda t: App._her_words(a, t)
 a._heard_echo = True
 a.conversation_until, a.stt_pending = 0.0, 1
-App._transcribed(a, "Soy Aura.", None, complete=True)
+App._transcribed(a, "Soy Artemis.", None, complete=True)
 check("her own name in her echo: ignored", "HUSH" not in said and "¿Sí?" not in said
       and utt and utt[-1][2] == "eco de su voz", (said, utt))
 a._heard_echo = False

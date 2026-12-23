@@ -1,4 +1,4 @@
-"""Fast file, folder and content search for Aura: her own index of the home folder, on every system.
+"""Fast file, folder and content search for Artemis: her own index of the home folder, on every system.
 
 Names: an index of the home folder (Windows: the user profile), rebuilt in the background at low priority every
 INDEX_EVERY_S; then every search costs milliseconds. The query is accent- and case-insensitive and every word must

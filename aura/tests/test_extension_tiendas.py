@@ -1,4 +1,4 @@
-"""The store packages of the browser extension (browser_build --tiendas) and what a store install needs from Aura.
+"""The store packages of the browser extension (browser_build --tiendas) and what a store install needs from Artemis.
 No browser, no network, no real registry: builds into a temp folder.
 
     python3 aura/tests/test_extension_tiendas.py

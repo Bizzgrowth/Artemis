@@ -34,7 +34,7 @@ GECKO_ID = "aura-bridge@bizzgrowth"
 
 
 def make_icons(force: bool = False) -> bool:
-    """browser_ext/icons/{n}.png from aura_icon.svg (light blues) and off-{n}.png (the same, grey, for 'Aura closed').
+    """browser_ext/icons/{n}.png from aura_icon.svg (light blues) and off-{n}.png (the same, grey, for 'Artemis closed').
     Needs GdkPixbuf with the SVG loader (system python); otherwise the PNGs already in the folder are used."""
     d = SRC / "icons"
     if not force and all((d / f"{p}{n}.png").exists() for n in SIZES for p in ("", "off-")):
@@ -79,7 +79,7 @@ def firefox_manifest(m: dict) -> dict:
     f["browser_specific_settings"] = {"gecko": {
         "id": GECKO_ID, "strict_min_version": "142.0",  # 140: data_collection_permissions; 142: same on Android (lint)
         # AMO counts what goes to a native app as transmitted (add-on policies, native messaging): the page text and
-        # forms Aura reads, and the tab URLs/titles it lists. Nothing else; nothing goes to BizzGrowth.
+        # forms Artemis reads, and the tab URLs/titles it lists. Nothing else; nothing goes to BizzGrowth.
         "data_collection_permissions": {"required": ["websiteContent", "browsingActivity"]}}}
     return f
 

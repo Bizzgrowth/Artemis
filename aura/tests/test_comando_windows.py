@@ -8,7 +8,7 @@ Get-Content read UTF-8 files without BOM as ANSI).
 - streamed progress; _cancel and timeout stop the command and what it started, but not what an EARLIER command
   opened (an app the user is using); the shell is warmed again for the next command
 - a second command while one runs gets a short-lived PowerShell; approval rules unchanged
-- no keys: a variable named like a key/token set in Aura's environment is not seen (warm shell, short-lived one,
+- no keys: a variable named like a key/token set in Artemis's environment is not seen (warm shell, short-lived one,
   the elevated script); nothing waits for a keyboard: Read-Host, a «[S/n]» read from stdin, [Console]::ReadKey,
   git asking for a password (a local server answering 401; GIT_TERMINAL_PROMPT=0, GCM_INTERACTIVE=never), git's
   pager off. The elevated script is checked without elevating (never a real UAC prompt)
@@ -105,8 +105,8 @@ try:
     r, _ = run("Start-Process ping.exe -ArgumentList '-n','90','127.0.0.1' -WindowStyle Hidden -PassThru | "
                "Select-Object -ExpandProperty Id")
     old_child = int(r["text"].split()[-1])
-    host = desktop._SHELL.ps_pid  # the warm PowerShell (its host stands between Aura and it)
-    check("la consola caliente corre fuera del árbol de Aura (sobrevive a un reinicio)",
+    host = desktop._SHELL.ps_pid  # the warm PowerShell (its host stands between Artemis and it)
+    check("la consola caliente corre fuera del árbol de Artemis (sobrevive a un reinicio)",
           host and not any(p["pid"] == host for p in st.process_table() if p["ppid"] == os.getpid()),
           f"{host} {desktop._SHELL.host}")
     stop = threading.Event()
@@ -146,7 +146,7 @@ try:
     r, _ = run("\"k=$env:AURA_PRUEBA_API_KEY\"; (Get-ChildItem env: | Where-Object { $_.Value -eq 'secreto-de-prueba' "
                "}).Count; Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value } | Select-String "
                "-SimpleMatch GIT_TERMINAL_PROMPT, GCM_INTERACTIVE | ForEach-Object Line")
-    check("la consola no ve las claves de Aura", r["ok"]
+    check("la consola no ve las claves de Artemis", r["ok"]
           and r["text"].replace("\r", "").startswith("(código 0)\nk=\n0\n")
           and "GIT_TERMINAL_PROMPT=0" in r["text"] and "GCM_INTERACTIVE=never" in r["text"], r["text"])
     r, _ = run("git var GIT_PAGER")

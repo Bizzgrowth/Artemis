@@ -154,7 +154,7 @@ class Popover(QWidget):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.app = app
-        self.setWindowTitle("Aura")
+        self.setWindowTitle("Artemis")
         self.setObjectName("aura-popover")
         set_cls(self, ("ff-root",))
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -186,7 +186,7 @@ class Popover(QWidget):
         # 1. header
         hdr, hl = box(False, 8, (14, 12, 14, 10))
         hl.addWidget(Pintura(16, 16, self._draw_mark), 0, Qt.AlignmentFlag.AlignVCenter)
-        hl.addWidget(label("Aura", "ff-title"))
+        hl.addWidget(label("Artemis", "ff-title"))
         hl.addStretch(1)
         st, sl = box(False, 5, (6, 0, 6, 0))
         self.status_dot = Pintura(6, 6, self._draw_status_dot)
@@ -228,7 +228,7 @@ class Popover(QWidget):
         self.mic = _Mic(self)
         self.entry = QLineEdit()
         self.entry.setObjectName("aura-pide")  # what he asks her: never one of her settings (interfaz)
-        self.entry.setPlaceholderText(tr("Pídele algo a Aura"))
+        self.entry.setPlaceholderText(tr("Pídele algo a Artemis"))
         self.entry.setFrame(False)
         self.entry.returnPressed.connect(self._submit)
         self.entry.installEventFilter(self)
@@ -271,7 +271,7 @@ class Popover(QWidget):
         mon, ml = box(False, 8)
         mt, mtl = box(True, 0)
         mtl.addWidget(label("Escucharme en tiempo real", "ff-label"))
-        mtl.addWidget(label("Prueba de micrófono: Aura no responde mientras tanto. Usa audífonos.", "ff-caption",
+        mtl.addWidget(label("Prueba de micrófono: Artemis no responde mientras tanto. Usa audífonos.", "ff-caption",
                             wrap=True))
         self.monitor_switch = Interruptor(False)
         self.monitor_switch.setAccessibleName("Escucharme en tiempo real")
@@ -679,12 +679,12 @@ class Popover(QWidget):
                 w.deleteLater()
 
     def set_feed(self, items: list[dict]) -> None:
-        """The conversation, newest first: what you said to her (Tú), what she said (Aura) and what she did
+        """The conversation, newest first: what you said to her (Tú), what she said (Artemis) and what she did
         not take (Omitido, dim, the reason in the tooltip). Each speaker has its own coloured tag."""
         self._clear_rows()
         self.recent_box.setVisible(bool(items))
         now = time.time()
-        tags = {"tu": tr("Tú"), "aura": "Aura", "omit": tr("Omitido")}
+        tags = {"tu": tr("Tú"), "aura": "Artemis", "omit": tr("Omitido")}
         for it in items[:8]:
             who = it.get("who", "tu")
             row, rl = box(False, 8)

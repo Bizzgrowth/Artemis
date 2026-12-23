@@ -92,7 +92,7 @@ def test_correction_then_success_is_a_lesson():
 
 
 def test_mejoras_api_and_order():
-    mid = memory.remember("Para «el micrófono no responde»: reiniciar Aura no basta; hay que soltar el dispositivo "
+    mid = memory.remember("Para «el micrófono no responde»: reiniciar Artemis no basta; hay que soltar el dispositivo "
                           "de audio antes de abrirlo otra vez", "leccion", source="mejora:7",
                           data={"why": "el driver lo retiene"})
     mid2 = memory.remember("El micrófono del usuario es un Shure MV7", "fact", source="usuario")

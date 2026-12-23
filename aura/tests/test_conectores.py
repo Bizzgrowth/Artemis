@@ -3,7 +3,7 @@
 list/call (JSON and SSE, pages, session), a pasted key, the Obsidian folder, the keychain round trip, the approval
 categories of risky actions and the engine tool's size. No real account, no browser, no network beyond 127.0.0.1:
 one fake server plays the authorization server, the MCP server and the REST APIs; the «browser» is a function that
-fetches the consent URL (the fake consents at once and redirects to Aura's loopback page).
+fetches the consent URL (the fake consents at once and redirects to Artemis's loopback page).
 
 Run: .venv\\Scripts\\python.exe aura\\tests\\test_conectores.py   (Linux: python3 aura/tests/test_conectores.py)
 """
@@ -306,7 +306,7 @@ nucleo.BASE_PRUEBAS.update({"https://accounts.google.com": B, "https://oauth2.go
 
 
 def navegador(url: str) -> None:
-    """The user's browser, headless: open the consent URL; the fake consents and redirects to Aura's loopback."""
+    """The user's browser, headless: open the consent URL; the fake consents and redirects to Artemis's loopback."""
     try:
         with urllib.request.urlopen(url, timeout=10) as r:
             navegador.ultima = r.read().decode("utf-8", "replace")
@@ -553,7 +553,7 @@ def test_render_clave():
 def test_obsidian():
     v = Path(TMP.name) / "boveda obsidian"
     (v / "Proyectos").mkdir(parents=True)
-    (v / "Proyectos" / "Aura.md").write_text("Ideas para Aura\nconectores por API\n", "utf-8")
+    (v / "Proyectos" / "Artemis.md").write_text("Ideas para Aura\nconectores por API\n", "utf-8")
     (v / ".obsidian").mkdir()
     (v / ".obsidian" / "secreto.md").write_text("no", "utf-8")
     nucleo.conectar("obsidian", carpeta=str(v))
@@ -594,7 +594,7 @@ def test_boveda_sistema():
             boveda._sec_borrar(nombre)
         check("secret service: deleted", boveda._sec_leer(nombre) is None)
     else:
-        print("  (sin Secret Service en este sistema: Aura usa el archivo cifrado; probado abajo)")
+        print("  (sin Secret Service en este sistema: Artemis usa el archivo cifrado; probado abajo)")
     # the encrypted file (forced in this test run)
     boveda.guardar(nombre, largo)
     check("file vault: round trip", boveda.leer(nombre) == largo)

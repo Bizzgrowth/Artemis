@@ -16,7 +16,7 @@ import threading
 from .red import ErrorConector, abrir_stream
 
 VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26")
-CLIENTE = {"name": "Aura", "title": "Aura (BizzGrowth)", "version": "1.4.0"}
+CLIENTE = {"name": "Artemis", "title": "Artemis (BizzGrowth)", "version": "1.4.0"}
 
 
 class NecesitaPermiso(ErrorConector):

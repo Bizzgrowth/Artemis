@@ -1,4 +1,4 @@
-// Aura browser bridge: background (service worker on Chromium, event page on Firefox). One source for every browser:
+// Artemis browser bridge: background (service worker on Chromium, event page on Firefox). One source for every browser:
 // aura/browser_build.py makes dist/chromium and dist/firefox from these files.
 // Native host <-> commands. No debugger, no eval of model code.
 const B = (typeof browser !== "undefined" && browser.runtime) ? browser : chrome;  // browser.* / chrome.* shim
@@ -38,7 +38,7 @@ const ICONS = off => Object.fromEntries([16, 32, 48, 128].map(n => [n, "icons/" 
 function paint() {
   try {
     B.action.setIcon({ path: ICONS(!st.aura) });
-    B.action.setTitle({ title: st.aura ? "Aura navegador: conectada a Aura" : "Aura navegador: Aura no está abierta" });
+    B.action.setTitle({ title: st.aura ? "Artemis navegador: conectada a Artemis" : "Artemis navegador: Artemis no está abierta" });
   } catch (e) { /* no action API */ }
 }
 B.runtime.onMessage.addListener((m, sender, send) => {
@@ -61,7 +61,7 @@ async function onMsg(m) {
   try {
     const data = await run(m.cmd, m.args || {}), tid = data && !Array.isArray(data) ? (data.tab === undefined ? data.id : data.tab) : undefined;
     if (data && typeof data === "object") delete data._ahora;
-    if (tid !== undefined && data.inc === undefined) data.inc = !!((await B.tabs.get(Number(tid)).catch(() => null)) || {}).incognito;  // Aura keeps nothing of a private tab
+    if (tid !== undefined && data.inc === undefined) data.inc = !!((await B.tabs.get(Number(tid)).catch(() => null)) || {}).incognito;  // Artemis keeps nothing of a private tab
     out = { id: m.id, ok: true, data };
   }
   catch (e) { out = { id: m.id, ok: false, error: String((e && e.message) || e) }; }
@@ -422,8 +422,8 @@ const alias = new Map();  // host asked -> host it led to (gmail.com -> mail.goo
 // ---- never answer before the page is ready: status complete + DOM quiet (content.js settle), at most 7 s
 const navAt = {};  // tabId -> last time the tab started loading / changed url
 let lately = {};  // the last tab opened {id, url, led, t}: the very same request again (a retry) goes back to it
-const mine = new Set();  // tabs Aura opened (she may reuse those for the same kind of page)
-const docOf = {};  // tabId -> the page document whose element numbers Aura holds (content.js DOC of the last reply)
+const mine = new Set();  // tabs Artemis opened (she may reuse those for the same kind of page)
+const docOf = {};  // tabId -> the page document whose element numbers Artemis holds (content.js DOC of the last reply)
 const born = [];   // [{id, t}] tabs created lately (a click that opens one says which)
 let made = 0, dlAt = 0;  // last time a tab was created / a download started (by anything)
 try { B.tabs.onCreated.addListener(t => { made = Date.now(); born.push({ id: t.id, t: made }); if (born.length > 20) born.shift(); }); } catch (e) { /* ignore */ }
@@ -678,7 +678,7 @@ async function waitDownload(id, ms, leave) {
   throw new Error("la descarga tardó demasiado");
 }
 
-// The page's own alert/confirm/prompt and window.open, only while Aura acts on it (6 s): an alert is accepted and
+// The page's own alert/confirm/prompt and window.open, only while Artemis acts on it (6 s): an alert is accepted and
 // reported, a confirm/prompt gets the answer she was told (dialogo=) or Cancel, a pop-up the browser would block (a
 // synthetic click is no user gesture) is reported so the browser opens it as a tab. Runs in the page's world; outside
 // that window the page's functions behave as always (he never loses his own dialogs).
@@ -715,14 +715,14 @@ async function arm(t, a) {
   try { await B.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: hookPage, args: [String(a.dialogo || ""), 6000] }); }
   catch (e) { /* internal page, or no MAIN world here: nothing to hook */ }
 }
-// a download that a click started: wait for it to finish (or say how far it got), the file is checked by Aura
+// a download that a click started: wait for it to finish (or say how far it got), the file is checked by Artemis
 async function lastDownload(since, ms) {
   const [it] = await B.downloads.search({ orderBy: ["-startTime"], limit: 1 });
   if (!it || new Date(it.startTime).getTime() < since - 1000) return null;
   try { return await waitDownload(it.id, ms); }
   catch (e) { const [x] = await B.downloads.search({ id: it.id }); return { ...(x || it), _err: String(e.message || e) }; }
 }
-// subir: the file arrives from Aura in pieces (a native message from the host is at most 1 MB)
+// subir: the file arrives from Artemis in pieces (a native message from the host is at most 1 MB)
 const uploads = {};
 
 async function run(cmd, a) {
@@ -807,7 +807,7 @@ async function run(cmd, a) {
         if (same.length > 1 && want === key) same.sort((x, y) => (host(y.url) === want) - (host(x.url) === want));
         if (same.length) {
           // never take over a tab that shows something else (a search replaced the video he was
-          // watching): its exact page, or a quiet tab on the site's home, or a quiet one Aura opened on that kind of
+          // watching): its exact page, or a quiet tab on the site's home, or a quiet one Artemis opened on that kind of
           // page; otherwise a new tab
           const path = u => { try { return new URL(u).pathname; } catch (e) { return ""; } };
           const free = x => !x.audible && (!specific(x.url) || (mine.has(x.id) && path(x.url) === path(url)));
@@ -965,7 +965,7 @@ async function run(cmd, a) {
       if (wait) {
         const rd = await ready(t.id, t0, false, 7000, cmd === "click" || cmd === "landed" ? 50 : 350);
         const out = { ...done(r, rd, r.text, true), tab: t.id };
-        if (rd.dl) {  // the click started a download: its file, finished (Aura checks it on disk)
+        if (rd.dl) {  // the click started a download: its file, finished (Artemis checks it on disk)
           const it = await lastDownload(t0, 15000);
           if (it && it.state === "complete") { out.text += " | descargado: " + it.filename + " (" + kb(it.fileSize || it.totalBytes) + ")"; out.path = it.filename; }
           else if (it) out.text += " | descarga sin terminar: " + (it.filename || it.url || "") + (it._err ? " (" + it._err + ")" : "");

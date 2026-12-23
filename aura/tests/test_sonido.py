@@ -245,7 +245,7 @@ def navegadores():
     try:
         tb.wait_hosts(ab, {KIND})
         time.sleep(1)
-        from gi.repository import Gtk  # the windows are only seen changing with the main loop running, as in Aura
+        from gi.repository import Gtk  # the windows are only seen changing with the main loop running, as in Artemis
 
         def run():
             try:

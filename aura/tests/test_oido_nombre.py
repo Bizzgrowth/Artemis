@@ -26,17 +26,17 @@ def check(name, ok, info=""):
 
 
 # ------------------------------------------------------------------ her name by sound (no word lists)
-for t in ("Aura", "Oye Aura.", "Hola, Laura.", "Eh, hola, Aura"):
+for t in ("Artemis", "Oye Artemis.", "Hola, Laura.", "Eh, hola, Artemis"):
     check(f"lone name: {t!r}", voice.only_her_name(t))
-for t in ("Aura, abre YouTube", "Ahora vamos a comer", "hola o", "Hola, ¿qué tal?", "Laurita ven"):
+for t in ("Artemis, abre YouTube", "Ahora vamos a comer", "hola o", "Hola, ¿qué tal?", "Laurita ven"):
     check(f"not a lone name: {t!r}", not voice.only_her_name(t))
-check("«Eh, oye, Aura, ¿conoces…?» opens with her name",
-      voice.opener_sounds_like_aura("Eh, oye, Aura, ¿conoces Netflix?") > 0)
+check("«Eh, oye, Artemis, ¿conoces…?» opens with her name",
+      voice.opener_sounds_like_aura("Eh, oye, Artemis, ¿conoces Netflix?") > 0)
 check("«Auda, vamos a Netflix» opens with her name", voice.opener_sounds_like_aura("Auda, vamos a Netflix") == 4)
-check("a long first word is not an opener", voice.opener_sounds_like_aura("Buenísimo, Aura") == -1)
+check("a long first word is not an opener", voice.opener_sounds_like_aura("Buenísimo, Artemis") == -1)
 check("for_aura sees «Auda, …» (cloud cost gate)", voice.for_aura("Auda, vamos a Netflix", ""))
-check("the cloud saying only «Aura» is never an invention",
-      not voice.is_stt_hallucination("Aura.", "", "Aura, Brave"))
+check("the cloud saying only «Artemis» is never an invention",
+      not voice.is_stt_hallucination("Artemis.", "", "Artemis, Brave"))
 
 # ------------------------------------------------------------------ the ear: short idle phrases go to the cloud
 try:
@@ -45,23 +45,23 @@ except ImportError as exc:
     print("skip the ear's part (no numpy here):", exc)
 else:
     c = ear_worker.idle_short_check
-    check("«Hola, o.» (Canary's «Hola, Aura») is confirmed", c("Hola, o.", 4))
+    check("«Hola, o.» (Canary's «Hola, Artemis») is confirmed", c("Hola, o.", 4))
     check("no words at all is confirmed", c("", 4))
     check("a long sentence is not", not c("y luego le dije que no era para tanto la verdad", 4))
-    check("already named: Canary's text is enough", not c("Hola, Aura.", 4))
+    check("already named: Canary's text is enough", not c("Hola, Artemis.", 4))
     check("0 turns it off", not c("Hola, o.", 0))
 
-# ------------------------------------------------------------------ the model sees what he said without «Aura»
+# ------------------------------------------------------------------ the model sees what he said without «Artemis»
 import store  # noqa: E402
 import engine  # noqa: E402
 
 store.event("utterance", {"text": "el informe está en la carpeta azul", "for_aura": False,
-                          "why": "libre y no dirigido a Aura"}, "el informe está en la carpeta azul")
+                          "why": "libre y no dirigido a Artemis"}, "el informe está en la carpeta azul")
 store.event("utterance", {"text": "Ábreme la ventana por 17", "for_aura": False,
                           "why": "alucinación: solo la nube oyó palabras"}, "Ábreme la ventana por 17")
 store.event("utterance", {"text": "Por qué tengo", "for_aura": False, "why": "eco: sonaba ella"}, "Por qué tengo")
 store.event("utterance", {"text": "", "for_aura": False, "why": "sin palabras"}, "(sonido sin palabras · 1.2 s)")
-store.event("utterance", {"text": "Aura, ¿qué te dije?", "for_aura": True, "why": "named"}, "Aura, ¿qué te dije?")
+store.event("utterance", {"text": "Artemis, ¿qué te dije?", "for_aura": True, "why": "named"}, "Artemis, ¿qué te dije?")
 try:
     store.flush(2)
 except Exception:  # noqa: BLE001

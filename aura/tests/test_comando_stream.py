@@ -43,7 +43,7 @@ r = desktop.comando({"comando": "sleep 5", "timeout": 1}, confirm=lambda s: True
 check("timeout", not r["ok"] and "Tardó más de 1 s" in r["text"], r["text"][:60])
 check("not a hands tool", desktop.tool_class("comando", {"comando": "ffmpeg -i a b"}) != "hands")
 
-# A command never sees Aura's keys, never waits on a pager or a prompt, and sudo asks with the system's own dialog
+# A command never sees Artemis's keys, never waits on a pager or a prompt, and sudo asks with the system's own dialog
 # (sudo -A + SUDO_ASKPASS). A fake zenity and a fake sudo (first in PATH): no real password prompt, no display.
 import os  # noqa: E402
 import shutil  # noqa: E402

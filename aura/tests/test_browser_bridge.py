@@ -35,7 +35,7 @@ MARIONETTE = int(os.environ.get("AURA_TEST_MARIONETTE", 2899))
 SHARED = [""]  # socket folder shared by several browsers (the two-browsers class)
 LAT: dict[str, dict[str, list[float]]] = {}
 
-INDEX = """<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Aura test</title></head>
+INDEX = """<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Artemis test</title></head>
 <body style="font-family:sans-serif">
 <h1>Pagina de prueba</h1>
 <div id="notice" style="position:fixed;bottom:0;left:0;right:0;background:#eee;padding:8px;z-index:5">
@@ -335,7 +335,7 @@ def chromium_launch(kind, exe):
     (prof / "Default").mkdir(parents=True)
     (prof / "Default" / "Preferences").write_text(json.dumps(
         {"download": {"default_directory": str(dl), "prompt_for_download": False}, "savefile": {"default_directory": str(dl)},
-         "extensions": {"ui": {"developer_mode": True}}}))  # as for anyone who loaded Aura's unpacked extension
+         "extensions": {"ui": {"developer_mode": True}}}))  # as for anyone who loaded Artemis's unpacked extension
     flags = [f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--no-sandbox",
              "--password-store=basic", "--disable-gpu", "--host-resolver-rules=MAP *.aura.test 127.0.0.1,MAP *.otro.test 127.0.0.1", "about:blank"]
     if kind == "brave":
@@ -514,7 +514,7 @@ class Base(unittest.TestCase):
     # ------------------------------------------------------------ scenarios (alphabetical order is the story)
     def test_01_tabs_open_activate_close(self):
         tabs = self.nav(accion="pestanas")
-        self.assertIn("Aura test", tabs)
+        self.assertIn("Artemis test", tabs)
         self.assertRegex(tabs, rf"(?m)^{self.KINDS[0]}:\d+ ")  # tabs are labelled by browser
         for p in (2, 3):
             self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/page{p}.html", nueva="si")
@@ -667,7 +667,7 @@ class Base(unittest.TestCase):
         card = self.n_of(d, "From")
         r = self.nav(accion="pulsar", n=card)
         self.assertIn("dialogo abierto", r)  # the reply already says a dialog appeared
-        # Aura clicks the title again with the old number (no new read): refused, the dialog's buttons are the hint
+        # Artemis clicks the title again with the old number (no new read): refused, the dialog's buttons are the hint
         r = self.ab.navegador({"accion": "pulsar", "n": card})
         self.assertFalse(r["ok"], r)
         self.assertIn("Reanudar", r["text"])
@@ -713,7 +713,7 @@ class Base(unittest.TestCase):
         self.assertIn("Pagina 2", r)
         self.assertIn("contenido 2", self.nav(accion="leer"))
         self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/index.html")  # same site: reuse + navigate back
-        self.assertIn("Aura test", self.nav(accion="leer"))
+        self.assertIn("Artemis test", self.nav(accion="leer"))
 
     def test_15_reuse_tab_of_same_site(self):
         def count():
@@ -1037,7 +1037,7 @@ class Base(unittest.TestCase):
         for x in ("4242424242424242", "551177", "Clave-1x"):
             self.assertNotIn(x, d)
         self.assertIn('="Cali"', d)
-        self.assertRegex(d, r'(?m)^\d+ input:password "Clave" \[pw\] =\(oculto\)$')  # facts before the value: Aura reads them
+        self.assertRegex(d, r'(?m)^\d+ input:password "Clave" \[pw\] =\(oculto\)$')  # facts before the value: Artemis reads them
         self.nav(accion="abrir", url=u + "tarde.html", nueva="no", tab=tab)
         r = self.nav(accion="pulsar", en="Pagina 3")
         self.assertIn("cambió", r)

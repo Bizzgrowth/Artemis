@@ -1,7 +1,7 @@
 """What the PC plays, as the echo canceller's reference (Windows): WASAPI loopback, 16 kHz mono s16le.
 
     proceso  only the audio of one process tree (Windows 10 2004+, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK):
-             Aura's own voice, like the Linux canceller whose reference is only Aura's sink (aura_out). Music and
+             Artemis's own voice, like the Linux canceller whose reference is only Artemis's sink (aura_out). Music and
              videos stay out of the reference: with them always in it WebRTC treats every moment as double talk
              and suppresses his voice too (Linux, 20/12).
     todo     everything on the default speaker (Ajustes «Quitar también la música y los vídeos del PC»).
@@ -164,11 +164,11 @@ def _client_process(pid: int) -> IAudioClient:
     fn(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, byref(IAudioClient._iid_), ctypes.cast(byref(pv), c_void_p),
        ctypes.cast(handler, c_void_p), byref(raw_op))
     if not done.event.wait(5):
-        raise OSError("la captura del audio de Aura no se activó")
+        raise OSError("la captura del audio de Artemis no se activó")
     op = ctypes.cast(raw_op, POINTER(IActivateAudioInterfaceAsyncOperation))
     hr, iface = op.GetActivateResult()
     if hr < 0:
-        raise OSError(f"la captura del audio de Aura falló (0x{hr & 0xFFFFFFFF:08X})")
+        raise OSError(f"la captura del audio de Artemis falló (0x{hr & 0xFFFFFFFF:08X})")
     return iface.QueryInterface(IAudioClient)
 
 

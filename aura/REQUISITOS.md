@@ -1,9 +1,9 @@
-# Requisitos de Aura
+# Requisitos de Artemis
 
 Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = hecho pero sin probar en uso real.
 
 ## Identidad y aspecto
-- [x] Se llama **Aura** (no Nova ni Bizzy). Responde a «Aura» (y a «Ura», como a veces lo transcribe).
+- [x] Se llama **Artemis** (no Nova ni Bizzy). Responde a «Artemis» (y a «Ura», como a veces lo transcribe).
 - [x] Sabe que es de BizzGrowth y quién la programa (datos en perfil.json, nunca en el código).
 - [~] Colores azul claro y fríos, tema claro, nada oscuro ni naranja (icono de bandeja y de app incluidos).
 - [x] Habla español, breve y natural.
@@ -12,14 +12,14 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [x] Micrófono siempre abierto; despierta con su nombre.
 - [x] Transcripción local y gratis (Canary 180M).
 - [~] Ruido: toses, golpes, teclado no deben cortar ni mandarse (Silero VAD + supresión de ruido WebRTC de PipeWire).
-- [~] Si el usuario habla mientras Aura habla: ella baja el volumen al instante y se apaga con un fundido corto
+- [~] Si el usuario habla mientras Artemis habla: ella baja el volumen al instante y se apaga con un fundido corto
       solo si es voz de verdad (no una tos). Nunca se mezcla lo que él dice con lo que ella dice (eco cancelado).
-- [~] Una frase con pausas no se parte: los pedazos se juntan, también si Aura ya había empezado (respaldo del
+- [~] Una frase con pausas no se parte: los pedazos se juntan, también si Artemis ya había empezado (respaldo del
       motor: otro pedazo en ≤1,5 s, si ella aún no habló ni actuó, anula lo primero y manda los dos juntos).
 - [~] La respuesta va a la voz en UN bloque (una petición, un acento) si cabe en ~250 caracteres; si es más larga,
       dos como mucho. Los pasos intermedios solo se ven (una línea de estado si tarda más de 8 s sin decir nada).
 - [~] Lo que dice se ve mientras habla (borrador local, gris y en cursiva, sin coste); si algo largo se descarta
-      poco después de una conversación, se ve «no me dijiste «Aura»». La ventana para seguir sin decir «Aura» son
+      poco después de una conversación, se ve «no me dijiste «Artemis»». La ventana para seguir sin decir «Artemis» son
       20 s (ajuste followup_s) desde que TERMINA su voz.
 - [~] Cada turno de voz deja un evento «latency» (fin de habla → texto → ruta → primer token → primer audio).
 - [~] Un vídeo o la tele nunca se vuelven tareas: si un reproductor (MPRIS) está en «Playing», solo cuenta lo que
@@ -39,9 +39,9 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       en Windows hacen lo que dicen o dicen que no aplican; la cancelación de eco avisa si no arrancó.
 - [~] Oído 1.6.0 (de la copia de Linux 1.0.10–1.0.12, en Linux y Windows): solo despierta con su nombre
       (interruptor), ventana de seguimiento encadenada que cuenta desde que él EMPIEZA a hablar (15 s si ella
-      preguntó), «Aura» sola → «¿Sí?», su nombre mientras habla la calla, «Auda/Ahora, …» cuenta si es una orden
-      (por significado), nunca «Aura»→«Laura», frases cortas y tramos sin palabras confirmados con la nube sin
-      conversación abierta, lo dicho sin «Aura» en 2 min como contexto, anillo/destello verde en el puntero (Qt y
+      preguntó), «Artemis» sola → «¿Sí?», su nombre mientras habla la calla, «Auda/Ahora, …» cuenta si es una orden
+      (por significado), nunca «Artemis»→«Laura», frases cortas y tramos sin palabras confirmados con la nube sin
+      conversación abierta, lo dicho sin «Artemis» en 2 min como contexto, anillo/destello verde en el puntero (Qt y
       GTK). Probado con tests (Windows; en WSL lo que no necesita el clasificador). Falta probarlo en vivo.
 - [~] Supresor DeepFilterNet + puerta de ruido: Linux en PipeWire (LADSPA, encendido); Windows dentro del oído
       (DeepFilterNet3 ONNX oficial, en tiempo real) pero APAGADO de serie: con sus turnos de Windows el transcriptor
@@ -73,7 +73,7 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       test_boveda_qt, test_formularios_windows (Edge InPrivate + app Qt), test_navegador_windows, y en WSL con Chrome
       test_boveda_navegador y test_incognito. Falta probarla en su escritorio con una cuenta suya.
 - [~] Comandos que nunca esperan un teclado (paginador, «[S/n]», git/GCM pidiendo contraseña) y nunca ven las claves
-      de Aura, en Linux y Windows; sudo en Linux por la ventana de contraseña del sistema (askpass), Windows por UAC.
+      de Artemis, en Linux y Windows; sudo en Linux por la ventana de contraseña del sistema (askpass), Windows por UAC.
       (test_comando_stream y test_comando_rutina en WSL con sudo y zenity falsos; test_comando_windows. Sin probar un
       sudo real en el Mint.)
 
@@ -87,8 +87,8 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       lee, sin manos, comandos que cambien algo, instalaciones ni aprobaciones; su respuesta vuelve por el canal.
 
 ## Auto-mejora
-- [~] Aura puede ver sus fallos, errores y su código (aura_diagnostico).
-- [~] Aura puede proponer arreglos y mandarlos a Claude Code (mejora, accion=iniciar), que la edita y la reinicia.
+- [~] Artemis puede ver sus fallos, errores y su código (aura_diagnostico).
+- [~] Artemis puede proponer arreglos y mandarlos a Claude Code (mejora, accion=iniciar), que la edita y la reinicia.
 - [~] No se manda a automejorar (ni lo anuncia) mientras le hablan o graban, y si una mejora está en marcha no dice que no se modifica sola.
 - [~] Solo gasta una mejora en correcciones de verdad y del código que corre ahora: no cuenta el paso siguiente, ni
       «no, ya está bien», ni dos veces la misma, ni lo de versiones anteriores (probado con los eventos reales del 20/12).
@@ -236,14 +236,14 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
              ventanas 7,1 / 8,6 ms (antes 9 / 29 ms); vigía: 0 bloqueos > 100 ms. Arreglado de paso: en Linux la lista
              se quedaba sin las apps instaladas. Falta medirlo en su Mint (allí gdbus a Cinnamon sí tarda).
        - [~] Comandos de fondo como rutinas: un comando corre desde el principio como trabajo del reactor de rutinas
-             (tipo «fondo»), así que pasado fondo_s sigue tal cual y un reinicio de Aura lo retoma; «para» lo detiene y
-             el aviso de fin/fallo es el de siempre (también si terminó con Aura cerrada). Windows, todos los comandos
-             (20/12): el PowerShell caliente y su anfitrión ya no son hijos de Aura (un lanzador que sale al momento:
+             (tipo «fondo»), así que pasado fondo_s sigue tal cual y un reinicio de Artemis lo retoma; «para» lo detiene y
+             el aviso de fin/fallo es el de siempre (también si terminó con Artemis cerrada). Windows, todos los comandos
+             (20/12): el PowerShell caliente y su anfitrión ya no son hijos de Artemis (un lanzador que sale al momento:
              `taskkill /T` de arrancar.py no los alcanza; antes se llevaba hasta los de rutinas_worker), el anfitrión
-             escribe el registro de cada comando al entregarlo y, si Aura falta, su salida, su código y el tiempo
+             escribe el registro de cada comando al entregarlo y, si Artemis falta, su salida, su código y el tiempo
              máximo (que cuenta desde que PowerShell puede ejecutarlo); al arrancar, rutinas adopta esos registros y el
              motor los tiene antes de que init() vuelva. Órdenes cortas igual de rápidas (~8–10 ms en caliente).
-             test_comando_reinicio_windows (Aura hija real matada con taskkill /T como arrancar.py, comando con el
+             test_comando_reinicio_windows (Artemis hija real matada con taskkill /T como arrancar.py, comando con el
              timeout normal: resultado «listo» tras reiniciar, «para» tras reiniciar y en la sesión, rutinas_worker)
              5/5 seguidas con la CPU al 25–100 %; test_comando_rutina en Linux. Falta un reinicio real de la app.
 5. [~] Permisos de administrador por el camino oficial (UAC / pkexec) y los 3 modos como único filtro de riesgo.
@@ -300,7 +300,7 @@ siempre disponible; identidad y comportamiento firmes; aprender de cada error.
 Su Linux sigue con la copia vieja (linux-ui, versiones 1.0.8–1.0.12 del 20/12, hechas allí por otras sesiones de
 Claude) que no está aquí. Se pasa todo, para Linux y Windows, cada frente en su worktree (Aura-wt/<frente>):
 - [x] Micrófono y oído (21/12, 0da376e; falta probarlo en vivo): DeepFilterNet + puerta de ruido (Windows por ONNX), solo despierta con su nombre, seguimiento
-      encadenado, «Aura» suelto → «¿Sí?», nombre mientras habla la calla, Aura≠Laura, frases cortas confirmadas, Omitido,
+      encadenado, «Artemis» suelto → «¿Sí?», nombre mientras habla la calla, Artemis≠Laura, frases cortas confirmadas, Omitido,
       voz que no se pierde, anillo verde del puntero. (port-oido)
 - [x] Bóveda de cuentas y tarjetas (21/12, a15e307), extensión 1.2.5/1.2.6, sudo con ventana del sistema, comandos que nunca esperan
       teclado ni ven las claves, incógnito. (port-boveda)
@@ -310,7 +310,7 @@ Claude) que no está aquí. Se pasa todo, para Linux y Windows, cada frente en s
 - [ ] Después: migrar su Linux a este repo (scratch migrar_linux.sh) para que haya una sola copia.
 
 ## Conectores (20/12) — conectar en 1 a 3 clics
-Lo que pidió: que Aura use los servicios por su API, no por el navegador (revisar Gmail por el navegador es lento y
+Lo que pidió: que Artemis use los servicios por su API, no por el navegador (revisar Gmail por el navegador es lento y
 torpe): Google (Gmail, Calendar, Drive, Contactos, Tasks, Docs/Sheets…), Outlook/Microsoft 365, GitHub, Azure,
 Vercel, Render, Notion, Obsidian y muchos más; los mismos que tiene Claude (Gmail, Calendar, Drive, Notion, Canva,
 Figma, Miro, Lucid, Shopify, Typeform, Vercel, Hostinger, Stripe, Atlassian, Slack, Linear, Microsoft 365…). El
@@ -328,11 +328,11 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       calendario, correos sin leer y notificaciones de GitHub por voz, 2 llamadas y ~3 s cada una, 0,0005 USD)
 - [~] Ajustes → Conectores: un botón por servicio, estado, desconectar. (test_conectores_ajustes, Qt sin pantalla)
 - [ ] Probar cada conector con una cuenta real cuando Jonathan conecte la suya; sin eso queda [~].
-- [x] Google con cuenta real (20/12): app OAuth «Aura» en el proyecto BidStimate de solopvppro@gmail.com (modo
-      Prueba, usuario de prueba solopvppro; 7 APIs habilitadas; 10 permisos declarados; cliente «Aura escritorio»).
+- [x] Google con cuenta real (20/12): app OAuth «Artemis» en el proyecto BidStimate de solopvppro@gmail.com (modo
+      Prueba, usuario de prueba solopvppro; 7 APIs habilitadas; 10 permisos declarados; cliente «Artemis escritorio»).
       client_id y secreto solo en %APPDATA%\Aura\conectores_clientes.json de su PC (nunca en el repo). Validado:
       Calendar próximos, Gmail buscar, Drive buscar, Contactos buscar, Tasks listas, Docs leer, Sheets leer.
-      Fallo hallado y corregido: Google muestra una casilla por servicio; sin marcarla Aura decía «conectado» y
+      Fallo hallado y corregido: Google muestra una casilla por servicio; sin marcarla Artemis decía «conectado» y
       todo daba 403. Ahora compara lo concedido con lo pedido y lo dice (test_conectores_permisos).
       Falta para el público: marca (logo, inicio y política en bizzgrowth.com, dominio verificado), revisión de
       Google (sensibles) y CASA (Gmail/Drive completos); el secreto de escritorio tendría que ir en el instalador.
@@ -347,19 +347,19 @@ usuario solo pulsa «Conectar» y aprueba en la página del servicio. Lista comp
       registrada, pero la Web API exige Premium al dueño (cuenta ncrgr). Atlassian: el sitio de Dayanne pide que su
       administrador autorice «Atlassian MCP». Stripe y PayPal: piden la contraseña de Jonathan (Stripe creó una cuenta
       vacía acct_1Uox4BFrod2rxqce al entrar con Google).
-- [x] GitHub con cuenta real (20/12): OAuth App «Aura» de la organización Bizzgrowth, Device Flow, client_id público
+- [x] GitHub con cuenta real (20/12): OAuth App «Artemis» de la organización Bizzgrowth, Device Flow, client_id público
       Ov23liR6eyFYGZw4bzN8 en catalogo.json (sin secreto). Validado con ldikay99: repos y notificaciones.
 - [~] Códigos por correo (pedido de Jonathan, 20/12): con Gmail/Outlook conectado, cuando una vinculación o un inicio
-      de sesión pide un código enviado por correo, Aura lo busca ella misma (solo el correo de ese servicio, de los
+      de sesión pide un código enviado por correo, Artemis lo busca ella misma (solo el correo de ese servicio, de los
       últimos minutos, durante una tarea que el usuario pidió), lo escribe y sigue; nunca lo dice en voz alta ni lo
       reenvía. Probado a mano el 20/12 con Vercel (2 códigos leídos con el conector de Gmail; Vercel conectado y
       validado: proyectos y despliegues). Hecho 20/12: acción «codigo» en Gmail/Outlook (solo devuelve el código, enmascarado «••••••» en registros,
       memoria, recetas y respuestas; real: código de Vercel encontrado). Falta verlo usado solo en una vinculación real.
-- [x] Notion con cuenta real (20/12): MCP oficial; Aura entró con el código de correo que leyó de Gmail; búsqueda OK.
+- [x] Notion con cuenta real (20/12): MCP oficial; Artemis entró con el código de correo que leyó de Gmail; búsqueda OK.
 - [~] Los 9 sin vía (20/12): Asana, HubSpot y Figma con clave (hechos, sin cuenta real); Shopify tiene el CIMD
       publicado y espera acceso de socio de Shopify; Spotify espera registrar su app (client_id); Slack y Zoom piden app revisada
       (Marketplace / App Review); Box sin vía sin secreto; Keep sin API para cuentas personales.
-- [x] Vercel con cuenta real (20/12): clave «Aura» de 1 año, todos los proyectos; proyectos y despliegues leídos.
+- [x] Vercel con cuenta real (20/12): clave «Artemis» de 1 año, todos los proyectos; proyectos y despliegues leídos.
 - [x] Web pública en GitHub Pages (20/12, rama main /docs): https://bizzgrowth.github.io/Aura/ (inicio), privacidad.html
       (Uso Limitado de Google), terminos.html y el CIMD cliente.json (application/json) = cimd_url; todo HTTP 200.
       Falta: verificar bizzgrowth.github.io en Search Console para la marca de Google; Shopify responde

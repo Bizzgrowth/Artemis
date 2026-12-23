@@ -292,7 +292,7 @@ try:
     p = TMP / "conf/projects/-x"
     p.mkdir(parents=True)
     (p / "suya.jsonl").write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in (
-        {"type": "user", "message": {"role": "user", "content": "que Aura escuche mejor"}},
+        {"type": "user", "message": {"role": "user", "content": "que Artemis escuche mejor"}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "Listo, cambié el filtro."}]}},
         {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "x"}]}},
         {"type": "user", "isMeta": True, "message": {"role": "user", "content": "interno"}})), encoding="utf-8")
@@ -302,8 +302,8 @@ try:
         {"pid": os.getpid(), "sessionId": "suya", "cwd": "C:\\Users\\ana\\Cosa", "kind": "interactive", "entrypoint": "cli",
          "status": "idle", "updatedAt": 1, "procStart": str(proc_win.start_time(os.getpid()))}), encoding="utf-8")
     v = st.agente_terminal({"modo": "ver"})["text"]
-    check("what he wrote to his Claude", "que Aura escuche mejor" in v and "cambié el filtro" in v and "suya:" in v, v)
-    check("canal leer tells it too", "que Aura escuche mejor" in canal.t_canal({"accion": "leer"})["text"])
+    check("what he wrote to his Claude", "que Artemis escuche mejor" in v and "cambié el filtro" in v and "suya:" in v, v)
+    check("canal leer tells it too", "que Artemis escuche mejor" in canal.t_canal({"accion": "leer"})["text"])
     # a session file whose pid is another program now (other start time) is not open, and nothing is signalled
     (ses / f"{os.getpid()}.json").write_text(json.dumps(
         {"pid": os.getpid(), "sessionId": "suya", "cwd": "C:\\x", "kind": "interactive", "procStart": "123"}), encoding="utf-8")
@@ -338,7 +338,7 @@ try:
             "end = time.time() + 60\n"
             "while time.time() < end and not os.path.exists(sys.argv[3]): time.sleep(0.2)\n", encoding="utf-8")
         for como in ("conhost", "wt") if shutil.which("wt.exe") else ("conhost",):
-            titulo, fpid, ffin = f"✳ Prueba de Aura {como} {os.getpid()}", TMP / f"pid-{como}", TMP / f"fin-{como}"
+            titulo, fpid, ffin = f"✳ Prueba de Artemis {como} {os.getpid()}", TMP / f"pid-{como}", TMP / f"fin-{como}"
             argv = [PY, str(TMP / "suya.py"), titulo, str(fpid), str(ffin)]
             abiertos.append(_popen(["conhost.exe", *argv] if como == "conhost" else ["wt.exe", "-w", "new", "-d", str(TMP), *argv],
                                    cwd=str(TMP)))

@@ -1,4 +1,4 @@
-"""Render Aura's menu (Popover) and Ajustes window on a VIRTUAL display and report layout problems.
+"""Render Artemis's menu (Popover) and Ajustes window on a VIRTUAL display and report layout problems.
 
     DISPLAY=:91 /usr/bin/python3 aura/tests/ui_snapshots.py <out_dir> [prefix]
 

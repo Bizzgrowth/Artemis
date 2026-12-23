@@ -1,5 +1,5 @@
 """Small things the app asks of the operating system, one function each, for Linux and Windows (macOS later):
-open a file with its app, play a recorded utterance, restart Aura, which players are sounding.
+open a file with its app, play a recorded utterance, restart Artemis, which players are sounding.
 
 Everything here is cheap and never raises: a failure returns False / an empty result.
 """
@@ -44,8 +44,8 @@ def reproducir_wav(path: str, device: str = "") -> bool:
 
 
 def reiniciar() -> bool:
-    """Restart Aura the way the launcher does (checks the code compiles first; keeps the last logs).
-    AURA_NO_REINICIO=1 (tests): nothing is launched, the real Aura is never restarted from a test."""
+    """Restart Artemis the way the launcher does (checks the code compiles first; keeps the last logs).
+    AURA_NO_REINICIO=1 (tests): nothing is launched, the real Artemis is never restarted from a test."""
     if os.environ.get("AURA_NO_REINICIO"):
         return True
     try:
@@ -106,12 +106,12 @@ def _autostart_path() -> Path:
 
 
 def arranque_con_sesion() -> bool:
-    """Does Aura start when the user logs in?"""
+    """Does Artemis start when the user logs in?"""
     return _autostart_path().exists()
 
 
 def fijar_arranque_con_sesion(on: bool) -> bool:
-    """Start Aura at login (or not): a shortcut in the Startup folder on Windows, an XDG autostart entry on Linux.
+    """Start Artemis at login (or not): a shortcut in the Startup folder on Windows, an XDG autostart entry on Linux.
     Returns the state it ended in."""
     p = _autostart_path()
     if not on:
@@ -141,5 +141,5 @@ def crear_acceso(lnk: Path, target: Path, args: str, cwd: Path, icon: Path) -> N
     sh = comtypes.client.CreateObject("WScript.Shell", dynamic=True)
     s = sh.CreateShortcut(str(lnk))
     s.TargetPath, s.Arguments, s.WorkingDirectory = str(target), args, str(cwd)
-    s.IconLocation, s.Description = str(icon), "Aura"
+    s.IconLocation, s.Description = str(icon), "Artemis"
     s.Save()

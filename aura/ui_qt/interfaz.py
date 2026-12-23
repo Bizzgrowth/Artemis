@@ -1,4 +1,4 @@
-"""Aura's own interface as a tool, Qt side (aura_ui.py does it for GTK): she opens her menu or her Ajustes window,
+"""Artemis's own interface as a tool, Qt side (aura_ui.py does it for GTK): she opens her menu or her Ajustes window,
 reads every control in it (with its section, label and current value) and changes them exactly as a click would
 (same handlers, same side effects). Same tool (aura_interfaz), same actions, same texts.
 

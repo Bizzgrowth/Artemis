@@ -1,4 +1,4 @@
-"""Talking to Aura from another computer (remoto.py + ear_worker.Lejos). No real sound, no Chrome Remote Desktop.
+"""Talking to Artemis from another computer (remoto.py + ear_worker.Lejos). No real sound, no Chrome Remote Desktop.
 
 Run: .venv/bin/python aura/tests/test_remoto.py
 """

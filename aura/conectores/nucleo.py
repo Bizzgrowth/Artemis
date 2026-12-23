@@ -2,7 +2,7 @@
 registration, a pasted key, a local folder), disconnecting (revoke + forget), fresh tokens, and calling an action.
 
 Secrets (tokens, keys, registered client ids of MCP servers) live only in the keychain (boveda), one entry per
-account. What is not secret lives in estado.json beside Aura's settings: which services are connected, since when,
+account. What is not secret lives in estado.json beside Artemis's settings: which services are connected, since when,
 the Obsidian folder, and the list of each MCP server's tools (names, one-line descriptions, risk hints) so the
 approval check never needs the network."""
 
@@ -179,8 +179,8 @@ def cliente_oauth(pid: str) -> tuple[str, str]:
 
 
 def importar_clientes(ruta: str) -> str:
-    """Take the client id/secret of BizzGrowth's registered apps from Aura's own file (conectores_clientes.json of
-    another PC) or from Google's download (client_secret_….json: {"installed": {…}}). Merged into Aura's config,
+    """Take the client id/secret of BizzGrowth's registered apps from Artemis's own file (conectores_clientes.json of
+    another PC) or from Google's download (client_secret_….json: {"installed": {…}}). Merged into Artemis's config,
     readable only by the user. Returns what to show; raises ErrorConector with the reason."""
     f = Path(ruta).expanduser()
     try:
@@ -198,7 +198,7 @@ def importar_clientes(ruta: str) -> str:
     elif isinstance(d, dict):
         nuevos = {k: v for k, v in d.items() if isinstance(v, dict) and v.get("client_id") and proveedor(k)}
     if not nuevos:
-        raise ErrorConector("Ese archivo no trae ninguna app que Aura conozca.")
+        raise ErrorConector("Ese archivo no trae ninguna app que Artemis conozca.")
     with _lock:
         dest = _dir() / "conectores_clientes.json"
         try:
@@ -218,7 +218,7 @@ def importar_clientes(ruta: str) -> str:
 
 
 def disponible(svc: dict) -> tuple[bool, str]:
-    """Can the user connect it from this Aura now? (False, why) when not."""
+    """Can the user connect it from this Artemis now? (False, why) when not."""
     via = svc.get("via")
     if via == "no":
         return False, svc.get("motivo") or "No disponible."
@@ -234,7 +234,7 @@ def disponible(svc: dict) -> tuple[bool, str]:
     if via == "mcp" and svc.get("auth") == "cimd" and not catalogo().get("cimd_url"):
         if svc.get("clave_url"):
             return True, ""
-        return False, "Pendiente: BizzGrowth debe publicar el documento de cliente de Aura (CIMD)."
+        return False, "Pendiente: BizzGrowth debe publicar el documento de cliente de Artemis (CIMD)."
     return True, ""
 
 

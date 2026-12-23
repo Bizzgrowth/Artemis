@@ -1,5 +1,5 @@
 """The browser bridge end to end on Windows, with a REAL browser: a test-owned Microsoft Edge (throwaway profile in a
-temp folder, headless, muted) with Aura's extension loaded unpacked, a local test site, and every capability driven
+temp folder, headless, muted) with Artemis's extension loaded unpacked, a local test site, and every capability driven
 through aura_browser.navegador() exactly as the model calls it, each one checked on the page or on the server.
 
     .venv\\Scripts\\python.exe aura\\tests\\test_navegador_windows.py
@@ -61,7 +61,7 @@ from relevo import Relay  # noqa: E402  (shared with the benchmark: banco/entorn
 
 
 # ------------------------------------------------------------------ the test site
-# shows what the fields hold, reversed (so a value echoed by Aura's own replies is never mistaken for the page's)
+# shows what the fields hold, reversed (so a value echoed by Artemis's own replies is never mistaken for the page's)
 SHOW = ("<div id=out>VE:-</div><script>const f=()=>{document.getElementById('out').textContent='VE:'+[...document"
         ".querySelectorAll('input,select')].map(e=>e.name+'='+e.value.split('').reverse().join('')).join('|')};"
         "document.addEventListener('input',f);document.addEventListener('change',f)</script>")
@@ -488,7 +488,7 @@ def s_form():
           and '"Fecha de inicio"' in d and "[req]" in d and 'file "Adjunto"' in d, d)
     r = ok(accion="rellenar", campos={"Nombre": "Ana Pérez", "Correo electrónico": "ana@example.com", "País": "México",
                                       "Plan": "Pro", "Quiero el boletín": True, "Fecha de inicio": "2026-12-24",
-                                      "Mensaje": "Hola Aura"})
+                                      "Mensaje": "Hola Artemis"})
     check("rellenar: 7 campos verificados", r.count("✓") == 7 and "✗" not in r, r)
     check("rellenar: lo leído confirma", '="Ana Pérez"' in ok(accion="leer") and "[x]" in ok(accion="leer"))
     note = TMP / "nota.txt"
@@ -502,7 +502,7 @@ def s_form():
     got = RECEIVED[-1] if RECEIVED else {}
     check("servidor: recibió los campos", got.get("nombre") == "Ana Pérez" and got.get("correo") == "ana@example.com"
           and got.get("pais") == "mx" and got.get("plan") == "pro" and got.get("boletin") == "on"
-          and got.get("fecha") == "2026-12-24" and got.get("mensaje") == "Hola Aura" and got.get("ciudad") == "Bogotá", got)
+          and got.get("fecha") == "2026-12-24" and got.get("mensaje") == "Hola Artemis" and got.get("ciudad") == "Bogotá", got)
     adj = got.get("adjunto") or {}
     check("servidor: el archivo subido llegó entero", isinstance(adj, dict) and adj.get("filename") == "nota.txt"
           and adj.get("data") == note.read_bytes(), {k: (v if k != "adjunto" else str(v)[:80]) for k, v in got.items()})
@@ -649,10 +649,10 @@ def s_secret_values():
     d = ok(accion="leer")
     check("leer: los valores secretos salen =(oculto)", d.count("=(oculto)") == 3 and '="Medellín"' in d, d)
     check("leer: ni la tarjeta, ni el código, ni la clave", not any(x in d for x in ("4242424242424242", "551177", "Clave-ñ-1!")), d)
-    check("leer: [pw] antes de =(oculto) (Aura lo lee)", re.search(r'(?m)^\d+ input:password "Clave" \[pw\] =\(oculto\)$', d), d)
+    check("leer: [pw] antes de =(oculto) (Artemis lo lee)", re.search(r'(?m)^\d+ input:password "Clave" \[pw\] =\(oculto\)$', d), d)
     pw = int(n_of(d, "Clave"))
     otp = int(n_of(d, "Código recibido"))
-    check("Aura aprende [pw] y [otp] aunque el campo tenga valor", "pw" in ab._facts.get(pw, ("", set()))[1]
+    check("Artemis aprende [pw] y [otp] aunque el campo tenga valor", "pw" in ab._facts.get(pw, ("", set()))[1]
           and "otp" in ab._facts.get(otp, ("", set()))[1], (ab._facts.get(pw), ab._facts.get(otp)))
 
 

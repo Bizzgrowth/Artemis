@@ -1,9 +1,9 @@
-"""Windows process plumbing for Aura's background work (stdlib + ctypes only), used by rutinas.py, mejoras.py,
+"""Windows process plumbing for Artemis's background work (stdlib + ctypes only), used by rutinas.py, mejoras.py,
 the browser bridge and their workers. Import it only on Windows (callers guard with sys.platform == "win32").
 
 What Linux does with sessions, signals and /proc, done the official Windows way:
     Job                 a Job Object: every process a job starts (and their children) belongs to it, so
-                        terminate() stops the whole tree; kill_on_close=True also stops it when Aura dies;
+                        terminate() stops the whole tree; kill_on_close=True also stops it when Artemis dies;
                         BELOW_NORMAL priority for the whole job (the `nice -n 10` of Linux)
     spawn(argv, job)    Popen started suspended, put in the job, then resumed: not even its first child escapes
     run(argv, timeout)  subprocess.run in a kill-on-close job: a timeout stops the whole tree
@@ -134,7 +134,7 @@ def _err(what: str) -> OSError:
 # ------------------------------------------------------------------ Job Objects
 
 class Job:
-    """A Job Object. name: a Local\\ name another Aura can open again after a restart (Job.open)."""
+    """A Job Object. name: a Local\\ name another Artemis can open again after a restart (Job.open)."""
 
     def __init__(self, name: str | None = None, kill_on_close: bool = False, below_normal: bool = True,
                  _handle=None):
@@ -619,7 +619,7 @@ _sig(k32.TerminateProcess, W.BOOL, W.HANDLE, W.UINT)
 
 def open_append(path, truncate: bool = True) -> int:
     """A CRT fd whose handle may only append (FILE_APPEND_DATA): every write of the child lands at the end even
-    after Aura truncates the file, like O_APPEND on Linux (the CRT's own O_APPEND does not reach a child)."""
+    after Artemis truncates the file, like O_APPEND on Linux (the CRT's own O_APPEND does not reach a child)."""
     import msvcrt
     if truncate:
         try:

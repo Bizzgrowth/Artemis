@@ -1,6 +1,6 @@
 """One window as a picture, and the text in it.
 
-A window's own pixels, so what covers it does not get in: other windows, or Aura's own drop and bubbles (20/12 23:10:
+A window's own pixels, so what covers it does not get in: other windows, or Artemis's own drop and bubbles (20/12 23:10:
 captures came back as «a floating voice assistant»). It is not brought to the front to be read.
 - Linux: X keeps each window's pixels (Gdk on the foreign window), with its open menus (same X client) on top.
 - Windows: PrintWindow(PW_RENDERFULLCONTENT) asks the window to draw itself (also GPU-drawn ones: Chromium, games

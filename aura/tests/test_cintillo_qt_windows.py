@@ -184,7 +184,7 @@ d._sin_sonar("Hola.")
 run(0.1)
 check("never: the box", not d._al_cintillo("Hola.") and not d._cintillo_vivo())
 
-# his time to answer without «Aura» counts from the last word (aura_app._tick reads hud.cintillo.leyendo)
+# his time to answer without «Artemis» counts from the last word (aura_app._tick reads hud.cintillo.leyendo)
 src = Path(gui.__file__).read_text(encoding="utf-8")
 check("the app keeps the window open while words are still coming in",
       "self.hud.cintillo.leyendo" in src and "self.companion.desvio = self._al_cintillo" in src)

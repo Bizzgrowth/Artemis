@@ -48,13 +48,13 @@ def _words(text: str) -> list[str]:
 
 
 def strip_name(text: str) -> str:
-    """'Aura, abre YouTube' -> 'abre YouTube'. Only the whole word at the start (not 'ura' inside a word)."""
+    """'Artemis, abre YouTube' -> 'abre YouTube'. Only the whole word at the start (not 'ura' inside a word)."""
     t = re.sub(r"^\s*(?:(?:oye|hola|hey)[\s,.!¡]+)?a?ura\b[\s,.:;!¡¿?]*", "", text or "", flags=re.I).strip()
     return t or (text or "").strip()
 
 
 def only_name(text: str) -> bool:
-    """'Hola, Aura.', 'Oye Aura': her name (with a greeting) and nothing else yet: the request follows."""
+    """'Hola, Artemis.', 'Oye Artemis': her name (with a greeting) and nothing else yet: the request follows."""
     return bool(re.fullmatch(r"\W*(?:(?:oye|hola|hey|eh)\W+)?(?:a?ura|ahora)\W*", text or "", flags=re.I))
 
 
@@ -155,7 +155,7 @@ def end_budget_ms(text: str, secs: float = 0.0, short_ok: bool = False) -> int:
 
 
 def is_echo(text: str, said: str) -> bool:
-    """Aura's own words heard back (no echo cancellation): at least 4 words and 70% of the word
+    """Artemis's own words heard back (no echo cancellation): at least 4 words and 70% of the word
     trigrams (or words, for short phrases) found in what she said. 'sí' or 'no' are never echo."""
     a, b = _words(text), _words(said)
     if len(a) < 4 or not b:
@@ -166,7 +166,7 @@ def is_echo(text: str, said: str) -> bool:
     return bool(mine) and sum(g in grams for g in mine) / len(mine) >= 0.7
 
 
-# ------------------------------------------------------------------ is it for Aura? (cloud cost gate)
+# ------------------------------------------------------------------ is it for Artemis? (cloud cost gate)
 _NAME = re.compile(r"^\W*(?:(?:oye|hola|hey|eh)\W+)?(?:a?ura|ahora)\b|\baura\b", re.IGNORECASE)
 
 
@@ -219,7 +219,7 @@ def _lev1(a: str, b: str) -> bool:
 
 def opener_sounds_like_aura(text: str) -> int:
     """If the utterance opens (after up to two short openers: «hola», «oye», «eh, oye») with a word that SOUNDS like
-    «Aura» (one sound off: «Auda», «Ahora», «Laura», «Aula»), the index where the rest starts; else -1. The
+    «Artemis» (one sound off: «Auda», «Ahora», «Laura», «Aula»), the index where the rest starts; else -1. The
     transcribers write her name so when it is said fast (20/12 20:30: «Auda, vamos a Netflix» / «Ahora vamos a
     Netflix»). By sound, not a word list."""
     words = list(re.finditer(r"[^\W\d_]+", text or ""))
@@ -251,7 +251,7 @@ def calls_aura(text: str) -> bool:
 
 
 def only_her_name(text: str) -> bool:
-    """«Aura», «Oye Aura», «Eh, hola, Aura»: her name (or what sounds like it) and nothing after it."""
+    """«Artemis», «Oye Artemis», «Eh, hola, Artemis»: her name (or what sounds like it) and nothing after it."""
     i = opener_sounds_like_aura(text)
     return i >= 0 and not _words((text or "")[i:])
 
@@ -262,7 +262,7 @@ def is_command(text: str) -> bool:
 
 
 def for_aura(text: str, vocab: str = "") -> bool:
-    """The (rough) text looks addressed to Aura: her name, an order for her (semantic), or one of this PC's names.
+    """The (rough) text looks addressed to Artemis: her name, an order for her (semantic), or one of this PC's names.
     Decides whether an idle utterance (nobody is talking with her) is worth a cloud transcription."""
     t = (text or "").strip()
     if not looks_real(t):
@@ -282,7 +282,7 @@ _NAMED = re.compile(r"\b(?:aura|ura)\b|^\W*(?:oye|hola|hey|eh)\W+ahora\b", re.IG
 
 
 def is_named(text: str, local: str = "") -> bool:
-    """Her name in either transcript. Canary often writes «Oye, ahora, …» for «Oye, Aura, …»: «ahora» right
+    """Her name in either transcript. Canary often writes «Oye, ahora, …» for «Oye, Artemis, …»: «ahora» right
     after a greeting counts too (alone, «ahora abre…» is just «now»)."""
     return bool(_NAMED.search(text or "") or _NAMED.search(local or ""))
 
@@ -376,7 +376,7 @@ def is_stt_hallucination(text: str, local: str, vocab: str = "") -> bool:
 def cloud_dropped_words(text: str, local: str) -> bool:
     """Gemini kept less than half of a sentence Canary heard whole (4+ words): it answered a name of its hint or one
     stray word for the whole turn (7 s of «…puedes leer bien las terminales y saber dónde…» came back as
-    «Aura»; 19:42 «Ah, sí sabes cuál es mi chat» as «Claude»). Then Canary's text is the one heard."""
+    «Artemis»; 19:42 «Ah, sí sabes cuál es mi chat» as «Claude»). Then Canary's text is the one heard."""
     lw, cw = _words(local or ""), _words(text or "")
     return len(lw) >= 4 and len(cw) < len(lw) / 2
 

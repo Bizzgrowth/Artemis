@@ -1,4 +1,4 @@
-"""His hands on the keyboard and the mouse, told apart from Aura's: Windows (manos.py's API: Manos, ceder).
+"""His hands on the keyboard and the mouse, told apart from Artemis's: Windows (manos.py's API: Manos, ceder).
 
 - Escape twice, quickly, stops her at once, whatever window he is in and without taking the key from any program.
 - Before a real click or real typing she waits for his hand to be still a moment (`ceder`), instead of fighting him.
@@ -22,7 +22,7 @@ from ctypes import wintypes as wt
 
 import manos
 
-AURA_TAG = 0x41555241  # dwExtraInfo of every input Aura makes (system_tools_windows.AURA_TAG)
+AURA_TAG = 0x41555241  # dwExtraInfo of every input Artemis makes (system_tools_windows.AURA_TAG)
 VK_ESCAPE = 0x1B
 WM_INPUT, WM_CLOSE, WM_DESTROY = 0x00FF, 0x0010, 0x0002
 RIM_TYPEKEYBOARD, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE = 1, 0x10000003, 0x00000100, 0x00000001

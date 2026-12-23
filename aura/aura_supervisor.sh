@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keeps Aura alive: if she dies by a crash (segfault, abort), she is started again within 2 s, at most 5 times in
+# Keeps Artemis alive: if she dies by a crash (segfault, abort), she is started again within 2 s, at most 5 times in
 # 10 minutes. A normal exit (Salir) or a restart/kill (TERM, INT, KILL) ends the supervisor too.
 # Started by restart_aura.sh; each run's log is rotated so the crash trace survives (gui.log.1..3).
 # The interface: Qt, on the interface venv install.sh makes (the system Python + PySide6: ~/.local/share/aura/ui-venv;
@@ -33,7 +33,7 @@ while :; do
     if [ $((now - since)) -gt 600 ]; then n=0; since=$now; fi
     n=$((n + 1))
     [ $n -gt 5 ] && exit 1
-    echo "supervisor: Aura se cayó (código $rc), la arranco de nuevo" >> "$LOGDIR/gui.log"
+    echo "supervisor: Artemis se cayó (código $rc), la arranco de nuevo" >> "$LOGDIR/gui.log"
     rotate
     sleep 2
 done

@@ -71,7 +71,7 @@
 {"t": "¿qué tiempo va a hacer mañana en Madrid?", "l": "new_task", "lang": "es"}
 {"t": "¿cuánto cuesta un vuelo a París?", "l": "new_task", "lang": "es"}
 {"t": "cuéntame algo interesante", "l": "new_task", "lang": "es"}
-{"t": "Aura, ¿estás ahí?", "l": "new_task", "lang": "es"}
+{"t": "Artemis, ¿estás ahí?", "l": "new_task", "lang": "es"}
 {"t": "abre el gestor de archivos", "l": "new_task", "lang": "es"}
 {"t": "open the calculator for me", "l": "new_task", "lang": "en"}
 {"t": "find me a cheap hotel in Lisbon", "l": "new_task", "lang": "en"}
@@ -83,7 +83,7 @@
 {"t": "I need you to close all the windows", "l": "new_task", "lang": "en"}
 {"t": "how much is a flight to Paris?", "l": "new_task", "lang": "en"}
 {"t": "tell me something interesting", "l": "new_task", "lang": "en"}
-{"t": "Aura, are you there?", "l": "new_task", "lang": "en"}
+{"t": "Artemis, are you there?", "l": "new_task", "lang": "en"}
 {"t": "launch the file manager", "l": "new_task", "lang": "en"}
 {"t": "abre a calculadora pra mim", "l": "new_task", "lang": "pt"}
 {"t": "procura um hotel barato em Lisboa", "l": "new_task", "lang": "pt"}

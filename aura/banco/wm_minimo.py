@@ -1,6 +1,6 @@
 """Un gestor de ventanas mínimo (EWMH) para la pantalla virtual del banco en Linux (Xvfb), con ctypes sobre libX11.
 
-Sin gestor de ventanas, Wnck (los ojos de Aura en Linux) no ve ninguna ventana: necesita _NET_CLIENT_LIST y
+Sin gestor de ventanas, Wnck (los ojos de Artemis en Linux) no ve ninguna ventana: necesita _NET_CLIENT_LIST y
 _NET_ACTIVE_WINDOW. Este hace lo justo: mapea y lleva la lista de ventanas, activa (foco + delante), cierra
 (WM_DELETE_WINDOW), minimiza (WM_CHANGE_STATE), maximiza / pantalla completa (_NET_WM_STATE) y mueve
 (_NET_MOVERESIZE_WINDOW y ConfigureRequest). Sin marcos ni decoración.

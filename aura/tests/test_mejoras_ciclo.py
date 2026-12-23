@@ -4,7 +4,7 @@ diagnose -> change -> verify -> retry with the failure in view -> finished -> re
     python3 aura/tests/test_mejoras_ciclo.py                    (Linux)
     .venv\\Scripts\\python.exe aura\\tests\\test_mejoras_ciclo.py   (Windows)
 
-A temp copy of a tiny project plays Aura's code (mejoras.ROOT / CODE point at it: the real aura/ and its edit lock are
+A temp copy of a tiny project plays Artemis's code (mejoras.ROOT / CODE point at it: the real aura/ and its edit lock are
 never touched); a fake agent replays Claude Code / Grok stream-json and edits files there, one scripted step per call.
 Paths: success first try; fail then succeed; max turns without changes then retry with more turns (learned); a
 change that fails its test is undone and retried with the diff in view; every attempt exhausted -> ONE report; a
@@ -348,7 +348,7 @@ def test_docs_only_applied_at_once() -> int:
 
 
 def test_encargo_unchanged() -> None:
-    """An encargo (not Aura's code) keeps its one-attempt lifecycle: finished with the agent's summary."""
+    """An encargo (not Artemis's code) keeps its one-attempt lifecycle: finished with the agent's summary."""
     work = TMP / "trabajo"
     work.mkdir(exist_ok=True)
     reset([{"edit": {str(work / "nota.txt"): "hola\n"}, "summary": "Creé nota.txt en la carpeta."}])
@@ -446,7 +446,7 @@ def test_recover_interrupted() -> None:
         (time.time(), "suma", BRIEF.format(t=test_cmd()), "running", "mejora", str(PROJ))).lastrowid).result(5)
     mejoras._save_versions(imp, "before", {rel: BUGGY.encode()})
     store.event("improvement", {"id": imp, "ev": "file_edited", "key": rel}, "edit", task=f"mejora:{imp}")
-    write(PROJ / "aura" / "modulo.py", WRONG)  # half done when Aura restarted: compiles, fails its test
+    write(PROJ / "aura" / "modulo.py", WRONG)  # half done when Artemis restarted: compiles, fails its test
     store.flush(2)
     import self_tools
     self_tools.crash_scan = lambda paths=None: []  # never the user's real gui.log
@@ -555,7 +555,7 @@ def main() -> int:
     test_notices(ok_imp)
     test_recover_interrupted()
     test_app_handlers(failed_imp, ok_imp)
-    check("el cerrojo real de Aura no se tocó", mejoras.lock_path().parent == PROJ / "aura")
+    check("el cerrojo real de Artemis no se tocó", mejoras.lock_path().parent == PROJ / "aura")
     print(f"{'FAILS: ' + ', '.join(FAILS) if FAILS else 'ok'} ({time.monotonic() - t0:.1f} s)")
     store.flush(2)
     return 1 if FAILS else 0

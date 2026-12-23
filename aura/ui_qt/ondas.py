@@ -1,4 +1,4 @@
-"""Aura's voice (Qt): a luminous filled wave, "Siri style", at the top centre of the screen. Same look, timing and
+"""Artemis's voice (Qt): a luminous filled wave, "Siri style", at the top centre of the screen. Same look, timing and
 API as hud.py (GTK).
 
 Three overlapping translucent waves (smooth sines, mirrored above and below a centre line, tapered to zero at both
@@ -7,7 +7,7 @@ along the centre. The three waves follow the low / mid / high groups of the voic
 no fresh spectrum arrives).
 
   listening   your voice: bluer, driven by set_user_level / set_user_spectrum
-  speaking    Aura's voice: whiter-cyan, driven by set_aura_level / set_aura_spectrum
+  speaking    Artemis's voice: whiter-cyan, driven by set_aura_level / set_aura_spectrum
   thinking    a calm, low breathing wave
   idle        fade-out 0.6 s after 1.2 s; hidden = no timer, no drawing (0 CPU)
 
@@ -136,7 +136,7 @@ class _Window(QWidget):
     def __init__(self, hud: "Hud"):
         super().__init__(None)
         piezas.floating(self, through=True)
-        self.setWindowTitle("Aura")
+        self.setWindowTitle("Artemis")
         self.hud = hud
         self.setFixedSize(int(W * hud.k), int(H * hud.k))
 
@@ -152,7 +152,7 @@ class _Window(QWidget):
 
 
 class Hud:
-    """Aura's voice wave. Create on the interface thread; the setters are safe from any thread."""
+    """Artemis's voice wave. Create on the interface thread; the setters are safe from any thread."""
 
     def __init__(self, scale: float = 1.0, eco: bool = False):
         self.enabled = True  # Settings switch: False keeps it hidden

@@ -28,7 +28,7 @@ DEFAULT_MODES = ("manual", "normal", "auto")
 DEFAULT_MODE_ES = {"manual": "manual", "normal": "normal", "auto": "automático"}
 CINTILLO_CUANDO = (("sin_voz", "Cuando no tengo voz"), ("siempre", "Siempre"), ("nunca", "Nunca"))
 CINTILLO_EJEMPLO = "Así pasan mis respuestas por escrito, de derecha a izquierda."
-OIDO = "El oído: Canary en este equipo, y la nube solo para lo que le dices a Aura."
+OIDO = "El oído: Canary en este equipo, y la nube solo para lo que le dices a Artemis."
 
 
 def _app_globals(app) -> dict:
@@ -65,7 +65,7 @@ class Ajustes(QWidget):
     def __init__(self, app):
         super().__init__(None)
         self.app = app
-        self.setWindowTitle("Ajustes de Aura")
+        self.setWindowTitle("Ajustes de Artemis")
         self.setObjectName("aura-ajustes")
         self.setWindowIcon(tema.app_icon())
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
@@ -162,13 +162,13 @@ class Ajustes(QWidget):
         self.switch("Mostrar la gota también cuando está libre", "follow",
                     lambda v: setattr(app.companion, "follow", v), "Si está apagado, solo aparece mientras trabaja.")
         app.settings["arranque_sesion"] = sistema.arranque_con_sesion()  # the real state, not a remembered one
-        self.switch("Abrir Aura al iniciar sesión", "arranque_sesion",
+        self.switch("Abrir Artemis al iniciar sesión", "arranque_sesion",
                     lambda v: sistema.fijar_arranque_con_sesion(v) == v, "Arranca sola cuando entras en tu cuenta.")
         self._cintillo()
         self._engine_voice()
         self.switch("Micrófono abierto", "open_mic", lambda v: app.set_open_mic(v),
                     "Escucha siempre; tu voz se transcribe aquí")
-        self.switch("Solo si empiezo con «Aura»", "wake_word", lambda v: bucle.post(app._update_live) and None,
+        self.switch("Solo si empiezo con «Artemis»", "wake_word", lambda v: bucle.post(app._update_live) and None,
                     "Opcional, si el ruido o tus conversaciones lanzan tareas.")
         self.section("SEGURIDAD")
         tasks = _mod(app, "tasks_mod", "tasks", load=True)
@@ -191,7 +191,7 @@ class Ajustes(QWidget):
         s = app.settings
         app.timeout_spin = self.number("Tiempo para aprobar, en segundos (sin respuesta = no)", 10, 300, 5,
                                        s.get("approval_timeout", 60), lambda v: self._set("approval_timeout", v))
-        app.followup_spin = self.number("Seguir hablando sin decir «Aura» (tras su respuesta), en segundos", 0, 60,
+        app.followup_spin = self.number("Seguir hablando sin decir «Artemis» (tras su respuesta), en segundos", 0, 60,
                                         1, s.get("followup_s", 5), lambda v: self._set("followup_s", v),
                                         "Cuenta desde que empiezas a hablar; cada respuesta suya lo vuelve a abrir. "
                                         "El anillo verde del puntero muestra cuánto queda.")
@@ -199,10 +199,10 @@ class Ajustes(QWidget):
                     s.get("followup_pregunta_s", 15), lambda v: self._set("followup_pregunta_s", v))
         self.number("Después de ese tiempo, entender si sigues hablando con ella, en segundos", 0, 60, 5,
                     s.get("seguir_s", 30), lambda v: self._set("seguir_s", v),
-                    "Una frase sin «Aura» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los "
+                    "Una frase sin «Artemis» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los "
                     "vídeos no. 0 = apagado.")
         self.switch("Solo despierta con su nombre", "solo_nombre", None,
-                    "Sin «Aura» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
+                    "Sin «Artemis» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. "
                     "Apagado: también toma órdenes sueltas sin su nombre.")
 
         def corto(v):
@@ -212,9 +212,9 @@ class Ajustes(QWidget):
             except Exception:  # noqa: BLE001
                 pass
         self.number("Revisar en la nube las frases cortas (palabras)", 0, 12, 1, s.get("stt_idle_corto", 4), corto,
-                    "El transcriptor local a veces oye «Aura» como «o» u «hola». Sin conversación abierta, las "
+                    "El transcriptor local a veces oye «Artemis» como «o» u «hola». Sin conversación abierta, las "
                     "frases de hasta estas palabras se confirman con el de la nube para no perderte. 0 = nunca.")
-        self.number("Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Aura» no se descarta a "
+        self.number("Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Artemis» no se descarta a "
                     "ciegas", 0, 600, 10, s.get("sesion_s", 0), lambda v: self._set("sesion_s", v),
                     "Solo con «Solo despierta con su nombre» apagado. El modelo decide si era para ella. 0 = apagado.")
         self.number("Mejoras de su código por su cuenta: solo tras estos minutos sin hablarle", 0, 120, 5,
@@ -239,7 +239,7 @@ class Ajustes(QWidget):
         self.rules_box, self.rules_lay = box(True, 4)
         self.lay.addWidget(self.rules_box)
         self.fill_rules()
-        self.lay.addWidget(label("Para detenerla: di «Aura, para» o pulsa el botón de parar de su menú.",
+        self.lay.addWidget(label("Para detenerla: di «Artemis, para» o pulsa el botón de parar de su menú.",
                                  "ff-caption", wrap=True))
         self._mic()
         try:  # online services by API (conectores/): never breaks Ajustes
@@ -284,7 +284,7 @@ class Ajustes(QWidget):
         entry.textChanged.connect(changed)
         self.idiomas = entry
         self._row("Idiomas que hablas", field, "Códigos separados por comas (es, en, fr). El primero es el de la "
-                                               "interfaz. Vacío = el del sistema. El oído cambia al reiniciar Aura.")
+                                               "interfaz. Vacío = el del sistema. El oído cambia al reiniciar Artemis.")
 
     def _cintillo(self) -> None:
         """TEXTO QUE PASA: her written answers, passing under the wave (ui_qt/cintillo.py). Every change shows a
@@ -320,7 +320,7 @@ class Ajustes(QWidget):
 
     def _modelo(self) -> None:
         """MODELO: what leaves this computer, said as it is: who understands him (provider · model) and the ear
-        (Canary here; the cloud only for what is said to Aura: ear_worker's «conversation» policy)."""
+        (Canary here; the cloud only for what is said to Artemis: ear_worker's «conversation» policy)."""
         app = self.app
         self.section("MODELO")
         vendors = _app_globals(app).get("VENDORS") or {}
@@ -337,7 +337,7 @@ class Ajustes(QWidget):
         bl.addWidget(piezas.boton("Cambiar modelo o clave (.env)", "ff-secondary", self._open_env))
         bl.addStretch(1)
         self.lay.addWidget(bb)
-        self.lay.addWidget(label("Tras cambiar .env, sal de Aura y ábrela de nuevo.", "ff-caption", wrap=True))
+        self.lay.addWidget(label("Tras cambiar .env, sal de Artemis y ábrela de nuevo.", "ff-caption", wrap=True))
 
     def _engine_voice(self) -> None:
         app = self.app
@@ -399,7 +399,7 @@ class Ajustes(QWidget):
 
     def _mic(self) -> None:
         app = self.app
-        self.section("MICRÓFONO (lo que oye Aura)")
+        self.section("MICRÓFONO (lo que oye Artemis)")
         for k in ("mic.eco", "mic.ruido", "mic.ruido_fuerte", "mic.mejora"):
             app.settings.setdefault(k, True)
         try:  # the gate's own default here (off only with Windows' own voice processor: mic_chain.WINDOWS_DEFAULTS)
@@ -444,7 +444,7 @@ class Ajustes(QWidget):
         todo = self.switch("Quitar también la música y los vídeos del PC", "mic.eco_todo",
                            apply_now if webrtc else all_audio,
                            "En Windows ya es así: el cancelador quita todo lo que suena por los altavoces." if old
-                           else "Todo lo que suena en el PC pasa por el cancelador de eco: Aura no confunde la "
+                           else "Todo lo que suena en el PC pasa por el cancelador de eco: Artemis no confunde la "
                                 "letra de una canción o un vídeo con tu voz. Apagado, solo quita su propia voz: con "
                                 "música siempre sonando el cancelador también te apagaría a ti.")
         self.switch("Supresor de ruido", "mic.ruido", apply_now,
@@ -469,7 +469,7 @@ class Ajustes(QWidget):
             self.switch("Oír este PC a distancia", "remoto.sonido", None,
                         "Con Chrome Remote Desktop, lo que suena aquí (su voz, los vídeos) se oye donde estés.")
             self.switch("Hablarle a distancia", "remoto.micro", None,
-                        "Con Chrome Remote Desktop, Aura escucha el micrófono del computador desde el que te "
+                        "Con Chrome Remote Desktop, Artemis escucha el micrófono del computador desde el que te "
                         "conectas.")
         self.mic_scales = {}
         for key, name, lo, hi, step, unit in MIC_KNOBS:
@@ -478,7 +478,7 @@ class Ajustes(QWidget):
             for w in ((todo,) if old else ()) + (fuerte,):
                 if w is not None:
                     w.setEnabled(False)
-            self.lay.addWidget(label("El volumen del micrófono es el de Windows (hasta 100 %; más arriba lo sube Aura). "
+            self.lay.addWidget(label("El volumen del micrófono es el de Windows (hasta 100 %; más arriba lo sube Artemis). "
                                      "El volumen, el supresor y la puerta se ajustan aquí, al momento.", "ff-caption",
                                      wrap=True))
         sw = Interruptor(bool(getattr(app, "_monitor_want", False)))
@@ -488,7 +488,7 @@ class Ajustes(QWidget):
         self.monitor_switch = sw
         app.monitor_switch_settings = sw
         self._row("Escucharme en tiempo real", sw,
-                  "Oyes tu voz tal como le llega, ya limpia. Mientras está activo, Aura no te transcribe ni "
+                  "Oyes tu voz tal como le llega, ya limpia. Mientras está activo, Artemis no te transcribe ni "
                   "responde. Con altavoces puede acoplarse: usa audífonos.")
         row, rl = box(False, 8)
         rl.addWidget(piezas.boton("▶ Repetir mi última frase", "ff-secondary", lambda: app._play_heard(0)))

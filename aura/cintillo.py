@@ -1,4 +1,4 @@
-"""The ticker: what Aura answers in writing, passing from right to left under her wave (the HUD), like a news strip.
+"""The ticker: what Artemis answers in writing, passing from right to left under her wave (the HUD), like a news strip.
 
 One strip, one text. A text that grows (an answer that streams in) keeps passing, the new words join its tail; what she
 says after HE spoke replaces what was there; anything else she adds queues behind. The words are drawn once and only
@@ -166,7 +166,7 @@ class Cintillo:
         win.set_skip_taskbar_hint(True)
         win.set_skip_pager_hint(True)
         win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
-        win.set_title("Aura")
+        win.set_title("Artemis")
         visual = win.get_screen().get_rgba_visual()
         if visual is not None:
             win.set_visual(visual)

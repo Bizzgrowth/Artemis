@@ -1,4 +1,4 @@
-"""Aura's memory: what she must not forget, found by searching (never summarised, never compacted), zero API cost.
+"""Artemis's memory: what she must not forget, found by searching (never summarised, never compacted), zero API cost.
 
 - Storage: store.py (SQLite). Memories are rows (kind: fact, preference, person, procedure, failure, correction);
   "olvidar" only marks them inactive. Every utterance, tool call and task outcome is already an event in the store.

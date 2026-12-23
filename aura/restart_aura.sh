@@ -1,5 +1,5 @@
 #!/bin/bash
-# Restart Aura (used by Aura herself and by Claude Code after changing her code). The supervisor picks her Python:
+# Restart Artemis (used by Artemis herself and by Claude Code after changing her code). The supervisor picks her Python:
 # the interface venv (Qt) when install.sh made it, else the system one (GTK); AURA_UI=gtk forces GTK.
 cd "$(dirname "$0")/.." || exit 1
 /usr/bin/python3 -m py_compile aura/*.py aura/ui_qt/*.py || { echo "Hay errores de sintaxis: no reinicio."; exit 1; }
@@ -13,4 +13,4 @@ mkdir -p "$LOGDIR"
 for i in 2 1; do [ -f "$LOGDIR/gui.log.$i" ] && mv -f "$LOGDIR/gui.log.$i" "$LOGDIR/gui.log.$((i + 1))"; done
 [ -s "$LOGDIR/gui.log" ] && mv -f "$LOGDIR/gui.log" "$LOGDIR/gui.log.1"
 setsid bash aura/aura_supervisor.sh > /dev/null 2>&1 < /dev/null &  # restarts her after a crash
-echo "Aura reiniciada."
+echo "Artemis reiniciada."

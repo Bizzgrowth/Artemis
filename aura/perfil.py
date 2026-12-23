@@ -1,4 +1,4 @@
-"""Who made Aura and who uses this PC: data in ~/.config/aura/perfil.json, never names in the code.
+"""Who made Artemis and who uses this PC: data in ~/.config/aura/perfil.json, never names in the code.
 
     perfil.load() -> dict        {"empresa": str, "creadores": [{"nombre", "rol"}], "usuario": str}
     perfil.identidad() -> str    one prompt sentence: company, creators, and how to address whoever speaks
@@ -38,7 +38,7 @@ def load() -> dict:
 def identidad() -> str:
     d = load()
     emp = d.get("empresa") or ""
-    s = f"Eres Aura, asistente de escritorio{' de ' + emp if emp else ''}."
+    s = f"Eres Artemis, asistente de escritorio{' de ' + emp if emp else ''}."
     if emp:
         s += f" Al presentarte di que eres de {emp}."
     if d["creadores"]:

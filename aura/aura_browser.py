@@ -1,4 +1,4 @@
-"""Aura's fast browser bridge: the tool `navegador` (extension + native host, see browser_ext/README.md).
+"""Artemis's fast browser bridge: the tool `navegador` (extension + native host, see browser_ext/README.md).
 
 One socket per connected browser: $AURA_BROWSER_DIR (default $XDG_RUNTIME_DIR)/aura-browser-<browser>-<pid>.sock,
 served by browser_host.py, which each browser starts for its extension. One JSON line per request/answer, at most
@@ -35,7 +35,7 @@ WINDOWS = sys.platform == "win32"
 TIMEOUT = 3.0
 LONG = 16.0  # commands that wait for the page to be ready (status complete + quiet DOM, up to 7 s) and look at it
 CLICK = 24.0  # a click that starts a download: Windows scans the file before the browser says «complete» (seconds on
-#               a busy PC); with less, Aura gave up first and blamed the page («no respondió») while it still arrived
+#               a busy PC); with less, Artemis gave up first and blamed the page («no respondió») while it still arrived
 _AV_TTL = 2.0
 _av = [0.0, False]
 _labels: dict[int, str] = {}  # element number -> its name, from what the pages said (for the approvals)
@@ -768,7 +768,7 @@ def _por_nombre(q: str, acc: str) -> int | None:
 
 
 def _esp(n: int | None) -> dict:
-    """What element n was when it was read (the page checks it is still that one) and the facts Aura knew of it: a
+    """What element n was when it was read (the page checks it is still that one) and the facts Artemis knew of it: a
     password, card or login element is only touched when she knew it (its approval depended on it)."""
     if n is None:
         return {}

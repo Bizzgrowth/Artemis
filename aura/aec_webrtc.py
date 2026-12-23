@@ -2,10 +2,10 @@
 suppression + high-pass + automatic gain), from the `livekit` package (rtc.AudioProcessingModule, Apache-2.0).
 
     raw microphone (audio_win.captura, waveIn)  ─┐
-    what Aura plays (loopback_win, her process) ─┴─> WebRTC APM, 10 ms frames ─> stdout (s16le mono)
+    what Artemis plays (loopback_win, her process) ─┴─> WebRTC APM, 10 ms frames ─> stdout (s16le mono)
 
-Linux runs PipeWire's module-echo-cancel (aec_method=webrtc) with Aura's sink as reference; this is the same idea:
-the reference is only Aura's own sound (her process tree), or everything the PC plays with «Quitar también la
+Linux runs PipeWire's module-echo-cancel (aec_method=webrtc) with Artemis's sink as reference; this is the same idea:
+the reference is only Artemis's own sound (her process tree), or everything the PC plays with «Quitar también la
 música y los vídeos» (mic.eco_todo). DeepFilterNet and the gate run after this, in the ear (supresor.Cadena), as
 the LADSPA plugins run after the canceller on Linux.
 
@@ -60,10 +60,10 @@ class _Proc:
 
 def captura(out, rate: int = RATE, device: str = "", noise: bool = True, gain: bool = True, highpass: bool = True,
             referencia: str = "proceso", pid: int = 0) -> int:
-    """Mic -> WebRTC (echo, noise, gain) -> out, until out closes. referencia: 'proceso' (pid's tree: Aura's
+    """Mic -> WebRTC (echo, noise, gain) -> out, until out closes. referencia: 'proceso' (pid's tree: Artemis's
     voice), 'todo' (the default speaker) or '' (no echo cancelling, only the other stages)."""
     if rate != RATE:
-        raise ValueError("el procesador WebRTC de Aura trabaja a 16 kHz")
+        raise ValueError("el procesador WebRTC de Artemis trabaja a 16 kHz")
     from livekit import rtc
 
     import audio_win
@@ -79,7 +79,7 @@ def captura(out, rate: int = RATE, device: str = "", noise: bool = True, gain: b
             ref = None
     apm = rtc.AudioProcessingModule(echo_cancellation=ref is not None, noise_suppression=noise,
                                     high_pass_filter=highpass, auto_gain_control=gain)
-    what = ("audio de Aura" if referencia == "proceso" else "todo lo que suena") if ref is not None else "ninguna"
+    what = ("audio de Artemis" if referencia == "proceso" else "todo lo que suena") if ref is not None else "ninguna"
     print(f"aec_webrtc: cancelación de eco activa (WebRTC; referencia: {what}; supresor {noise}, ganancia {gain}, "
           f"graves {highpass})" if ref is not None else
           f"aec_webrtc: sin cancelación de eco (WebRTC solo filtra: supresor {noise}, ganancia {gain})",

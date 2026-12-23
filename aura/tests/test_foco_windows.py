@@ -279,8 +279,8 @@ locked = st.session_locked()
 print(f"sesión {'BLOQUEADA' if locked else 'desbloqueada'}; ventana delante: {user_fg:#x}", flush=True)
 a = b = None
 try:
-    a = Helper("destino", f"Aura prueba foco destino {os.getpid()}")
-    b = Helper("usuario", f"Aura prueba foco usuario {os.getpid()}")
+    a = Helper("destino", f"Artemis prueba foco destino {os.getpid()}")
+    b = Helper("usuario", f"Artemis prueba foco usuario {os.getpid()}")
     time.sleep(1.2)
 
     # -------------------------------------------------------------- honest results (any state)

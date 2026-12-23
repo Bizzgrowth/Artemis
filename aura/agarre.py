@@ -1,6 +1,6 @@
 """Why the keyboard «does not work»: another program holds it, or a modifier stayed down.
 
-With the keyboard held (a menu, a half-closed dialog, a hung program) every key of the user AND of Aura goes to that
+With the keyboard held (a menu, a half-closed dialog, a hung program) every key of the user AND of Artemis goes to that
 program: nothing is typed, no shortcut works, and the device, its permissions and its settings all look fine
 (five minutes of diagnosis blamed /dev/input and the group «input»). The X server knows who holds it.
 """

@@ -5,7 +5,7 @@
 - Tabs: the extension keeps the last ones closed by anybody (command «closed»); the windows it does not reach are noted by
   aura_browser / browser_map just before she closes one of their tabs.
 - reabrir(que): the last thing closed, or the one he names. It says what came back and what else was closed before it.
-Kept in rutas.DATA/cerrados.json (~/.local/share/aura; owner only), so a restart of Aura does not lose it. What was open in a private
+Kept in rutas.DATA/cerrados.json (~/.local/share/aura; owner only), so a restart of Artemis does not lose it. What was open in a private
 window stays in memory only and is forgotten after a quarter of an hour."""
 from __future__ import annotations
 
@@ -301,7 +301,7 @@ def _hace(t: float) -> str:
 
 
 def _fila(e: dict) -> str:
-    return f"[{e['id']}] {_que_es(e)}, {_hace(e['t'])}" + (f", la cerró {'Aura' if e.get('quien') == 'ella' else 'él'}" if e.get("quien") else "")
+    return f"[{e['id']}] {_que_es(e)}, {_hace(e['t'])}" + (f", la cerró {'Artemis' if e.get('quien') == 'ella' else 'él'}" if e.get("quien") else "")
 
 
 def _elegir(q: str, rows: list[dict]) -> dict | None:

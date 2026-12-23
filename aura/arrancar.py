@@ -1,7 +1,7 @@
-"""Start, restart or stop Aura on Windows (on Linux: restart_aura.sh + aura_supervisor.sh do the same).
+"""Start, restart or stop Artemis on Windows (on Linux: restart_aura.sh + aura_supervisor.sh do the same).
 
     python aura\\arrancar.py              # start (does nothing if she is already running)
-    python aura\\arrancar.py reiniciar    # stop the running Aura and start again (refuses if the code does not compile)
+    python aura\\arrancar.py reiniciar    # stop the running Artemis and start again (refuses if the code does not compile)
     python aura\\arrancar.py parar        # stop her
 
 The supervisor runs detached (no console): it starts the app with the project venv, keeps the logs of the last three
@@ -69,7 +69,7 @@ def _kill_tree(pid: int) -> None:
 
 
 def compila() -> list[str]:
-    """The Aura files that do not compile (empty = all fine)."""
+    """The Artemis files that do not compile (empty = all fine)."""
     bad = []
     for f in sorted(HERE.glob("*.py")):
         try:
@@ -133,7 +133,7 @@ def supervisar() -> int:
             if n > 5:
                 return 1
             with open(LOG, "a", encoding="utf-8") as log:
-                log.write(f"supervisor: Aura se cayó (código {rc}), la arranco de nuevo\n")
+                log.write(f"supervisor: Artemis se cayó (código {rc}), la arranco de nuevo\n")
             time.sleep(2)
     finally:
         for p in (PID_SUP, PID_APP):
@@ -145,13 +145,13 @@ def supervisar() -> int:
 
 def iniciar(detached: bool = True) -> int:
     if _alive(_read_pid(PID_SUP)) or _alive(_read_pid(PID_APP)):
-        print("Aura ya está en marcha.")
+        print("Artemis ya está en marcha.")
         return 0
     if detached:
         subprocess.Popen([_app_python(), str(HERE / "arrancar.py"), "supervisar"], cwd=str(rutas.ROOT),
                          creationflags=DETACHED, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, close_fds=True)
-        print("Aura en marcha.")
+        print("Artemis en marcha.")
         return 0
     return supervisar()
 
@@ -161,7 +161,7 @@ def main(argv: list[str]) -> int:
     if cmd == "supervisar":
         return supervisar()
     if cmd == "parar":
-        print("Aura parada." if parar() else "Aura no estaba en marcha.")
+        print("Artemis parada." if parar() else "Artemis no estaba en marcha.")
         return 0
     bad = compila()
     if bad:

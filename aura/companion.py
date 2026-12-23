@@ -1,7 +1,7 @@
-"""The Drop: Aura's little companion on the screen.
+"""The Drop: Artemis's little companion on the screen.
 
 One borderless popup, always on top and transparent to clicks except on its own buttons. The Drop rides a damped
-spring a little below-right of the pointer and, when Aura acts somewhere, glides there along a bowed path. Around it
+spring a little below-right of the pointer and, when Artemis acts somewhere, glides there along a bowed path. Around it
 it carries what she has to show: a status chip underneath, her answer and his words in bubbles to the side, a green
 flash when she hears her name plus the ring of the "keep talking" window, and a yes/no chip with a countdown when a
 step needs him (letting the time run out means no).
@@ -294,7 +294,7 @@ class Companion(Gtk.Window):
 
     def heard(self, text: str, hint: str = "") -> None:
         """His speech that was not for her, shown dim for a moment in his own bubble; `hint` says why
-        («no me dijiste «Aura»») so a dropped sentence never goes unseen."""
+        («no me dijiste «Artemis»») so a dropped sentence never goes unseen."""
         if text:
             self._his = _Words("heard", text, hint=hint)
 
@@ -669,7 +669,7 @@ class Companion(Gtk.Window):
         self._buttons["pill"] = (x, y, w, h)
 
     def _paint_bubble(self, cr, now: float, body, words: _Words, over: float | None = None) -> float:
-        """One bubble beside the Drop. Hers: white, «Aura», typed on, a tail toward the Drop. His: sky-tinted,
+        """One bubble beside the Drop. Hers: white, «Artemis», typed on, a tail toward the Drop. His: sky-tinted,
         «Tú» (plus a faint reason when it was not for her), grey italic with a caret while still a draft.
         `over`: the top of her bubble; his then sits above it. Returns this bubble's top."""
         his = words.his
@@ -681,7 +681,7 @@ class Companion(Gtk.Window):
         lines = 3 if his else 4
         body_lay = _text(cr, shown, 13.5, "medium", wrap=216, max_lines=lines, italic=draft)
         size_lay = _text(cr, whole, 13.5, "medium", wrap=216, max_lines=lines, italic=draft)
-        label = "Tú" + (f" · {words.hint}" if words.hint else "") if his else "Aura"
+        label = "Tú" + (f" · {words.hint}" if words.hint else "") if his else "Artemis"
         tag = _text(cr, label, 10.5, "semibold")
         tw, th = size_lay.get_pixel_size()
         gw, gh = tag.get_pixel_size()

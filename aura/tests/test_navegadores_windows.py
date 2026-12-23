@@ -1,6 +1,6 @@
 """Browsers on Windows (browser_map_windows + navegador + reabrir of tabs + what a closing window asks), with a REAL
 browser that belongs to the test: Microsoft Edge with a throwaway profile in a temp folder, a visible window placed
-on the screen (UI Automation only publishes the page of a window that is drawn), Aura's extension loaded unpacked and
+on the screen (UI Automation only publishes the page of a window that is drawn), Artemis's extension loaded unpacked and
 reached through the test relay (as test_navegador_windows.py), and an InPrivate window of that same browser, where the
 extension does not enter.
 
@@ -331,7 +331,7 @@ def main() -> int:  # noqa: C901, PLR0915
             check("…ya no existe", gone)
             rows = reabrir.lista()
             v = next((x for x in rows if x["k"] == "ventana"), None)
-            check("reabrir: la ventana cerrada por Aura, con sus pestañas", v and v.get("quien") == "ella" and v.get("tabs"), rows[:3])
+            check("reabrir: la ventana cerrada por Artemis, con sus pestañas", v and v.get("quien") == "ella" and v.get("tabs"), rows[:3])
         r = desktop.snapshot()
         check("snapshot: la línea de navegadores", "Navegadores: Edge" in r, r[-300:])
     finally:

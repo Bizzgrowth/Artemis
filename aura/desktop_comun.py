@@ -198,7 +198,7 @@ def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, ove
     tools.update(self_tools.TOOLS)
     ex.update(getattr(self_tools, "EXTRA", {}))
     rut_class = {}
-    for mod in ("memory", "mejoras", "rutinas"):  # optional fronts: Aura still starts without them
+    for mod in ("memory", "mejoras", "rutinas"):  # optional fronts: Artemis still starts without them
         try:
             m = __import__(mod)
             tools.update(m.TOOLS)
@@ -448,7 +448,7 @@ def run_streamed(argv: list[str], cwd: str | None, timeout: int, cancel=None, pr
     return shell_result(bytes(buf), p.returncode, why)
 
 
-# A command Aura runs never sees her own keys (the model reads its output: `env` / `Get-ChildItem env:` would have
+# A command Artemis runs never sees her own keys (the model reads its output: `env` / `Get-ChildItem env:` would have
 # sent them) and never waits on a keyboard nobody is at: no pager, git / pip / apt never ask (git's own window,
 # Git Credential Manager, included), sudo asks through the system's own password dialog (Linux, see sudo_askpass).
 # comando (both systems) and the routines (rutinas._env) start from this.
@@ -483,7 +483,7 @@ _SUDO = re.compile(r"(^|[;&|({!]\s*|\b(?:then|do|else|time|nice|xargs|env|exec|c
 
 def askpass(dada: bool = False) -> str:
     """Linux: the script `sudo -A` runs to ask the password with the SYSTEM's own dialog (zenity; else kdialog or
-    ssh-askpass): the password goes from the dialog to sudo, never through Aura (she neither sees nor stores it).
+    ssh-askpass): the password goes from the dialog to sudo, never through Artemis (she neither sees nor stores it).
     dada: he already told her the password for this one command: the script only repeats $AURA_SUDO, which lives in
     that command's environment only (never on disk, a command line or `ps`). '' when there is no such program (or on
     Windows)."""
@@ -505,7 +505,7 @@ def askpass(dada: bool = False) -> str:
             return str(f)
         except OSError:
             return ""
-    title = "Aura: contraseña de administrador"
+    title = "Artemis: contraseña de administrador"
     if shutil.which("zenity"):
         body = f'#!/bin/sh\nexec zenity --password --title="{title}" --timeout=120 2>/dev/null\n'
     elif shutil.which("kdialog"):

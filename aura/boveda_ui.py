@@ -1,7 +1,7 @@
 """The vault window: list, add, change and remove entries (boveda.py keeps them in the system keyring).
 
 A saved secret is never shown again, only replaced: whatever this window displays could be read by any program that
-reads the screen, Aura included. The keyring may block (its unlock dialog), so it is only called from a thread.
+reads the screen, Artemis included. The keyring may block (its unlock dialog), so it is only called from a thread.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _btn(text: str, cls: str, cb) -> Gtk.Button:
 
 class Ventana(Gtk.Window):
     def __init__(self, icon: str = "", on_close=None):
-        super().__init__(title="Bóveda de Aura")
+        super().__init__(title="Bóveda de Artemis")
         self.set_default_size(470, 560)
         self.set_position(Gtk.WindowPosition.CENTER)
         if icon:
@@ -98,7 +98,7 @@ class Ventana(Gtk.Window):
     def ver_lista(self) -> None:
         self._clear()
         self._add(label("Tus cuentas y tarjetas", "au-headline"))
-        self._add(label("Se guardan cifradas en el llavero de tu sistema. Aura las escribe por ti solo en el sitio "
+        self._add(label("Se guardan cifradas en el llavero de tu sistema. Artemis las escribe por ti solo en el sitio "
                         "que toca, sin ver los valores.", "au-caption", wrap=True))
         self.filas = self._add(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), 4)
         row = Gtk.Box(spacing=8)
@@ -168,7 +168,7 @@ class Ventana(Gtk.Window):
         if tipo == "cuenta":
             if m:
                 self.entries["sitios"].set_text(", ".join(m["sitios"]))
-            self._add(label("Aura solo escribirá esta cuenta en esos sitios, en ninguno más.", "au-caption", wrap=True))
+            self._add(label("Artemis solo escribirá esta cuenta en esos sitios, en ninguno más.", "au-caption", wrap=True))
             row = Gtk.Box(spacing=12)
             row.pack_start(label("Preguntarme siempre antes de usarla (banco, pagos…)", "au-body", wrap=True),
                            True, True, 0)
@@ -178,7 +178,7 @@ class Ventana(Gtk.Window):
             row.pack_end(self.preguntar, False, False, 0)
             self._add(row)
         else:
-            self._add(label("Aura siempre te pedirá permiso antes de escribirla, diciéndote en qué sitio.",
+            self._add(label("Artemis siempre te pedirá permiso antes de escribirla, diciéndote en qué sitio.",
                             "au-caption", wrap=True))
         self.aviso = self._add(label("", "au-body", wrap=True))
         row = Gtk.Box(spacing=8)

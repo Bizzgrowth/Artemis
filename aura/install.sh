@@ -1,5 +1,5 @@
 #!/bin/sh
-# Aura for Linux: everything she needs, in one command.
+# Artemis for Linux: everything she needs, in one command.
 #
 #   aura/install.sh               installs (your user only, no sudo) and says what the system still lacks
 #   aura/install.sh --sistema     also installs the missing system packages (asks for your password)
@@ -7,7 +7,7 @@
 #   aura/install.sh --interfaz    only the Qt interface (from GTK to Qt without downloading the models again)
 #
 # It builds the Python environment (.venv) and the interface's (Qt over the system Python), downloads the voice models
-# from their public source and checks their SHA-256, the microphone filters, adds Aura to the applications menu, and
+# from their public source and checks their SHA-256, the microphone filters, adds Artemis to the applications menu, and
 # connects the browsers. Running it again only does what is missing.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -64,7 +64,7 @@ if [ -n "$NEED" ]; then
 else
   say "    completo"
 fi
-[ "${XDG_SESSION_TYPE:-x11}" = "wayland" ] && say "    Aviso: tu sesión es Wayland. Aura maneja el escritorio por X11: entra eligiendo una sesión «Xorg»."
+[ "${XDG_SESSION_TYPE:-x11}" = "wayland" ] && say "    Aviso: tu sesión es Wayland. Artemis maneja el escritorio por X11: entra eligiendo una sesión «Xorg»."
 
 # ------------------------------------------------------------------ sound priority
 # Without it PipeWire loses blocks of voice when the machine is loaded (polkit refuses it to remote main sessions).
@@ -83,15 +83,15 @@ fi
 
 # ------------------------------------------------------------------ the interface (Qt on the system Python)
 # Its own environment, ~/.local/share/aura/ui-venv, made with the system Python and --system-site-packages: it sees the
-# system's PyGObject (GTK, Wnck, AT-SPI, Keybinder: Aura's hands use them and pip does not install them) and adds
+# system's PyGObject (GTK, Wnck, AT-SPI, Keybinder: Artemis's hands use them and pip does not install them) and adds
 # PySide6 (Qt, the version pinned in pyproject.toml). So Qt and the Linux tools live in one process and one loop (Qt's
 # on X11 is GLib's). It depends on the system Python, not the project's: it lives in the data folder and is made again
-# by itself when that Python changes version. Without it (or with AURA_UI=gtk) Aura falls back to GTK.
+# by itself when that Python changes version. Without it (or with AURA_UI=gtk) Artemis falls back to GTK.
 say "==> Interfaz (Qt sobre el Python del sistema)"
 UIVENV="$DATA/aura/ui-venv"
 ui_ok() { "$UIVENV/bin/python" -c 'import gi, PySide6.QtWidgets' >/dev/null 2>&1; }
 if [ "$MODE" = "--comprobar" ]; then
-  if ui_ok; then say "    completa"; else MISSING=1; say "    falta (mientras tanto Aura usa GTK); se instala con:  $0 --interfaz"; fi
+  if ui_ok; then say "    completa"; else MISSING=1; say "    falta (mientras tanto Artemis usa GTK); se instala con:  $0 --interfaz"; fi
 else
   pyver="$(/usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
   # the Python it was made with (its bin/python is a link to /usr/bin/python3, so ask its pyvenv.cfg, not it)
@@ -137,13 +137,13 @@ if ui_ok; then
       sudo apt-get install -y$pkgs
     else
       MISSING=1
-      say "    Instálalos con:  sudo apt install$pkgs   (mientras tanto Aura usa GTK)"
+      say "    Instálalos con:  sudo apt install$pkgs   (mientras tanto Artemis usa GTK)"
     fi
   fi
 fi
 if [ "$MODE" = "--interfaz" ]; then
   [ "$MISSING" = 1 ] && { say "La interfaz Qt todavía no puede abrir: falta lo que aparece arriba."; exit 1; }
-  say "Listo: la interfaz Qt está en $UIVENV. Reinicia Aura: $HERE/restart_aura.sh"
+  say "Listo: la interfaz Qt está en $UIVENV. Reinicia Artemis: $HERE/restart_aura.sh"
   exit 0
 fi
 
@@ -201,7 +201,7 @@ if [ "$MODE" != "--comprobar" ]; then
   cat >"$DATA/applications/aura.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Aura
+Name=Artemis
 GenericName=Asistente de voz
 GenericName[en]=Voice assistant
 Comment=Háblale y lo hace en tu computadora
@@ -216,7 +216,7 @@ EOF
   /usr/bin/python3 "$HERE/browser_build.py" >/dev/null 2>&1 || say "    No pude preparar la extensión del navegador: vuelve a ejecutar esto."
   /usr/bin/python3 "$HERE/browser_install.py" 2>&1 | sed 's/^/    /' || true
   say "==> Filtros del micrófono (supresor de ruido y puerta)"
-  /usr/bin/python3 "$HERE/mic_chain.py" instalar 2>&1 | sed 's/^/    /' || say "    No pude bajarlos: Aura oye igual, sin ellos."
+  /usr/bin/python3 "$HERE/mic_chain.py" instalar 2>&1 | sed 's/^/    /' || say "    No pude bajarlos: Artemis oye igual, sin ellos."
   [ -f .env ] || { (umask 077; cp .env.example .env); say "    Creé .env para tus claves."; }
 fi
 
@@ -227,4 +227,4 @@ if [ "$MISSING" = 1 ]; then
 fi
 [ "$MODE" = "--comprobar" ] && { say "No falta nada."; exit 0; }
 say "Siguiente paso: pon tus claves en $ROOT/.env (DEEPSEEK_API_KEY para pensar, GEMINI_API_KEY para la voz)"
-say "y abre «Aura» desde el menú. Llámala por su nombre y pídele algo."
+say "y abre «Artemis» desde el menú. Llámala por su nombre y pídele algo."

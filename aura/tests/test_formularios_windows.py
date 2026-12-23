@@ -148,7 +148,7 @@ def xid_in(r: dict) -> int:
 
 
 def body_app():
-    title = f"Entrada de prueba Aura {os.getpid()}"
+    title = f"Entrada de prueba Artemis {os.getpid()}"
     out = TMP / "app.txt"
     (TMP / "app.py").write_text(APP, encoding="utf-8")
     p = subprocess.Popen([sys.executable, str(TMP / "app.py"), str(out), title], creationflags=0x08000000)

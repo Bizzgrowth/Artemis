@@ -1,4 +1,4 @@
-"""The Drop never covers what Aura points at or draws (the user's complaint, 20/12: the bubble with the voice and
+"""The Drop never covers what Artemis points at or draws (the user's complaint, 20/12: the bubble with the voice and
 the transcript sat on top of the marked icon). Offscreen: a drawing is made, the Drop is put on it, and after its
 tick its body+bubble area must not touch the drawing; and the app never flies the Drop onto a pointed thing.
 

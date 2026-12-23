@@ -1,4 +1,4 @@
-"""Banco de pruebas de Aura: corre las tareas de tareas.jsonl con el motor REAL y las herramientas REALES, una a una,
+"""Banco de pruebas de Artemis: corre las tareas de tareas.jsonl con el motor REAL y las herramientas REALES, una a una,
 sobre cosas que crea el propio banco (app de prueba, carpeta temporal, páginas locales, navegador desechable), y
 mide cada una: acierto, tiempo, llamadas al modelo, tokens, herramientas, capturas y la respuesta final.
 
@@ -423,7 +423,7 @@ class Banco:
                     return self._vacio(r)
                 if con_ext and not (e.con_extension and self._esperar_extension(True, 60)):
                     e.con_extension = False
-                    r.update(estado="error_montaje", exito=False, error="la extensión de Aura no se conectó en el "
+                    r.update(estado="error_montaje", exito=False, error="la extensión de Artemis no se conectó en el "
                                                                         "navegador de prueba")
                     return self._vacio(r)
                 r["extension"] = con_ext
@@ -641,7 +641,7 @@ class Banco:
                 lista = lista[:self.a.max]
             eng = ajustes_motor(self.a)
             quien = f"REAL ({eng['provider']}{' / ' + eng['model'] if eng.get('model') else ''})"
-            print(f"Banco de Aura · {'seco' if self.seco else quien} · {PLATAFORMA} · {len(lista)} tareas", flush=True)
+            print(f"Banco de Artemis · {'seco' if self.seco else quien} · {PLATAFORMA} · {len(lista)} tareas", flush=True)
             for t, prep in lista:
                 t_ini = time.monotonic()
                 try:
@@ -735,7 +735,7 @@ class Banco:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Banco de pruebas de Aura")
+    ap = argparse.ArgumentParser(description="Banco de pruebas de Artemis")
     modo = ap.add_mutually_exclusive_group()
     modo.add_argument("--seco", action="store_true", help="modelo de mentira con guion (por defecto)")
     modo.add_argument("--real", action="store_true", help="el modelo de verdad (cuesta: la clave sale del .env)")

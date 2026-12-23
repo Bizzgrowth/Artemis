@@ -1,4 +1,4 @@
-"""What Aura can do on the Windows desktop without looking at the screen: the low-level layer.
+"""What Artemis can do on the Windows desktop without looking at the screen: the low-level layer.
 
 Everything goes through the official Windows APIs, called from their DLLs (ctypes) or through COM (comtypes):
 - windows: EnumWindows + DWM (cloaked windows skipped, unless they live on another virtual desktop), process
@@ -840,7 +840,7 @@ def window_on_monitor_fullscreen(hwnd: int) -> bool:
 
 
 class Win:
-    """A top-level window (HWND), with the few calls the rest of Aura makes on a window on every system."""
+    """A top-level window (HWND), with the few calls the rest of Artemis makes on a window on every system."""
 
     __slots__ = ("hwnd", "other_desktop")
 
@@ -1088,7 +1088,7 @@ INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, KEYEVENTF_SCANCODE = 0x1, 0x2, 0x4, 0x8
 MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x2, 0x4, 0x8, 0x10
 MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_WHEEL = 0x20, 0x40, 0x800
-AURA_TAG = 0x41555241  # dwExtraInfo of every input Aura makes ("AURA")
+AURA_TAG = 0x41555241  # dwExtraInfo of every input Artemis makes ("AURA")
 
 VK = {
     "ctrl": 0x11, "control": 0x11, "ctl": 0x11, "control_l": 0x11, "control_r": 0xA3, "alt": 0x12, "alt_l": 0x12,
@@ -1275,7 +1275,7 @@ def xdo(*args: str, timeout: float = 10) -> bool:  # noqa: ARG001
 
 # ------------------------------------------------------------------ activation
 # Windows only lets a process put a window in front if it is the foreground process, received the last input, or
-# the user has been idle longer than ForegroundLockTimeout (here 2^31 ms: never). Aura is a voice assistant: the
+# the user has been idle longer than ForegroundLockTimeout (here 2^31 ms: never). Artemis is a voice assistant: the
 # user's last keystroke went to THEIR app, so a bare SetForegroundWindow is refused (20/12: «No pude poner delante»
 # while the user typed in Windows Terminal). bring_to_front climbs the documented/standard ladder, checking
 # GetForegroundWindow after each step; with the session locked nothing can work and it says so.
@@ -1625,7 +1625,7 @@ def _co_str(ptr) -> str:
 
 
 class App:
-    """An app from the Start menu (shell:AppsFolder): what Gio.AppInfo is on Linux, the few calls Aura makes."""
+    """An app from the Start menu (shell:AppsFolder): what Gio.AppInfo is on Linux, the few calls Artemis makes."""
 
     __slots__ = ("name", "id", "target", "aumid")
 
@@ -2413,7 +2413,7 @@ def _global(data: bytes):
 
 def clipboard_set(text: str, history: bool = True) -> bool:
     """Put text on the clipboard. history=False keeps it out of the clipboard history (Win+V) and the cloud
-    clipboard (for Aura's own temporary pastes)."""
+    clipboard (for Artemis's own temporary pastes)."""
     if not _open_clipboard():
         return False
     try:
@@ -2448,7 +2448,7 @@ WM_AURA_RUN = WM_APP + 1
 
 
 def _msg_window() -> int:
-    """A hidden window on Aura's own message thread: owner of the clipboard data and of the notification icon."""
+    """A hidden window on Artemis's own message thread: owner of the clipboard data and of the notification icon."""
     with _msg_lock:
         if _msg["hwnd"]:
             return _msg["hwnd"]
@@ -2475,7 +2475,7 @@ def _msg_window() -> int:
             wc.hInstance = kernel32.GetModuleHandleW(None)
             wc.lpszClassName = "AuraHiddenWindow"
             user32.RegisterClassExW(byref(wc))
-            _msg["hwnd"] = user32.CreateWindowExW(0, "AuraHiddenWindow", "Aura", 0, 0, 0, 0, 0, None, None,
+            _msg["hwnd"] = user32.CreateWindowExW(0, "AuraHiddenWindow", "Artemis", 0, 0, 0, 0, 0, None, None,
                                                   wc.hInstance, None) or 0
             ready.set()
             m = wt.MSG()
@@ -2522,7 +2522,7 @@ _notify: dict = {"added": False, "timer": None}
 
 
 def notify(title: str, body: str, urgent: bool = False) -> bool:
-    """A balloon notification (Windows shows it as a toast) from Aura's hidden window; the icon leaves after
+    """A balloon notification (Windows shows it as a toast) from Artemis's hidden window; the icon leaves after
     15 s. True = Windows accepted it (Focus assist / Do not disturb may still keep it quiet)."""
     def show():
         nid = NOTIFYICONDATAW()
@@ -2531,8 +2531,8 @@ def notify(title: str, body: str, urgent: bool = False) -> bool:
         nid.uID = 1
         nid.uFlags = NIF_ICON | NIF_TIP | NIF_INFO
         nid.hIcon = user32.LoadIconW(None, c_void_p(32516))  # IDI_INFORMATION
-        nid.szTip = "Aura"
-        nid.szInfoTitle = (title or "Aura")[:63]
+        nid.szTip = "Artemis"
+        nid.szInfoTitle = (title or "Artemis")[:63]
         nid.szInfo = (body or " ")[:255]
         nid.dwInfoFlags = NIIF_WARNING if urgent else NIIF_INFO
         if _notify["added"]:

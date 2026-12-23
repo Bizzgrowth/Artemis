@@ -1,4 +1,4 @@
-"""Aura's look in Qt: the colours and sizes of theme.py as a style sheet, the fonts, and theme.py's cairo drawings
+"""Artemis's look in Qt: the colours and sizes of theme.py as a style sheet, the fonts, and theme.py's cairo drawings
 (the Drop, step glyphs, checks) redone with QPainter. Light theme, cool sky blues, soft shapes."""
 
 from __future__ import annotations
@@ -407,7 +407,7 @@ def tray_icon(active: bool) -> QIcon:
     f = ICON_DIR / ("aura-tray-active.svg" if active else "aura-tray.svg")
     try:
         return svg_icon(f.read_text(encoding="utf-8"))
-    except OSError:  # theme.tray_svg's busy dot is amber: Aura's busy mark stays blue
+    except OSError:  # theme.tray_svg's busy dot is amber: Artemis's busy mark stays blue
         return svg_icon(theme.tray_svg(active).replace("#F5B400", "#1B7FD6"))
 
 

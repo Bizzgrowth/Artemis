@@ -5,7 +5,7 @@ cambios…?» in a real Windows dialog before closing.
     .venv\\Scripts\\python.exe aura\\tests\\test_reabrir_windows.py
 
 - reabrir_windows.vigilar() notes the window while it is open (program, arguments, document) and sees it go.
-- Closed by him (a WM_CLOSE the test posts to its own window) or by her (desktop.ventana cerrar): «la cerró él / Aura».
+- Closed by him (a WM_CLOSE the test posts to its own window) or by her (desktop.ventana cerrar): «la cerró él / Artemis».
 - reabrir.reabrir() opens it again with its document; by its name too; the list survives a restart (rutas.DATA,
   isolated here by LOCALAPPDATA); what was private stays in memory and is forgotten after 15 minutes.
 - Closing it with unsaved changes: the question and its buttons as ids (never forced); answering closes it.
@@ -114,14 +114,14 @@ def main() -> int:  # noqa: PLR0915
         v = espera(lambda: reabrir._vivas.get(h) if (reabrir._vivas.get(h) or {}).get("argv") else None, 6)
         check("vigilar: la anota mientras vive (programa y argumentos)", v and str(script) in " ".join(v["argv"]), v)
         time.sleep(1.8)  # its title has been the same a while: that one is kept
-        # he closes it (the test posts WM_CLOSE to its own window: not Aura's hand)
+        # he closes it (the test posts WM_CLOSE to its own window: not Artemis's hand)
         st.close_window(h)
         espera(lambda: not st.user32.IsWindow(h), 6)
         e = espera(lambda: next((x for x in reabrir.lista() if x["k"] == "app" and "EditorDePrueba" in x.get("titulo", "")), None), 6)
         check("cerrada por él: está en la lista, como app, «la cerró él»", e and e.get("quien") == "él", reabrir.lista()[:3])
         check("…con su documento", e and Path(e.get("doc") or "") == doc, e)
         check("lista: dice qué fue y cuándo", "app" in reabrir._fila(e) and "la cerró él" in reabrir._fila(e) if e else False, e)
-        # a restart of Aura does not lose it
+        # a restart of Artemis does not lose it
         espera(lambda: reabrir._ruta().exists() and str(doc).replace("\\", "\\\\") in reabrir._ruta().read_text(encoding="utf-8"), 5)
         disk = reabrir._ruta().read_text(encoding="utf-8") if reabrir._ruta().exists() else ""
         reabrir._cerradas.clear()
@@ -155,7 +155,7 @@ def main() -> int:  # noqa: PLR0915
             check("pulsar «No»: se cierra y lo dice", r["ok"] and "Cerrada" in r["text"], r)
         check("…ya no existe", espera(lambda: not st.user32.IsWindow(h3), 5))
         e = espera(lambda: next((x for x in reabrir.lista() if x["k"] == "app" and x.get("doc") == str(doc)), None), 6)
-        check("cerrada por Aura: «la cerró Aura»", e and e.get("quien") == "ella", reabrir.lista()[:3])
+        check("cerrada por Artemis: «la cerró Artemis»", e and e.get("quien") == "ella", reabrir.lista()[:3])
         r = reabrir.reabrir({})
         check("reabrir lo último: vuelve la app con su documento", r["ok"] and "notas de prueba.txt" in r["text"], r)
         check("…está abierta", espera(lambda: de_prueba(), 10))

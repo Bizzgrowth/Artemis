@@ -1,10 +1,10 @@
-# AGENTS.md: map of Aura for coding agents (Claude Code, Grok CLI, Antigravity, Codex...)
+# AGENTS.md: map of Artemis for coding agents (Claude Code, Grok CLI, Antigravity, Codex...)
 
-Aura is a Spanish voice desktop assistant, a BizzGrowth product (CTO Jonathan), for Linux (Mint X11/Cinnamon) and
+Artemis is a Spanish voice desktop assistant, a BizzGrowth product (CTO Jonathan), for Linux (Mint X11/Cinnamon) and
 Windows (macOS later). One codebase: per-system modules sit behind the façades `desktop.py` / `system_tools.py`.
 Read this file first, then `aura/REQUISITOS.md` (what the user asked for, the checklist) and only the files your task needs.
 The project folder may be moved or renamed: never hardcode absolute paths; derive them from
-`Path(__file__)`. `~/.config/aura/location.json` says where Aura lives now (written by `mejoras.self_locate()`).
+`Path(__file__)`. `~/.config/aura/location.json` says where Artemis lives now (written by `mejoras.self_locate()`).
 
 ## Rules (non-negotiable)
 - Cost first, speed second: the user pays API calls. Prefer no-LLM solutions; keep tool specs and prompts short.
@@ -13,13 +13,13 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 - Keep everything compiling: `/usr/bin/python3 -m py_compile aura/*.py` after every change. A change made by
   an agent through `mejoras` is undone automatically if it does not compile or its tests fail.
 - Take the edit lock before editing `aura/` and free it when done (see "Edit lock" below).
-- Do not restart or stop the running Aura, and do not send keys/mouse to the real desktop (`:0`), play audio or
+- Do not restart or stop the running Artemis, and do not send keys/mouse to the real desktop (`:0`), play audio or
   change windows unless the user asked. Never switch her voice (TTS voice is the user's choice).
 - Memory is never summarised or compacted; every event goes to the SQLite store. Do not delete DB rows.
 - Small, safe changes that fix the cause. Mark verified requirements in `aura/REQUISITOS.md` ([x] only if
   really verified, [~] done but untested). Finish with 2-3 sentences in Spanish: what changed and how you checked.
 - Every user-visible change gets one line in `aura/CAMBIOS.md` under today's date (`- [área] qué cambió`):
-  it is Aura's own change log (tool `novedades`), how she knows what she can do and what to send to be fixed.
+  it is Artemis's own change log (tool `novedades`), how she knows what she can do and what to send to be fixed.
   A new batch opens `## X.Y.Z · AAAA-MM-DD` (Z fixes, Y features): her running vs on-disk version comes from it.
 
 ## Processes
@@ -38,21 +38,21 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 |---|---|
 | aura_app.py | the app: windows, tray, mic loop, routing of utterances, modes manual/normal/auto, startup |
 | engine.py | the LLM loop (any OpenAI-compatible provider, DeepSeek by default) calling desktop tools |
-| router.py | what an utterance means while Aura is busy or idle (no LLM when possible) |
+| router.py | what an utterance means while Artemis is busy or idle (no LLM when possible) |
 | tasks.py | several requests at once, one pair of hands (scheduler, HandsLock) |
 | desktop.py | façade: `import desktop` gives this system's hands and eyes: `desktop_linux.py` (AT-SPI, Wnck, XTest) or `desktop_windows.py` (UI Automation, user32, Core Audio via ctypes/comtypes) |
 | desktop_comun.py | what both share: the tool specs the model sees (`SPECS`), registry (`instalar`), vision call, streamed shell |
 | system_tools.py | façade over `system_tools_linux.py` / `system_tools_windows.py`: low-level desktop actions without looking at the screen |
 | rutas.py, bucle.py, sistema.py | per-system folders; the interface main loop (GTK or Qt: `bucle.post/after`); small OS helpers |
-| audio_win.py, aec_webrtc.py, loopback_win.py, aec_win.py, proc_win.py | Windows: microphone/speaker pipes over winmm; echo cancellation with WebRTC like Linux (livekit APM, reference = Aura's own process audio by WASAPI process loopback, or the whole speaker) or the system's voice processor (mic.motor "windows"); Job Objects, priority, shared files |
-| terminal_ia.py, pty_win.py, sesiones_claude.py | AI agents (Claude Code, Grok, Codex…) in a terminal he sees: the agent runs in a pseudo-terminal (pty on Linux, ConPTY by `pty_win.py` on Windows) that Aura reads and types into without the keyboard (tool `agente_terminal`); his own Claude Code sessions read from `~/.claude` (transcripts, `sessions/<pid>.json`) |
+| audio_win.py, aec_webrtc.py, loopback_win.py, aec_win.py, proc_win.py | Windows: microphone/speaker pipes over winmm; echo cancellation with WebRTC like Linux (livekit APM, reference = Artemis's own process audio by WASAPI process loopback, or the whole speaker) or the system's voice processor (mic.motor "windows"); Job Objects, priority, shared files |
+| terminal_ia.py, pty_win.py, sesiones_claude.py | AI agents (Claude Code, Grok, Codex…) in a terminal he sees: the agent runs in a pseudo-terminal (pty on Linux, ConPTY by `pty_win.py` on Windows) that Artemis reads and types into without the keyboard (tool `agente_terminal`); his own Claude Code sessions read from `~/.claude` (transcripts, `sessions/<pid>.json`) |
 | arrancar.py, install.ps1 | Windows: start/restart/supervisor; installer (`-Desinstalar` undoes it) |
 | ui_qt/ | the Qt interface for every system (Drop, waves, drawings, menu, Ajustes, approval card, tray, hotkey) |
 | ui_gtk.py | the GTK-only pieces still used by the Linux GTK interface (until Linux switches to Qt: `AURA_UI=qt`) |
 | browser_tabs.py | every tab of every browser, read from the browsers' session files |
 | boveda.py | his saved accounts and cards (tool `boveda`): stored by conectores/boveda.py (OS keychain, space «Aura-Boveda:»), typed into pages through the extension (fill_probe/fill) or, in private windows and apps, through formularios.py; values never reach the model, logs or voice |
 | formularios.py | façade over `formularios_linux.py` (AT-SPI + keyboard) / `formularios_windows.py` (UI Automation Value pattern): login fields where the extension does not enter |
-| self_tools.py | tools for terminal agents and for Aura herself (diagnose, improve) |
+| self_tools.py | tools for terminal agents and for Artemis herself (diagnose, improve) |
 | rutinas.py / rutinas_worker.py | background routines, monitors, downloads, installs with a visible lifecycle |
 | store.py | event store: one SQLite DB (WAL + FTS5), every event, never compacted; CLI for queries |
 | memory.py | long-term memory: hybrid FTS + local embeddings recall, `context_for()`, tool `memoria` |
@@ -90,13 +90,13 @@ Providers by priority: memberships first (Claude Code, Grok CLI, Antigravity `ag
 if installed), local ollama last (not used for code). `plan_delegation(text, kind)` picks provider, model,
 effort, turns and read-only/edit mode from a capability table (`catalog()`, refreshed daily from the CLIs) and
 the membership headroom (`usage()`): a membership at >= 90 % is avoided while another has margin. Every decision
-and every sub-agent step is an event in the store. Aura's own code is snapshotted before a run and restored if
-it does not compile or its tests (`TEST: <cmd>` lines in the brief) fail. A job about Aura's own code always
+and every sub-agent step is an event in the store. Artemis's own code is snapshotted before a run and restored if
+it does not compile or its tests (`TEST: <cmd>` lines in the brief) fail. A job about Artemis's own code always
 takes that path (never an empty work folder). The user's preferred agent (`delegar.preferido` in ui.json /
-"prefiero Claude") wins unless it is at its limit; then the next one runs and Aura says which and why.
+"prefiero Claude") wins unless it is at its limit; then the next one runs and Artemis says which and why.
 
-## Edit lock (one writer of Aura's code at a time)
-`aura/.aura-edit.lock` (JSON: owner, pid, host, since, expires, what). Aura's mejoras take it before their
+## Edit lock (one writer of Artemis's code at a time)
+`aura/.aura-edit.lock` (JSON: owner, pid, host, since, expires, what). Artemis's mejoras take it before their
 snapshot and hold it while the sub-agent may edit; if someone else holds it the mejora waits ("hay otro trabajando
 en mi código") and starts when it is freed. External agents (Claude Code sessions, etc.) must do the same:
 ```

@@ -242,8 +242,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--motor", default="windows", choices=("windows", "webrtc"),
                     help="with --eco: Windows' voice processor, or WebRTC like Linux (aec_webrtc.py)")
     ap.add_argument("--ref", default="proceso", choices=("proceso", "todo"),
-                    help="webrtc: the reference is Aura's own sound (her process tree) or everything the PC plays")
-    ap.add_argument("--pid", type=int, default=0, help="webrtc --ref proceso: Aura's process")
+                    help="webrtc: the reference is Artemis's own sound (her process tree) or everything the PC plays")
+    ap.add_argument("--pid", type=int, default=0, help="webrtc --ref proceso: Artemis's process")
     ap.add_argument("--hpf", type=int, default=1, help="webrtc: the low-cut (1/0)")
     a = ap.parse_args(argv)
     if a.accion == "dispositivos":

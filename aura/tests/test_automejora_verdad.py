@@ -19,9 +19,9 @@ FONDO = "m6 mejora running: comando falló 2 veces con «(sin destino)»"
 
 def test_router_sees_the_running_job_and_the_mode():
     u = router.build_user(Q, {"fondo": FONDO, "mode": "auto", "busy": False})
-    assert FONDO in u and "Modo de Aura: auto" in u, u
+    assert FONDO in u and "Modo de Artemis: auto" in u, u
     u = router.build_user(Q, {"mode": "manual"})
-    assert "Modo de Aura: manual" in u and "Trabajos de fondo" not in u, u
+    assert "Modo de Artemis: manual" in u and "Trabajos de fondo" not in u, u
 
 
 def test_the_rule_never_denies_a_running_job():

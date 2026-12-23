@@ -1,7 +1,7 @@
-"""The Drop (Qt): Aura's on-screen companion. Same behaviour and API as companion.py (GTK).
+"""The Drop (Qt): Artemis's on-screen companion. Same behaviour and API as companion.py (GTK).
 
 A small transparent, click-through, always-on-top window that rides with the Drop: it follows the pointer with a
-spring, flies to where Aura acts, shows a state pill under it, a speech bubble beside it (hers) and his words above
+spring, flies to where Artemis acts, shows a state pill under it, a speech bubble beside it (hers) and his words above
 (Tú), and, when a step needs the user, a confirmation pill with a countdown (time-out means no). Clicks pass
 through everywhere except the pill while it has buttons (Detener / Cancelar / Ahora) and the pointer is on it.
 Its timer only runs while it is shown or has something to show."""
@@ -88,7 +88,7 @@ class Companion(QWidget):
     def __init__(self, on_confirm: Callable[[bool], None], on_stop: Callable[[], None]):
         super().__init__(None)
         piezas.floating(self, through=True)
-        self.setWindowTitle("Aura gota")
+        self.setWindowTitle("Artemis gota")
         self.resize(W, H)
         self.on_confirm = on_confirm
         self.on_stop = on_stop
@@ -109,7 +109,7 @@ class Companion(QWidget):
         self.flight: Flight | None = None
         self.trail_flight: Flight | None = None
         self.ripples: list[tuple[float, float, float]] = []
-        self.bubble: dict | None = None  # HER words (what Aura says), beside the Drop
+        self.bubble: dict | None = None  # HER words (what Artemis says), beside the Drop
         self.ububble: dict | None = None  # HIS words (live transcript / final / dim chatter), above hers
         self.confirm: dict | None = None
         self.hold_until = 0.0
@@ -176,7 +176,7 @@ class Companion(QWidget):
         self._wake()
 
     def set_window(self, window: tuple | None) -> None:
-        """The ring around the pointer: open while he may talk without «Aura» (aura_app.listen_window)."""
+        """The ring around the pointer: open while he may talk without «Artemis» (aura_app.listen_window)."""
         if window != self.window:
             self.window = window
             if window is not None:
@@ -204,7 +204,7 @@ class Companion(QWidget):
         self._wake()
 
     def heard(self, text: str, hint: str = "") -> None:
-        """His speech that was not for Aura: shown dim for a moment (in HIS bubble, never over hers)."""
+        """His speech that was not for Artemis: shown dim for a moment (in HIS bubble, never over hers)."""
         if text:
             self.ububble = {"kind": "heard", "text": text, "start": time.monotonic(), "last": time.monotonic(),
                             "hint": hint}
@@ -637,7 +637,7 @@ class Companion(QWidget):
         return 3 + 0.04 * len(b["text"].split())
 
     def _draw_bubble(self, p: QPainter, now, bodyc, b, above=None):
-        """One bubble. Hers (kind say): white material, «Aura», types on. His (you / heard): sky-tinted, «Tú»,
+        """One bubble. Hers (kind say): white material, «Artemis», types on. His (you / heard): sky-tinted, «Tú»,
         live caret while he talks; dim when it was not for her. above: the top y of her bubble, his goes over it.
         Returns this bubble's top y."""
         text = b["text"]
@@ -661,7 +661,7 @@ class Companion(QWidget):
         lay = _Lay(shown, 13.5, "medium", width=width, lines=lines, italic=draft)
         full = lay if mine else _Lay(text if len(text) <= SAY_CHARS else "…" + text[-(SAY_CHARS - 1):], 13.5,
                                      "medium", width=width, lines=lines, italic=draft)
-        tag_text = "Tú" if mine else "Aura"
+        tag_text = "Tú" if mine else "Artemis"
         if mine and b.get("hint"):
             tag_text += f" · {b['hint']}"
         tag = _Lay(tag_text, 10.5, "semibold")

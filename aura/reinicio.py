@@ -1,4 +1,4 @@
-"""Restarting Aura without cutting anybody off. One path for all three who ask (a finished improvement, him, Claude
+"""Restarting Artemis without cutting anybody off. One path for all three who ask (a finished improvement, him, Claude
 Code): the request waits here, she restarts herself when nobody is talking, and tells him once she can hear him again.
 
 20/12: «Terminé la mejora de mi código» was queued and the restart ordered 91 ms later, because she only looked

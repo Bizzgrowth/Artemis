@@ -1,6 +1,6 @@
 """El relevo WebSocket de las pruebas: la extensión de prueba (browser_build.build(relay=...)) habla con el
 browser_host.py REAL por un WebSocket local en vez de por mensajería nativa. Así un navegador desechable tiene a
-Aura conectada sin escribir las claves de registro (Windows) ni los manifiestos nativos del usuario: todo lo que
+Artemis conectada sin escribir las claves de registro (Windows) ni los manifiestos nativos del usuario: todo lo que
 viene después (host, socket o TCP + token, aura_browser, la extensión, la página) es el camino de producción.
 
 Lo usan el banco (entorno.py) y tests/test_navegador_windows.py. Solo biblioteca estándar.

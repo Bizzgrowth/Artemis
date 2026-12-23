@@ -1,7 +1,7 @@
 """Helper process for rutinas.py: downloads and user-level installs from a URL, run as a job.
 
 Stdlib only; started as `/usr/bin/python3 -I rutinas_worker.py <cmd> ...` inside its own process group, so a
-download survives an Aura restart. It talks to rutinas.py through its stdout (the job log): lines that start
+download survives an Artemis restart. It talks to rutinas.py through its stdout (the job log): lines that start
 with "@@" are JSON events ({"progress": 25, ...}, {"done": path, ...}, {"error": text}); anything else is
 plain log text. It never executes what it downloads (an AppImage is only marked executable).
 
@@ -238,8 +238,8 @@ def fetch(url: str, kind: str, name: str, bin_dir: Path, opt_dir: Path, checksum
 
 def run_job(argv: list[str], rc_path: Path, job_name: str, timeout: float, keep_children: bool) -> int:
     """Windows: what `timeout -k 5 N sh -c '"$@"; echo $? > rc'` does on Linux. Runs argv inside a named Job Object
-    (Aura opens it by name to stop the whole tree, also after she restarts), below normal priority, no window;
-    stops the tree when the time limit passes even if Aura is gone (rc 124); writes the exit code to rc_path;
+    (Artemis opens it by name to stop the whole tree, also after she restarts), below normal priority, no window;
+    stops the tree when the time limit passes even if Artemis is gone (rc 124); writes the exit code to rc_path;
     without keep_children, stops whatever the command left running in the job once it ends."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves the script's folder out
     import subprocess
@@ -269,7 +269,7 @@ def run_job(argv: list[str], rc_path: Path, job_name: str, timeout: float, keep_
         os.replace(tmp, rc_path)
     except OSError:
         pass
-    job.close()  # keep_children: whatever it started keeps running, outside Aura's reach (like `setsid ... &`)
+    job.close()  # keep_children: whatever it started keeps running, outside Artemis's reach (like `setsid ... &`)
     return rc
 
 

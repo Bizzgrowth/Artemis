@@ -56,12 +56,12 @@ def _f(x, nd=1):
 def markdown(run: dict) -> str:
     s = run["resumen"]
     seco = run["modo"] == "seco"
-    L = [f"# Banco de pruebas de Aura — {run['fecha']} ({run['modo']}, {run['plataforma']})", ""]
+    L = [f"# Banco de pruebas de Artemis — {run['fecha']} ({run['modo']}, {run['plataforma']})", ""]
     if seco:
         L += ["> Modo **seco**: modelo de mentira con guion; las herramientas, la app de prueba y los verificadores son "
               "reales. Tokens ESTIMADOS (caracteres/3,5) y tiempos sin la latencia del modelo: sirve para probar el "
               "banco y medir el coste de las herramientas, no para comparar con otros agentes.", ""]
-    L += [f"Motor: {run['motor']['proveedor']} / {run['motor']['modelo']} · modo de Aura: {run['motor']['modo_aura']} · "
+    L += [f"Motor: {run['motor']['proveedor']} / {run['motor']['modelo']} · modo de Artemis: {run['motor']['modo_aura']} · "
           f"herramientas que ve el modelo: {run['prompt']['herramientas']} ({_f(run['prompt']['chars_herramientas'])} "
           f"caracteres) · prompt de sistema: {_f(run['prompt']['chars_sistema'])} caracteres", "",
           "## Resumen", "",
@@ -113,7 +113,7 @@ def markdown(run: dict) -> str:
     if bloq:
         L += ["", "## Llamadas que el banco bloqueó", "",
               "Cuentan como herramientas fallidas y suelen costar un turno más del modelo; si la regla era demasiado "
-              "estricta para lo que Aura haría de verdad, es un coste del banco, no de Aura.", ""]
+              "estricta para lo que Artemis haría de verdad, es un coste del banco, no de Artemis.", ""]
         for tid, c in bloq:
             L.append(f"- {tid}: `{c['nombre']}` {json.dumps(c.get('args', {}), ensure_ascii=False)[:120]} — "
                      f"{c['bloqueada']}")
@@ -130,7 +130,7 @@ def comparacion(run: dict) -> list[str]:
         refs = {"agentes": []}
     L = ["| agente | tareas | acierto | tiempo por tarea | llamadas al modelo | tokens por tarea | capturas | fuente |",
          "|---|---|---|---|---|---|---|---|",
-         f"| Aura ({run['modo']}, {run['plataforma']}) | {s['tareas']} cotidianas de este banco | {_f(s['acierto_pct'])} % | "
+         f"| Artemis ({run['modo']}, {run['plataforma']}) | {s['tareas']} cotidianas de este banco | {_f(s['acierto_pct'])} % | "
          f"mediana {_f(s['tiempo_mediana_s'], 2)} s | {_f(s['llamadas_llm_media'], 2)} | "
          f"{_f(s['tokens_entrada_media'])} entrada{' (estim.)' if run['modo'] == 'seco' else ''} | {s['capturas']} | "
          f"esta corrida |"]

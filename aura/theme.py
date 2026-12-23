@@ -1,4 +1,4 @@
-"""Aura's visual identity (BizzGrowth): an airy palette of sky blues, rounded shapes and quiet animation.
+"""Artemis's visual identity (BizzGrowth): an airy palette of sky blues, rounded shapes and quiet animation.
 
 Plain data plus cairo drawing shared by every window (companion, overlay, popover...). The drawing functions take
 the `cairo` module as an argument so this file imports nothing from GTK."""

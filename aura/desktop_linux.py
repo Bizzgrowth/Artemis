@@ -1,4 +1,4 @@
-"""Aura's hands and eyes: the desktop through the OS's own APIs, screenshots only as a last resort.
+"""Artemis's hands and eyes: the desktop through the OS's own APIs, screenshots only as a last resort.
 
 - windows: Wnck (EWMH), the window manager's own list and controls; activation is verified
 - apps: Gio.AppInfo (.desktop entries), launched the way the menu does
@@ -1688,7 +1688,7 @@ _titulos: set = set()
 def _caption_button(acc, info: dict) -> bool:
     """A window's own caption button (close / minimise / maximise), told by STRUCTURE, not by its name in any
     language: a push button outside any web page, in the top strip (<= 48 px) of its frame, within its rightmost or
-    leftmost 160 px. 20/12: «ciérralo» meant an update notice and Aura pressed Brave's window close."""
+    leftmost 160 px. 20/12: «ciérralo» meant an update notice and Artemis pressed Brave's window close."""
     try:
         if acc.get_role() != Atspi.Role.PUSH_BUTTON:
             return False
@@ -3534,9 +3534,9 @@ def volumen(a: dict) -> dict:
 
 
 def notificar(a: dict) -> dict:
-    title = str(a.get("titulo") or "Aura").strip()
+    title = str(a.get("titulo") or "Artemis").strip()
     body = str(a.get("texto") or "").strip()
-    args = ["notify-send", "-a", "Aura"]
+    args = ["notify-send", "-a", "Artemis"]
     if st.norm(a.get("urgencia") or "") in ("alta", "critica", "critical"):
         args += ["-u", "critical"]
     try:
@@ -3841,7 +3841,7 @@ def comando(a: dict, confirm=None) -> dict:
     clave = str(a.get("clave_sudo") or "")
     if clave:
         _olvidar(clave)
-    # no keys of Aura, no pager or prompt (desktop_comun.comando_env); sudo asks with the system's dialog (sudo -A),
+    # no keys of Artemis, no pager or prompt (desktop_comun.comando_env); sudo asks with the system's dialog (sudo -A),
     # or repeats the password he gave for this one command (clave_sudo)
     env = comun.comando_env()
     if not admin:
@@ -3931,7 +3931,7 @@ def _last_line(raw: bytes) -> str:
 
 
 def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict | None:
-    """A message for the agent who programs Aura is not typed into a terminal. None = go ahead and type."""
+    """A message for the agent who programs Artemis is not typed into a terminal. None = go ahead and type."""
     try:
         import canal
     except Exception:  # noqa: BLE001

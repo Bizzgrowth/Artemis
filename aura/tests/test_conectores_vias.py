@@ -1,5 +1,5 @@
 """Conectores: the routes added for the services that had none (20/12/2026). An MCP server that answers without a
-token until the user connects and accepts Aura by its client metadata document (CIMD, no registration: Shopify's
+token until the user connects and accepts Artemis by its client metadata document (CIMD, no registration: Shopify's
 setup.shopify.com/mcp), personal keys for Asana (Bearer), HubSpot (service key, Bearer) and Figma (X-Figma-Token),
 Spotify's OAuth + PKCE (public client, no secret) and its player, and the catalogue entries of the nine services
 (sources, reasons, what BizzGrowth must register, no secret). One fake server on 127.0.0.1 plays every service; the

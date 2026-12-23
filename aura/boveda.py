@@ -1,4 +1,4 @@
-"""Aura's vault: accounts (mail, sites) and cards that she can USE but never see.
+"""Artemis's vault: accounts (mail, sites) and cards that she can USE but never see.
 
 Where: the system's keychain through conectores/boveda.py, the same one the connectors' tokens use (Windows
 Credential Manager, encrypted by Windows with the user's key; Linux Secret Service / GNOME Keyring), in its own
@@ -226,7 +226,7 @@ def guardar(datos: dict) -> dict:
         new.update(usuario=d["usuario"], clave=datos.get("clave") or d["clave"],
                    sitios=sitios_de(d.get("sitios") or "", d["usuario"]), preguntar=bool(d.get("preguntar")))
         if not new["sitios"]:
-            raise ValueError("Falta el sitio donde se usa (ejemplo: gmail.com). Aura solo la escribirá ahí.")
+            raise ValueError("Falta el sitio donde se usa (ejemplo: gmail.com). Artemis solo la escribirá ahí.")
     else:
         num = re.sub(r"\D", "", d.get("numero") or "")
         if not luhn(num):
