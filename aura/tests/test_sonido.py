@@ -72,8 +72,9 @@ def logica():
         s.mirar = lambda: {"fuentes": [], "navs": [], "ws": [], "flujos_ok": True}
         r = s.actuar("pause")
         check("read, and it is quiet: that is fine", r and r["ok"] and "No suena nada" in r["text"], r)
-        s._pactl = lambda *a: (n.append(1), (1, "") if len(n) == 1 else (0, "[]"))[1]
-        check("a busy PC: read again once", s.flujos_so() == [] and len(n) == 2, n)
+        if not s.WINDOWS:  # the sound server's command (Windows asks WASAPI: test_sonido_windows.py)
+            s._pactl = lambda *a: (n.append(1), (1, "") if len(n) == 1 else (0, "[]"))[1]
+            check("a busy PC: read again once", s.flujos_so() == [] and len(n) == 2, n)
     finally:
         s.mirar, s._pactl = antes, pac
     check("what she calls «que» is «pestana» inside", desktop.alias("media", {"accion": "mute", "que": "-Spotify"}) == {"accion": "mute", "pestana": "-Spotify"} and desktop.alias("cambios", {"que": "x"}) == {"que": "x"})
@@ -101,6 +102,12 @@ def logica():
     rem = s.unir([], [], [pl("b", 20, "Spotify", "Playing", "x")], padres, 0)
     check("a player sounding on another device is not sounding here", not rem[0]["suena"] and rem[0]["por"], rem)
     check("a stale paused session with its stream still open", not s.unir([fl(1, "VLC", 20)], [], [pl("b", 20, "VLC", "Paused", "x")], padres, 0)[0]["suena"])
+    q = s.unir([fl(1, "Discord", 20, parado=True, quieta=True)], [], [], padres, 0)
+    check("Windows: a session left open since it last sounded is told as nothing, not «en pausa»", not q[0]["suena"] and q[0]["por"] == "", q)
+    q = s.unir([fl(1, "Spotify", 20, parado=True, quieta=True)], [], [pl("b", 20, "Spotify", "Paused", "x")], padres, 0)
+    check("... but a player that says it is paused is «en pausa»", q[0]["por"] == "en pausa", q)
+    q = s.unir([fl(1, "Discord", 20, parado=True, quieta=True, mudo=True)], [], [], padres, 0)
+    check("... and one he silenced, «silenciada»", q[0]["por"] == "silenciada" and q[0]["mudo"], q)
 
 
 # ------------------------------------------------------------------ pages

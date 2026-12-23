@@ -2214,28 +2214,6 @@ def _site_key(tab_title: str, url: str) -> str:
     return "space"
 
 
-def _browser_media(q: str, acc: str) -> dict | None:
-    """Browser tabs through Aura's extension (see desktop_linux). None = no extension or nothing matches."""
-    try:
-        import aura_browser as ab
-        if not ab.available():
-            return None
-        rows = []
-        for h in ab.hosts():
-            r = ab.call("tabs", sock=h["sock"])
-            rows += [{**t, "_tab": f"{h['label']}:{t['id']}"} for t in (r.get("data") or []) if r.get("ok")]
-    except Exception:  # noqa: BLE001
-        return None
-    hit = (lambda t: _match_title(q, t.get("title") or "") or st.norm(q) in st.norm(t.get("url") or "")) if q \
-        else (lambda t: True)
-    ts = [t for t in rows if q and hit(t)][:1] if acc == "play" else [t for t in rows if t.get("audible") and hit(t)]
-    if not ts:
-        return None
-    op = "play" if acc == "play" else "pause"
-    out = [str(ab.navegador({"accion": "media", "op": op, "tab": t["_tab"]}).get("text") or "") for t in ts]
-    return R(f"{len(ts)} pestaña(s): " + " / ".join(out), True)
-
-
 def _match_title(a: str, b: str) -> bool:
     a, b = st.norm(a), st.norm(st.strip_browser(b))
     if not a or not b:
@@ -2287,25 +2265,73 @@ def _media_keys_tab(q: str, acc: str) -> dict:
              False)
 
 
+STATUS_ES = {"Playing": "sonando", "Paused": "en pausa", "Stopped": "parado"}
+
+
+def _sesion_media(acc: str, q: str, app_q: str, a: dict) -> dict | None:
+    """next/prev/stop/seek, and what sonido could not place: the player's own media session (only that app, no keys,
+    no focus). None = no session fits (the caller tries the keys)."""
+    import sonido_win as sw
+    ps = sw.players()
+    if app_q:
+        ps = [p for p in ps if app_q in st.norm(f"{p['identity']} {p['bus']}")]
+    if q:
+        ps = [p for p in ps if _match_title(q, p["title"]) or _match_title(q, p["identity"])]
+    if not ps:
+        return None
+    if acc == "seek":
+        return None
+    want = {"play": "Paused"}.get(acc, "Playing")
+    if len(ps) > 1:
+        pref = [p for p in ps if p["status"] == want]
+        if len(pref) != 1:
+            rows = "\n".join(f"{i}. {p['identity']}: «{p['title']}» ({STATUS_ES.get(p['status'], p['status'])})"
+                             for i, p in enumerate(ps, 1))
+            return R(f"Hay {len(ps)} reproductores; no toqué ninguno. Dime cuál (que= o app=):\n{rows}", False)
+        ps = pref
+    p = ps[0]
+    desc = f"{p['identity']}: «{p['title']}»" if p["title"] else p["identity"]
+    method = {"play": "Play", "pause": "Pause", "toggle": "PlayPause", "stop": "Stop", "next": "Next",
+              "prev": "Previous"}[acc]
+    if not sw.player_call(p["bus"], method):
+        return R(f"El reproductor no aceptó {method}: {desc}", False)
+    time.sleep(0.4)
+    after = next((x for x in sw.players() if x["bus"] == p["bus"]), p)
+    now = f"{after['identity']}: «{after['title']}»" if after["title"] else after["identity"]
+    return R(f"Hecho ({method}): {now} ({STATUS_ES.get(after['status'], after['status'])})")
+
+
 def media(a: dict) -> dict:
     acc = st.norm(a.get("accion") or "estado")
     acc = {"reproducir": "play", "play": "play", "pausa": "pause", "pausar": "pause", "pause": "pause",
            "alternar": "toggle", "toggle": "toggle", "siguiente": "next", "next": "next", "anterior": "prev",
            "prev": "prev", "previous": "prev", "adelantar": "seek", "atrasar": "seek", "seek": "seek",
-           "estado": "status", "status": "status", "parar": "stop", "stop": "stop"}.get(acc.split(" ")[0], acc)
+           "estado": "status", "status": "status", "parar": "stop", "stop": "stop", "mute": "mute", "silenciar": "mute",
+           "silencio": "mute", "unmute": "unmute", "activar": "unmute", "volume": "volume", "volumen": "volume"}.get(acc.split(" ")[0], acc)
+    import sonido  # every source of sound at once: apps (WASAPI sessions), tabs (extension), players (media sessions)
     if acc == "status":
-        return reproduciendo(a)
-    q = a.get("pestana") or a.get("titulo") or ""
+        return sonido.texto(a)
+    q = comun.alias("media", a).get("pestana") or a.get("titulo") or ""
     app_q = st.norm(a.get("app") or a.get("navegador") or "")
-    if acc in ("pause", "play", "stop"):
-        done = _browser_media(q, acc)
+    if acc in ("pause", "play", "stop", "toggle", "mute", "unmute", "volume", "seek"):
+        val = str(a.get("valor") or "").strip()
+        if acc == "seek" and ":" not in val:
+            m = re.search(r"-?\d+(?:[.,]\d+)?", val)
+            val = float(m.group().replace(",", ".")) if m else 10.0
+            val = f"{-abs(val) if st.norm(a.get('accion') or '').startswith('atras') else val:+g}"
+        done = sonido.actuar("pause" if acc == "stop" else acc, q, app_q, val)
         if done is not None:
             return done
+        if acc in ("mute", "unmute", "volume"):
+            return R("No encuentro ese sonido: media estado dice qué suena.", False)
+    if acc not in ("play", "pause", "toggle", "next", "prev", "stop", "seek"):
+        return R("accion: estado, play, pause, toggle, next, prev, seek, stop, mute, unmute o volume.", False)
+    done = _sesion_media(acc, q, app_q, a)
+    if done is not None:
+        return done
     if acc == "seek":
-        return R("Windows no deja adelantar o atrasar la reproducción desde fuera de la app (no hay tecla ni API "
-                 "general para eso). Puedo poner delante la ventana del reproductor.", False)
-    if acc not in ("play", "pause", "toggle", "next", "prev", "stop"):
-        return R("accion: estado, play, pause, toggle, next, prev o stop.", False)
+        return R("Ese reproductor no deja adelantar o atrasar desde fuera (solo las pestañas con la extensión). "
+                 "Puedo poner delante su ventana.", False)
     if q:
         return _media_keys_tab(q, acc)
     before = _sounding(app_q)
