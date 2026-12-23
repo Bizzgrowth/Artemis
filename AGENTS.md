@@ -45,6 +45,7 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 | system_tools.py | façade over `system_tools_linux.py` / `system_tools_windows.py`: low-level desktop actions without looking at the screen |
 | rutas.py, bucle.py, sistema.py | per-system folders; the interface main loop (GTK or Qt: `bucle.post/after`); small OS helpers |
 | audio_win.py, aec_webrtc.py, loopback_win.py, aec_win.py, proc_win.py | Windows: microphone/speaker pipes over winmm; echo cancellation with WebRTC like Linux (livekit APM, reference = Aura's own process audio by WASAPI process loopback, or the whole speaker) or the system's voice processor (mic.motor "windows"); Job Objects, priority, shared files |
+| terminal_ia.py, pty_win.py, sesiones_claude.py | AI agents (Claude Code, Grok, Codex…) in a terminal he sees: the agent runs in a pseudo-terminal (pty on Linux, ConPTY by `pty_win.py` on Windows) that Aura reads and types into without the keyboard (tool `agente_terminal`); his own Claude Code sessions read from `~/.claude` (transcripts, `sessions/<pid>.json`) |
 | arrancar.py, install.ps1 | Windows: start/restart/supervisor; installer (`-Desinstalar` undoes it) |
 | ui_qt/ | the Qt interface for every system (Drop, waves, drawings, menu, Ajustes, approval card, tray, hotkey) |
 | ui_gtk.py | the GTK-only pieces still used by the Linux GTK interface (until Linux switches to Qt: `AURA_UI=qt`) |

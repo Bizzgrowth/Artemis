@@ -4,7 +4,8 @@ Claude Code titles its terminal with the session's summary («✳ Despliegue de 
 ~/.claude/projects/<carpeta>/<sesión>.jsonl carries that title (aiTitle) and the folder it started in (cwd). With
 several sessions open, the title alone says nothing about which one works on what (she read another
 project's terminal four times as «la de Claude»). Read-only, files changed in the last hours only, refreshed by one
-background thread every 20 s; lookups never touch the disk (they run on the GTK thread).
+background thread every 20 s; lookups never touch the disk (they run on the GTK thread). Same files on Windows
+(%USERPROFILE%\\.claude, or CLAUDE_CONFIG_DIR), where a session's procStart is its process's creation FILETIME.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -101,13 +103,21 @@ def carpeta(title: str) -> str | None:
 # ---- the sessions open right now. Claude Code keeps one small file per running session (<config>/sessions/<pid>.json:
 # sessionId, cwd, kind, status busy|idle|waiting). Seen in 2.1.354; not documented, so every field may be missing.
 
+def _vivo(pid: int, inicio) -> bool:
+    """Is that process running, and still the one that wrote the file (procStart)? Never signals it."""
+    if sys.platform == "win32":  # os.kill(pid, 0) there sends Ctrl+C or ends the process; procStart = its FILETIME
+        import proc_win
+        return proc_win.alive(pid, int(inicio) if str(inicio or "").isdigit() else None)
+    os.kill(pid, 0)
+    ini = Path(f"/proc/{pid}/stat")
+    return not (inicio and ini.exists() and ini.read_text().rsplit(")", 1)[1].split()[19] != str(inicio))
+
+
 def _abierta(f: Path) -> dict | None:
     try:
         d = json.loads(f.read_text(encoding="utf-8"))
-        os.kill(int(d["pid"]), 0)
-        ini = Path(f"/proc/{int(d['pid'])}/stat")
-        if d.get("procStart") and ini.exists() and ini.read_text().rsplit(")", 1)[1].split()[19] != str(d["procStart"]):
-            return None  # that number belongs to another program now
+        if not _vivo(int(d["pid"]), d.get("procStart")):
+            return None  # gone, or that number belongs to another program now
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
     return d if d.get("sessionId") and d.get("cwd") else None
@@ -152,9 +162,9 @@ def ultimo(sesion: str) -> dict:
 
 def es_mi_codigo(folder: str) -> bool:
     """True if that folder is Aura's own project (or inside it)."""
-    mio = os.path.realpath(Path(__file__).resolve().parent.parent)
+    mio = os.path.normcase(os.path.realpath(Path(__file__).resolve().parent.parent))
     try:
-        c = os.path.realpath(folder)
+        c = os.path.normcase(os.path.realpath(folder))
     except (OSError, ValueError):
         return False
     return c == mio or c.startswith(mio + os.sep)

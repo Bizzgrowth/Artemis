@@ -9,15 +9,18 @@ answered, a message is known to have arrived, and «dile también…» goes to t
     Aura:            abiertas(), arranque(id, msg), responder(id, opcion), decir(id, texto), ver()
 
 One Unix socket per terminal, in a folder only the user can enter; nothing of the screen is written to disk. Works
-where Python has `pty` (Linux, macOS); elsewhere DISPONIBLE is False and the agent is started without it.
+where Python has `pty` (Linux, macOS). On Windows the pseudo-terminal is a ConPTY (pty_win.py) and the socket a local
+TCP port that only answers whoever shows the key written beside it (tN.json, in that same private folder).
 """
 
 from __future__ import annotations
 
 import codecs
+import hmac
 import json
 import os
 import re
+import secrets
 import select
 import signal
 import socket
@@ -35,8 +38,13 @@ try:
     import termios
     import tty
     DISPONIBLE = hasattr(socket, "AF_UNIX")
-except ImportError:  # Windows
-    DISPONIBLE = False
+except ImportError:  # Windows: ConPTY
+    try:
+        import pty_win
+        DISPONIBLE = pty_win.DISPONIBLE
+    except (ImportError, OSError):
+        DISPONIBLE = False
+WINDOWS = sys.platform == "win32"
 
 
 def base() -> Path:
@@ -50,6 +58,12 @@ def base() -> Path:
 
 def _carpeta() -> Path:
     b = base()
+    if WINDOWS:  # the user's own temp folder; made owner-only when it is new
+        if not b.is_dir():
+            b.mkdir(parents=True, exist_ok=True)
+            import proc_win
+            proc_win.protect(b)
+        return b
     b.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = b.stat()
     if st.st_uid != os.getuid() or st.st_mode & 0o077:
@@ -310,6 +324,8 @@ def _talla(fd: int) -> tuple[int, int]:
 
 def correr(tid: str, agente: str, orden: str) -> int:
     """Run the agent in a pseudo-terminal: his keys go in, its output comes out, and Aura may look and type."""
+    if WINDOWS:
+        return _correr_win(tid, agente, orden)
     filas, cols = _talla(0)
     pant, t0 = Pantalla(filas, cols), time.time()
     est = {"id": tid, "agente": agente, "cwd": os.getcwd(), "orden": orden, "desde": t0, "uso": t0, "cambios": 0,
@@ -409,6 +425,150 @@ def correr(tid: str, agente: str, orden: str) -> int:
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 
 
+RX_WIN32_TECLA = re.compile(r"\x1b\[(\d*);(\d*);(\d*);(\d*);(\d*);(\d*)_")
+RX_ESC = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|.)?")
+
+
+def _escritas(d: bytes) -> str:
+    """The characters in a chunk of his keys: Windows Terminal may send each key as a win32-input sequence
+    (ESC [ Vk;Sc;Uc;Kd;Cs;Rc _, asked for by the pseudo console); arrows, focus and other sequences are not text."""
+    s = d.decode("utf-8", "replace")
+    s = RX_WIN32_TECLA.sub(lambda m: chr(int(m.group(3))) if m.group(4) == "1" and (m.group(3) or "0") != "0" else "", s)
+    return RX_ESC.sub("", s)
+
+
+def _marca(tid: str) -> Path:
+    """The file that says a terminal is open: its socket (Linux) or its port and key (Windows)."""
+    return base() / f"{tid}.{'json' if WINDOWS else 'sock'}"
+
+
+def _correr_win(tid: str, agente: str, orden: str) -> int:
+    """correr() on Windows: the agent in a ConPTY inside this console window, Aura on a local port with a key."""
+    con = pty_win.Consola()
+    filas, cols = con.talla()
+    pant, t0 = Pantalla(filas, cols), time.time()
+    est = {"id": tid, "agente": agente, "cwd": os.getcwd(), "orden": orden, "desde": t0, "uso": t0, "cambios": 0,
+           "salida": 0.0, "suya": 0.0, "borrador": 0, "fin": None, "runner": os.getpid()}
+    try:
+        p = pty_win.Pty(orden, os.getcwd(), filas, cols)
+    except OSError as exc:
+        con.restaura()
+        print(f"No pude abrir {agente}: {exc}", flush=True)
+        return 1
+    est["pid"] = p.pid
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    clave = secrets.token_hex(24)
+    ruta = _carpeta() / f"{tid}.json"
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"puerto": srv.getsockname()[1], "clave": clave, "pid": os.getpid()}), encoding="utf-8")
+    os.replace(tmp, ruta)
+    wlock = threading.Lock()
+
+    def escribe(b: bytes) -> None:
+        with wlock:
+            p.write(b)
+
+    def atiende(c: socket.socket) -> None:
+        with c:
+            c.settimeout(5)
+            try:
+                q = json.loads(c.makefile("rb").readline() or b"{}")
+                if not hmac.compare_digest(str(q.get("clave") or ""), clave):
+                    return
+                if q.get("teclas"):
+                    escribe(q["teclas"].encode())
+                    est["uso"] = time.time()
+                r = {**est, "filas": pant.lineas(), "marcadas": pant.marcadas(), "pegado": pant.pegado,
+                     "flechas_app": pant.flechas_app}
+                c.sendall((json.dumps(r, ensure_ascii=False) + "\n").encode())
+            except (OSError, ValueError):
+                pass
+
+    def oye() -> None:
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=atiende, args=(c,), daemon=True).start()
+
+    def sale() -> None:  # what the agent shows: to his window untouched, and to the screen Aura reads
+        for d in iter(p.read, b""):
+            con.escribe(d)
+            try:
+                antes = pant.lineas()
+                pant.come(d)
+                est["cambios"] += pant.lineas() != antes
+                est["salida"] = time.time()
+            except Exception:  # noqa: BLE001  (what he sees never depends on this)
+                pass
+
+    def entra() -> None:  # his keys
+        for d in iter(con.lee, b""):
+            try:
+                escribe(d)
+            except OSError:
+                return
+            s = _escritas(d)
+            if s:  # what he has written and not sent
+                est["borrador"] = 0 if s[-1] in "\r\n\x03\x15" else est["borrador"] + len(s)
+                est["suya"] = est["uso"] = time.time()
+    threading.Thread(target=oye, daemon=True).start()
+    hilo = threading.Thread(target=sale, daemon=True)
+    hilo.start()
+    threading.Thread(target=entra, daemon=True).start()
+    try:
+        while (code := p.wait(0.3)) is None:
+            t = con.talla()
+            if t != (pant.f, pant.c):
+                p.resize(*t)
+                try:
+                    pant.talla(*t)
+                except Exception:  # noqa: BLE001
+                    pass
+    finally:
+        srv.close()
+        ruta.unlink(missing_ok=True)
+        p.close()
+        hilo.join(3)
+        con.restaura()
+    if con.es_in and con.es_out:  # like Linux («; exec bash»): the window stays, with a shell in that folder
+        import subprocess
+        subprocess.call([os.environ.get("ComSpec") or "cmd.exe"])
+    return code
+
+
+def lanzador(tid: str, agente: str, argv: list[str]) -> list[str]:
+    """Windows: what the terminal window runs for agente_terminal. The agent's own command line goes in a file next
+    to the terminal's mark (no quoting through wt.exe or cmd.exe can spoil the message); the window runs this file."""
+    import proc_win
+    proc_win.write_private(_carpeta() / f"{tid}.orden", pty_win.linea(argv).encode("utf-8"))
+    py = Path(sys.executable)
+    if py.name.lower() == "pythonw.exe" and (py.parent / "python.exe").exists():
+        py = py.parent / "python.exe"  # the window needs a console program
+    return [str(py), str(Path(__file__).resolve()), "--run", tid, agente, "--dir", str(base()), "--"]
+
+
+def _orden_guardada(tid: str) -> str:
+    f = base() / f"{tid}.orden"
+    try:
+        return f.read_text(encoding="utf-8")
+    finally:
+        f.unlink(missing_ok=True)
+
+
+def _pids(e: dict) -> list[int]:
+    """The agent's process and, on Windows, those it started (a .cmd shim runs node; Claude Code may run under it)."""
+    if WINDOWS:
+        try:
+            return pty_win.descendientes(int(e["pid"]))
+        except Exception:  # noqa: BLE001
+            pass
+    return [int(e["pid"])]
+
+
 # ------------------------------------------------------------------ Aura's side
 
 _dichos: dict[str, str] = {}  # terminal -> the message it was opened with
@@ -422,6 +582,15 @@ def _pide(tid: str, teclas: str = "") -> dict | None:
     """Look at a terminal (and type into it). None = it is not there any more."""
     if not DISPONIBLE or not re.fullmatch(r"t\d+", tid or ""):
         return None
+    if WINDOWS:
+        try:
+            d = json.loads(_marca(tid).read_text(encoding="utf-8"))
+            with socket.create_connection(("127.0.0.1", int(d["puerto"])), timeout=3) as s:
+                s.settimeout(3)
+                s.sendall((json.dumps({"clave": d["clave"], "teclas": teclas}) + "\n").encode())
+                return json.loads(s.makefile("rb").readline() or b"null")
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(3)
@@ -435,7 +604,7 @@ def _pide(tid: str, teclas: str = "") -> dict | None:
 def abiertas() -> list[dict]:
     """The agent terminals she opened that are still running, the last used at the end."""
     out = []
-    for f in base().glob("t*.sock") if DISPONIBLE and base().is_dir() else []:
+    for f in base().glob(_marca("t*").name) if DISPONIBLE and base().is_dir() else []:
         e = _pide(f.stem)
         if e:
             out.append(e)
@@ -447,7 +616,7 @@ def abiertas() -> list[dict]:
 def nueva_id() -> str:
     b = _carpeta()
     n = 1
-    while (b / f"t{n}.sock").exists() or f"t{n}" in _dichos:
+    while _marca(f"t{n}").exists() or f"t{n}" in _dichos:
         n += 1
     _dichos[f"t{n}"] = ""
     return f"t{n}"
@@ -456,7 +625,11 @@ def nueva_id() -> str:
 def _facts(e: dict) -> dict | None:
     """What the agent itself records about its session, if it does (Claude Code: working, idle or waiting)."""
     import sesiones_claude
-    return sesiones_claude.de_pid(e["pid"])
+    for p in _pids(e):
+        h = sesiones_claude.de_pid(p)
+        if h:
+            return h
+    return None
 
 
 def _resto(e: dict, n: int = 6) -> str:
@@ -606,12 +779,34 @@ def decir(tid: str, texto: str) -> dict:
     return {**r, "text": r["text"] + " Es la misma sesión: conserva lo hablado."} if r["ok"] else r
 
 
+def misma_carpeta(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _en_su_ventana(h: dict, n: int) -> str:
+    """Windows: what his own terminal of that Claude Code session shows (the window whose title is the session's
+    name), read through UI Automation inside Aura; nothing is typed or focused. "" when not found or elsewhere."""
+    dw, st = sys.modules.get("desktop_windows"), sys.modules.get("system_tools_windows")
+    if not WINDOWS or dw is None or st is None or not h.get("name"):
+        return ""
+    import sesiones_claude
+    try:
+        w = next((w for w in st.windows() if st.is_terminal(w) and
+                  sesiones_claude._clave(w.get_name() or "") == sesiones_claude._clave(h["name"])), None)
+        txt = dw.texto_terminal(w.get_xid()) if w is not None else ""
+    except Exception:  # noqa: BLE001
+        return ""
+    fs = [" ".join(f.split()) for f in txt.splitlines() if f.strip() and not RX_LINEA.match(f)]
+    return f" En su ventana: {' / '.join(fs[-n:])[:600]}" if fs else ""
+
+
 def ver(tid: str = "", carpeta: str = "") -> dict:
     """Every AI open in a terminal, hers or his: folder, working or not, the last thing he wrote and what it said."""
     import sesiones_claude
-    mias = {e["pid"]: e for e in abiertas()}
+    lista = abiertas()
+    mias = {p: e for e in lista for p in _pids(e)}
     out, vistos = [], set()
-    dentro = lambda c: not carpeta or os.path.realpath(c) == os.path.realpath(carpeta)  # noqa: E731
+    dentro = lambda c: not carpeta or misma_carpeta(c, carpeta)  # noqa: E731
     estado = {"busy": "trabajando", "idle": "esperando que le digan algo", "waiting": "esperando una respuesta"}
     for h in sesiones_claude.vivas():
         e = mias.get(h["pid"])
@@ -622,9 +817,9 @@ def ver(tid: str = "", carpeta: str = "") -> dict:
         n = 900 if tid or carpeta else 220
         out.append(f"{e['id'] if e else 'suya'}: Claude Code «{(h.get('name') or '')[:50]}» en {h['cwd']}, "
                    f"{estado.get(h.get('status'), h.get('status') or 'abierto')}. Lo último que se le escribió: «{u['pidio'][:n]}». "
-                   f"Lo último que dijo: «{u['dijo'][:n]}»")
-    for pid, e in mias.items():
-        if pid not in vistos and dentro(e["cwd"]) and (not tid or e["id"] == tid):
+                   f"Lo último que dijo: «{u['dijo'][:n]}»" + ("" if e else _en_su_ventana(h, 12 if tid or carpeta else 3)))
+    for e in lista:
+        if not vistos.intersection(_pids(e)) and dentro(e["cwd"]) and (not tid or e["id"] == tid):
             out.append(f"{e['id']}: {e['agente']} en {e['cwd']}. En pantalla: {_resto(e, 12 if tid else 4)}")
     return R("\n".join(out) if out else "No hay ninguna IA abierta en una terminal" + (" con esos datos." if tid or carpeta else "."))
 
@@ -632,6 +827,9 @@ def ver(tid: str = "", carpeta: str = "") -> dict:
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["--run"] and "--" in a:
-        sys.exit(correr(a[1], a[2], a[a.index("--") + 1]))
+        cab, resto = a[:a.index("--")], a[a.index("--") + 1:]
+        if "--dir" in cab:  # Windows: the folder comes as an argument (a new tab does not take Aura's environment)
+            os.environ["AURA_TERMINALES_DIR"] = cab[cab.index("--dir") + 1]
+        sys.exit(correr(cab[1], cab[2], resto[0] if resto else _orden_guardada(cab[1])))
     print(__doc__)
     sys.exit(2)

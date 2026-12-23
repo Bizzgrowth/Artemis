@@ -11,6 +11,9 @@ import tempfile
 import time
 from pathlib import Path
 
+if sys.platform == "win32":  # pty is Linux/macOS; Windows has its own: test_terminal_ia_windows.py
+    print("SKIP: en Windows se prueba con test_terminal_ia_windows.py")
+    sys.exit(0)
 TMP = Path(tempfile.mkdtemp(prefix="aura-tia-"))
 os.environ.update(AURA_DB=str(TMP / "aura.db"), AURA_TERMINALES_DIR=str(TMP / "t"), CLAUDE_CONFIG_DIR=str(TMP / "conf"),
                   AURA_CANAL_DIR=str(TMP / "canal"), PATH=f"{TMP}:{os.environ['PATH']}")
