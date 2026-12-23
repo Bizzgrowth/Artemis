@@ -1,0 +1,4 @@
+{
+  "_nota": "IDs de la extensión que el conector de Aura acepta. chrome_web_store: el ID que asigna la tienda al crear el artículo (vacío hasta entonces).",
+  "chrome_web_store": ""
+}

@@ -363,6 +363,16 @@ def R(text: str, ok: bool = True, **kw) -> dict:
     return {"text": text, "ok": ok, **kw}
 
 
+def _terminales() -> str:
+    """What he writes to Claude himself is not in this channel but in his terminals: «did you see what I wrote to Claude?»"""
+    try:
+        import terminal_ia
+        r = terminal_ia.ver()
+        return "\nEn las terminales abiertas:\n" + r["text"][:1200] if ":" in r["text"] else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def t_canal(a: dict) -> dict:
     acc = str(a.get("accion") or "escribir").strip().lower()
     if acc.startswith("le"):
@@ -371,9 +381,10 @@ def t_canal(a: dict) -> dict:
         except ValueError:
             n = 6
         rows = leer(n)
+        otras = _terminales()
         if not rows:
-            return R("No hay mensajes con Claude Code.")
-        return R("\n".join(f"{time.strftime('%d/%m %H:%M', time.localtime(m.get('ts') or 0))} "
+            return R("No hay mensajes con Claude Code por el canal." + otras)
+        return R(otras.lstrip() + "\nPor el canal:\n" * bool(otras) + "\n".join(f"{time.strftime('%d/%m %H:%M', time.localtime(m.get('ts') or 0))} "
                            f"{m.get('de')} [{m.get('tipo')}{' a ' + m['ref'] if m.get('ref') else ''}] "
                            f"{' '.join(str(m.get('texto') or '').split())[:300]}" for m in rows))
     texto = str(a.get("texto") or "").strip()

@@ -5,15 +5,10 @@ Sirve para cualquier navegador: **Brave, Chrome, Chromium, Edge, Vivaldi, Opera*
 LibreWolf** (variante generada del mismo código). Puede haber varios conectados a la vez: `navegador` usa el que
 tienes delante, o el que pidas (`navegador=firefox`, o `tab=firefox:12`); `pestanas` los lista todos etiquetados.
 
-Una sola fuente (`manifest.json`, `background.js`, `content.js`, `popup.*`, `icons/`, `_locales/` con nombre y
-descripción en español e inglés) y un generador:
+Una sola fuente (`manifest.json`, `background.js`, `content.js`, `popup.*`, `icons/`) y un generador:
 
     python3 aura/browser_build.py        # escribe browser_ext/dist/chromium/, dist/firefox/ y dist/aura-bridge-firefox.zip
-    python3 aura/browser_build.py --icons   # regenera los iconos desde aura/icons/aura.svg
-    python3 aura/browser_build.py --tiendas # zips para Chrome Web Store, Edge Add-ons y AMO en <repo>/dist/extension/
-
-Publicar en las tiendas (fichas, permisos, privacidad, imágenes, clic a clic): `docs/tiendas/README.md`. Los zips de
-Chrome y Edge van sin `"key"` (las tiendas dan su propio ID: ponlo en `STORE_IDS` de `browser_install.py`).
+    python3 aura/browser_build.py --icons   # regenera los iconos desde aura/aura_icon.svg
 
 ## Pasos de una sola vez
 
@@ -61,48 +56,14 @@ o `navegador` no podrá leer páginas. El host nativo de Firefox va en `~/.mozil
 
 ## Qué hace (y límites)
 
-- Pestañas de todos los navegadores, leer (diálogo primero, fondo inerte, compacto: títulos `#`, tablas por filas,
-  campos con su etiqueta; shadow DOM y marcos de la misma web), pulsar/escribir con eventos reales (hover/foco antes del
-  clic, tecla a tecla), `imagenes`, `descargar` (a la carpeta de descargas del navegador), `red` (tráfico multimedia/json
-  visto, solo lectura). `abrir` reutiliza una pestaña del mismo host (mail.google.com no es «la de Google» de una
-  búsqueda) solo si no muestra otra cosa; si una dirección lleva a otra (gmail.com → mail.google.com) lo aprende, y si
-  lleva a una página ya abierta va a esa pestaña en vez de duplicarla.
-- Controles repetidos en cada fila de una tabla o lista (casillas, «Ver», «Más acciones») llevan el texto de su fila en
-  el nombre (`checkbox "Seleccionar fila · Proyecto C"`) y salen todos; una fila larga (un correo) conserva su final,
-  donde suele estar la hora. `en=` con el nombre copiado de leer elige esa fila; el texto de la fila solo no elige sus
-  botones.
-- Un clic cuyo efecto llega tarde (un botón que primero pregunta a su servidor) se vigila hasta 1,4 s más antes de decir
-  «sin cambios». Un código de un solo uso escrito en una de sus casillas de un carácter se reparte, una por casilla,
-  desde la primera («N de M llenas»).
-- Por número (de leer, estable mientras la página siga; un número de otra página se rechaza) o por `en=` (texto visible
-  o etiqueta: si coincide con varios, devuelve los candidatos con su fila). `leer en=` busca en toda la página y espera
-  hasta 8 s a que aparezca. `rellenar campos={etiqueta: valor}` (texto, desplegable, casillas, grupos de opciones,
-  fechas, listas de sugerencias) con `enter=si` envía el formulario solo si es válido. `subir archivo=` lo pone en el
-  campo de archivo o lo suelta en la zona de arrastrar (la extensión recibe los bytes en trozos de 700 KB).
-- `alert`/`confirm`/`prompt` y `window.open` de la página se atienden solo durante 6 s tras una acción de Aura (en el
-  mundo de la página, `scripting` MAIN): aviso aceptado y contado, pregunta respondida con `dialogo=` (si no, Cancelar),
-  emergente abierta como pestaña. Fuera de ese momento la página se comporta como siempre.
-- Contraseñas, códigos, tarjetas y botones que envían un login o un pago: nunca por `en=` ni `rellenar`; solo por su
-  número, cuando Aura ya conoce esos hechos del DOM (así el permiso de sus modos se pide siempre). Leer nunca devuelve
-  el valor de un campo de contraseña, código o tarjeta, aunque sea de texto normal: sale `=(oculto)`, después de sus
-  hechos (`[pw] =(oculto)`).
-- Bóveda (`boveda.py`): `fill_probe {tab?}` inyecta una función del paquete (`vaultPage`, `scripting` en todos los
-  marcos: el formulario de pago suele estar en un iframe de otra empresa) y devuelve
-  `{tab, host, secure, frames: [{id, host, secure, kinds}]}`, solo los tipos de campo (usuario, clave, numero,
-  vencimiento, mes, anio, cvv, titular), nunca valores. `fill {tab, top, frames: [{id, host, values}]}` escribe en cada
-  marco si la pestaña sigue en `top` («cambió de sitio» si no) y el marco en su host con https o local («la página
-  cambió»); responde `{done, bad}` con tipos, jamás valores. Ignora campos ocultos, fuera de la página o transparentes
-  (trampas), elige mes/año en sus desplegables, escribe «MM/AA» en una sola casilla y borra lo que quedó a medias.
-- `front` → `{focused, n}`: si alguna ventana que la extensión ve tiene el foco (una ventana privada es invisible para
-  ella: si ninguna lo tiene, la de delante puede ser privada).
+- Pestañas de todos los navegadores, leer (diálogo primero, fondo inerte, compacto), pulsar/escribir con eventos reales
+  (hover/foco antes del clic, tecla a tecla), `imagenes`, `descargar` (a la carpeta de descargas del navegador, subcarpeta
+  `Aura/`), `red` (tráfico multimedia/json visto, solo lectura). `abrir` reutiliza la pestaña del mismo sitio.
 - Los eventos son sintéticos (`isTrusted=false`): algunas webs muy estrictas pueden ignorarlos; los menús que solo se
   abren con `:hover` de CSS no se pueden activar sin ratón real.
 - Las páginas internas (`brave://`, `about:`, tiendas de extensiones) no se pueden leer ni controlar.
-- Marcos de otro sitio (pagos, anuncios, inserciones) no se leen; solo la bóveda escribe en ellos (`fill`). En un Chrome administrado por una empresa la política
-  puede prohibir extensiones sin publicar («Loading of unpacked extensions is disabled by the administrator»).
-
-Pruebas: `aura/tests/test_browser_bridge.py` (Linux, Xvfb: Brave, Chrome, Firefox) y `aura/tests/test_navegador_windows.py`
-(Windows: un Edge propio con perfil temporal y sin cabeza; la extensión de prueba llega al host por un relé WebSocket
-local, `browser_build.build(relay=...)`, porque en Windows el navegador solo encuentra el host por el registro real).
 - Sockets: `$XDG_RUNTIME_DIR/aura-browser-<navegador>-<pid>.sock` (modo 600), uno por navegador.
   La clave privada de la extensión Chromium está en `~/.local/share/aura/browser_ext_key.pem` (fuera del repo).
+
+- Ventanas privadas: la extensión solo entra si él la permite ahí (página de extensiones, «Permitir en incógnito»); entonces
+  se usa (`"incognito": "spanning"`). Si no, Aura las maneja por accesibilidad (browser_map.py).

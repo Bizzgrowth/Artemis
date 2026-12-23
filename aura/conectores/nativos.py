@@ -11,12 +11,15 @@ from __future__ import annotations
 import base64
 import concurrent.futures
 import datetime as dt
+import difflib
 import email.message
 import email.utils
 import html
 import json
 import os
 import re
+import time
+import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -135,6 +138,13 @@ def _descargas() -> Path:
             return Path(d)
     except Exception:  # noqa: BLE001
         pass
+    try:
+        import subprocess
+        x = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=2).stdout.strip()
+        if x:
+            return Path(x)
+    except (OSError, subprocess.SubprocessError):
+        pass
     return Path.home() / "Downloads" if (Path.home() / "Downloads").exists() else Path.home() / "Descargas"
 
 
@@ -178,12 +188,81 @@ def _mime(a: dict, original: dict | None = None) -> str:
     m["To"] = ", ".join(para)
     if a.get("cc"):
         m["Cc"] = ", ".join(_lista(a["cc"]))
-    m.set_content(str(a.get("texto") or ""))
+    if not str(a.get("texto") or "").strip():
+        raise ErrorConector("Falta «texto» (el cuerpo del correo).")
+    m.set_content(str(a["texto"]))
     return base64.urlsafe_b64encode(m.as_bytes()).decode()
 
 
 def _gm_cabeceras(msg: dict) -> dict:
     return {h["name"].lower(): h["value"] for h in msg.get("payload", {}).get("headers", [])}
+
+
+_DIR = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_AVISADAS: dict[str, float] = {}  # address -> when it was named as doubtful: only then «confirmada» counts
+_ESCRITAS: dict[str, tuple[float, set]] = {}  # account -> (when, addresses he wrote to before today)
+
+
+def _suena(t: str) -> str:
+    """How an address sounds, roughly: what a transcriber confuses (y/i, c/k/q, v/b, z/s, a mute h) is one letter."""
+    t = unicodedata.normalize("NFD", t.lower())
+    t = re.sub(r"[^a-z0-9]", "", t).replace("h", "")
+    t = t.translate(str.maketrans("yckqvz", "ikkkbs"))
+    return re.sub(r"(.)\1+", r"\1", t)
+
+
+def _parecida(x: str, otras) -> str:
+    """The address among `otras` that sounds like x, or ""."""
+    u, _, d = x.lower().partition("@")
+    mejor, p = "", 0.0
+    for o in otras:
+        ou, _, od = o.partition("@")
+        if o == x.lower() or difflib.SequenceMatcher(None, _suena(d), _suena(od)).ratio() < 0.8:
+            continue
+        r = difflib.SequenceMatcher(None, _suena(u), _suena(ou)).ratio()
+        if r > p:
+            mejor, p = o, r
+    return mejor if p >= 0.8 else ""
+
+
+def _gm_escritas(c: Ctx) -> set:
+    cta = str(c.ajustes.get("usuario") or "")
+    t, dirs = _ESCRITAS.get(cta, (0.0, set()))
+    if time.time() - t < 900:
+        return dirs
+    j = c.json("GET", f"{GM}/messages", params={"q": "in:sent older_than:1d", "maxResults": 200})
+    dirs = {cta.lower()} if cta else set()
+
+    def para(m):
+        return c.json("GET", f"{GM}/messages/{m['id']}", params={"format": "metadata", "metadataHeaders": ["To", "Cc"]})
+    for m in _paralelo(para, j.get("messages") or []):
+        h = _gm_cabeceras(m)
+        dirs |= {x.lower() for x in _DIR.findall(f"{h.get('to', '')} {h.get('cc', '')}")}
+    _ESCRITAS[cta] = (time.time(), dirs)
+    return dirs
+
+
+def _gm_destino(c: Ctx, a: dict) -> None:
+    """A dictated address is easily misheard and a mail cannot be called back (two tests went to
+    strangers). An address with no mail before today that SOUNDS like one he writes to is not used: the known one
+    is named, and «confirmada» sends to the new one when it really is another."""
+    si = str(a.get("confirmada") or "").strip().lower() in ("si", "sí", "true", "1")
+    for x in [y.lower() for y in _DIR.findall(f"{a.get('para') or ''} {a.get('cc') or ''}")]:
+        if si and time.time() - _AVISADAS.get(x, 0) < 900:
+            continue
+        try:
+            j = c.json("GET", f"{GM}/messages", params={"q": f"{{from:{x} to:{x}}} older_than:1d", "maxResults": 1})
+            if j.get("messages"):
+                continue
+            otra = _parecida(x, _gm_escritas(c))
+        except ErrorConector:
+            continue  # the check never stops a mail by itself
+        if otra:
+            _AVISADAS[x] = time.time()
+            raise ErrorConector(
+                f"No hice nada: {x} no aparece en su correo y suena igual que {otra}, a la que sí ha escrito. Lo más "
+                f"probable es que se oyera mal: usa {otra}. Solo si él dejó claro que es otra persona, repite con "
+                f"confirmada=si.")
 
 
 def gm_buscar(c: Ctx, a: dict) -> str:
@@ -195,11 +274,13 @@ def gm_buscar(c: Ctx, a: dict) -> str:
 
     def meta(i):
         return c.json("GET", f"{GM}/messages/{i}", params={"format": "metadata",
-                                                            "metadataHeaders": ["From", "Subject", "Date"]})
+                                                            "metadataHeaders": ["From", "To", "Subject", "Date"]})
     out = []
     for m in _paralelo(meta, ids):
         h = _gm_cabeceras(m)
         nl = " · NO LEÍDO" if "UNREAD" in (m.get("labelIds") or []) else ""
+        if "SENT" in (m.get("labelIds") or []):  # a copy in «sent» is not a mail that arrived
+            nl += f" · ENVIADO desde esta cuenta a {h.get('to', '')[:80]} (salió; si llegó no se ve desde aquí)"
         fecha = ""
         try:
             fecha = email.utils.parsedate_to_datetime(h.get("date", "")).astimezone().strftime("%d/%m %H:%M")
@@ -290,6 +371,7 @@ def gm_codigo(c: Ctx, a: dict) -> str:
 
 
 def gm_borrador(c: Ctx, a: dict) -> str:
+    _gm_destino(c, a)
     orig = None
     msg = {}
     if a.get("responde_a"):
@@ -304,8 +386,10 @@ def gm_enviar(c: Ctx, a: dict) -> str:
     if a.get("borrador"):
         j = c.json("POST", f"{GM}/drafts/send", json_body={"id": str(a["borrador"])})
     else:
+        _gm_destino(c, a)
         j = c.json("POST", f"{GM}/messages/send", json_body={"raw": _mime(a)})
-    return f"Enviado (id {j.get('id')})."
+    a_quien = f" a {', '.join(_lista(a.get('para')))}" if a.get("para") else ""
+    return f"Enviado{a_quien} (id {j.get('id')}). Salió de su cuenta; si llegó no se ve desde aquí."
 
 
 def gm_responder(c: Ctx, a: dict) -> str:

@@ -6,6 +6,7 @@
  "proveedores": {
   "google": {
    "nombre": "Google",
+   "registrada": true,
    "autorizacion": "https://accounts.google.com/o/oauth2/v2/auth",
    "token": "https://oauth2.googleapis.com/token",
    "revocar": "https://oauth2.googleapis.com/revoke",

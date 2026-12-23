@@ -65,7 +65,7 @@ def _title(labels: list) -> str:
     """The name of a control from the texts of its row: the first text that is not a caption (the row's title),
     never a unit ("s") or a hint on its own; a caption only if the row has nothing else."""
     def cap(x):
-        return x.get_style_context().has_class("ff-caption")
+        return x.get_style_context().has_class("au-caption")
 
     pool = [x for x in labels if not cap(x)] or [x for x in labels if len(_text(x)) > 3] or labels
     return _text(pool[0]) if pool else ""
@@ -79,7 +79,7 @@ def _walk(root) -> list[dict]:
         if not w.get_visible():
             return
         ctx = w.get_style_context()
-        if isinstance(w, Gtk.Label) and ctx.has_class("ff-section"):
+        if isinstance(w, Gtk.Label) and ctx.has_class("au-section"):
             section[0] = _text(w)
             return
         kind = None

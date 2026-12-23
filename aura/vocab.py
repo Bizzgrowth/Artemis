@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import functools
 import re
+<<<<<<< nuestro
 import sys
+=======
+>>>>>>> linux
 import threading
 import time
 import unicodedata
 
-_cache: dict = {"t": 0.0, "items": []}
+_cache: dict = {"t": 0.0, "items": [], "gente": []}
 TTL = 20.0
 LINUX = sys.platform.startswith("linux")
 _resto: dict = {"items": [], "t": 0.0}  # Linux: the last apps / taskbar / tabs gathered by the worker
@@ -143,6 +146,15 @@ def _rest_now() -> list[tuple[str, str]]:
     except Exception:  # noqa: BLE001
         pass
     try:
+<<<<<<< nuestro
+=======
+        for app, title in st.on_main(lambda: [(st.window_app(w), w.get_name() or "") for w in st.windows()]):
+            items.append((app, "ventana abierta"))
+            items.append((title, "ventana abierta"))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+>>>>>>> linux
         for _b, _w, tabs, _a in st._session_windows():
             for t in tabs:
                 items.append((t["title"], "pestaña del navegador"))
@@ -172,6 +184,7 @@ def _finish(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return out
 
 
+<<<<<<< nuestro
 def _on_ui_thread() -> bool:
     return threading.current_thread() is threading.main_thread()
 
@@ -235,9 +248,47 @@ def wait_rest(timeout: float = 10.0) -> bool:
 
 def vocabulary() -> list[tuple[str, str]]:
     if time.monotonic() - _cache["t"] > TTL:
+=======
+_busy = threading.Lock()
+
+
+def _refresh() -> None:
+    if not _busy.acquire(blocking=False):
+        return
+    try:
+        try:
+            import perfil
+            _cache["gente"] = [p for p in perfil.nombres() + [perfil.load().get("empresa") or ""] if p]
+        except Exception:  # noqa: BLE001
+            pass
+>>>>>>> linux
         _cache["items"] = _gather()
         _cache["t"] = time.monotonic()
+    finally:
+        _busy.release()
+
+
+def vocabulary() -> list[tuple[str, str]]:
+    """The names, never older than needed. The interface thread never gathers them (Gio.AppInfo.get_all stopped it
+    0.6 s): it gets the last list and a worker brings the new one."""
+    if time.monotonic() - _cache["t"] > TTL:
+        if _cache["items"] or threading.current_thread() is threading.main_thread():  # nobody waits for the new list
+            if not _busy.locked():
+                threading.Thread(target=_refresh, daemon=True, name="aura-vocab").start()
+        else:
+            _refresh()
     return _cache["items"]
+
+
+def listo() -> bool:
+    """The names have been gathered at least once."""
+    return _cache["t"] > 0
+
+
+def gente() -> list[str]:
+    """People and company names as of the last refresh: never reads the disk (a stat() of perfil.json on the
+    interface thread, with the disk busy, stopped the pointer 0.8 s)."""
+    return list(_cache["gente"])
 
 
 COMMON = set("""abre abrir abreme abrime pon ponme cierra cierralo busca buscar escribe dime mira quiero puedes
@@ -246,9 +297,20 @@ ahora aqui alli ventana pestana navegador app aplicacion programa pantalla barra
 hola gracias bien vale dale okay bueno mira oye aura""".split())
 
 
+<<<<<<< nuestro
+=======
+MAX_WORDS = 60  # an order names its apps early; a pasted page is not an order
+
+
+@functools.lru_cache(maxsize=4096)
+def _plain_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9ñ]+", " ", _plain(name)).strip()
+
+
+>>>>>>> linux
 def candidates(text: str, limit: int = 4, threshold: float = 0.78) -> list[tuple[str, str, str, float]]:
     """[(what was heard, name it sounds like, kind, score)] — only names that are not already literally there."""
-    words = re.findall(r"[\wáéíóúñü]+", text.lower())
+    words = re.findall(r"[\wáéíóúñü]+", text.lower())[:MAX_WORDS]
     grams = []
     for n in (1, 2, 3):
         for i in range(len(words) - n + 1):
@@ -262,7 +324,11 @@ def candidates(text: str, limit: int = 4, threshold: float = 0.78) -> list[tuple
         return []
     plain_text = re.sub(r"[^a-z0-9ñ]+", " ", _plain(text))
     best: dict[str, tuple] = {}
+<<<<<<< nuestro
     gkeys = [(g, key(g)) for g in grams]  # once per sentence, not once per name (Linux 20/12: 0.74 s per sentence)
+=======
+    gkeys = [(g, key(g)) for g in grams]  # once per sentence, not once per name (0.74 s on the UI thread)
+>>>>>>> linux
     for name, kind in vocabulary():
         if _plain_name(name) in plain_text:
             continue  # said literally: nothing to fix

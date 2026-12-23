@@ -7,9 +7,12 @@ content.js; the JS has a browser.*/chrome.* shim). Output:
     browser_ext/dist/aura-bridge-firefox.zip   the same Firefox build zipped (what AMO signing wants)
 
     python3 aura/browser_build.py [--out DIR]
+<<<<<<< nuestro
     python3 aura/browser_build.py --tiendas [--out DIR]   # the three store uploads (default <repo>/dist/extension/):
         aura-navegador-chrome-<v>.zip, aura-navegador-edge-<v>.zip (no "key": the stores refuse it and give their own
         ID) and aura-navegador-firefox-<v>.zip (gecko id, event page). Steps per store: docs/tiendas/README.md.
+=======
+>>>>>>> linux
 Idempotent; never touches any browser or profile.
 
 Tests only: build(out, relay="ws://127.0.0.1:PORT/") puts RELAY_SHIM in front of background.js, so the extension
@@ -29,12 +32,12 @@ FILES = ("background.js", "content.js", "popup.html", "popup.js")
 DIRS = ("icons", "_locales")
 STORES_OUT = HERE.parent / "dist" / "extension"  # git-ignored (dist/)
 SIZES = (16, 32, 48, 128)
-SVG = HERE / "icons" / "aura.svg"
+SVG = HERE / "aura_icon.svg"
 GECKO_ID = "aura-bridge@bizzgrowth"
 
 
 def make_icons(force: bool = False) -> bool:
-    """browser_ext/icons/{n}.png from icons/aura.svg (light blues) and off-{n}.png (the same, grey, for 'Aura closed').
+    """browser_ext/icons/{n}.png from aura_icon.svg (light blues) and off-{n}.png (the same, grey, for 'Aura closed').
     Needs GdkPixbuf with the SVG loader (system python); otherwise the PNGs already in the folder are used."""
     d = SRC / "icons"
     if not force and all((d / f"{p}{n}.png").exists() for n in SIZES for p in ("", "off-")):

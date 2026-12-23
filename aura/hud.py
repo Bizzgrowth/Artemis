@@ -21,6 +21,7 @@ Interface:
     hud.set_user_spectrum(bands)         # optional: 8..16 floats 0..1, low -> high frequency
     hud.set_aura_spectrum(bands)         # optional: same, for Aura's voice
     hud.set_text(user=None, aura=None)   # accepted for compatibility; not drawn
+    hud.cintillo.say(text)               # her written answer passes under the wave (cintillo.py)
     hud.hide_now()
     hud.spectrum_bands(pcm, rate, n=16)  # helper: int16 mono PCM bytes -> n bands 0..1
 
@@ -40,6 +41,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+import cintillo  # noqa: E402
 import gtk_safe  # noqa: E402
 
 
@@ -173,6 +175,7 @@ class Hud:
         self._fb = None
         self._origin = None
         self.win = None
+        self.cintillo = cintillo.Cintillo(below=self._below)
         self.composited = True
         self._line_grad = cairo.LinearGradient(OX - HALF, 0, OX + HALF, 0)  # centre line fades at both ends
         for u, al in ((0.0, 0.0), (0.2, 0.7), (0.5, 1.0), (0.8, 0.7), (1.0, 0.0)):
@@ -233,6 +236,7 @@ class Hud:
         with self._lock:
             self.mode = "idle"
             self._idle_since = 0.0
+        self.cintillo.clear()
         GLib.idle_add(self._hide_now)
 
     spectrum_bands = staticmethod(spectrum_bands)
@@ -274,16 +278,26 @@ class Hud:
         if win is not None and win.get_window() is not None:
             win.input_shape_combine_region(cairo.Region())  # empty: every click goes through
 
-    def _place(self) -> None:
+    @staticmethod
+    def _area():
+        """Work area of the monitor he is on."""
         display = Gdk.Display.get_default()
         try:
             _s, x, y = display.get_default_seat().get_pointer().get_position()
             mon = display.get_monitor_at_point(x, y)
         except Exception:
             mon = display.get_primary_monitor() or display.get_monitor(0)
-        if mon is None:
+        return mon.get_workarea() if mon is not None else None
+
+    def _below(self):
+        """Where her written words pass: right under the tallest wave."""
+        area = self._area()
+        return None if area is None else (area, area.y + (TOP_GAP + 2 * AMP_MAX + 6) * self.k)
+
+    def _place(self) -> None:
+        area = self._area()
+        if area is None:
             return
-        area = mon.get_workarea()
         ox = area.x + int((area.width - W * self.k) / 2)
         oy = area.y + int((TOP_GAP - (OY - AMP_MAX)) * self.k)
         if (ox, oy) != self._origin:

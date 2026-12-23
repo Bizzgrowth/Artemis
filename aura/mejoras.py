@@ -36,6 +36,7 @@ GOOGLE_API...) removed from its environment; a run whose init says it would use 
     claude -p <brief> --output-format stream-json --verbose --dangerously-skip-permissions | --permission-mode plan
            --safe-mode --strict-mcp-config (cut each turn from ~48k to ~18k tokens, measured) [--model --effort]
     grok -p <brief> --output-format stream-json --cwd <dir> --no-memory --always-approve | --permission-mode plan
+    codex exec --json --ignore-user-config [-s read-only | --dangerously-bypass-…] [resume <id>] <brief>  (ChatGPT login only)
     agy -p <brief> --output-format stream-json --no-server --mode auto --dangerously-skip-permissions | --mode plan
 Windows: no `nice`, no process groups by signal: the CLI starts suspended inside a kill-on-close Job Object
 (BELOW_NORMAL priority, no console window, its own process group) and is resumed; cancel / timeout =
@@ -57,11 +58,13 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zlib
 from pathlib import Path
 
+<<<<<<< nuestro
 import rutas  # noqa: E402
 
 import store
@@ -72,6 +75,11 @@ if WINDOWS:
 # Windows: helper commands open no console window and speak UTF-8 (the default would be the ANSI code page)
 _QUIET = {"encoding": "utf-8", "errors": "replace", "creationflags": proc_win.CREATE_NO_WINDOW} if WINDOWS else {}
 
+=======
+import prioridad
+import store
+
+>>>>>>> linux
 CODE = Path(__file__).resolve().parent  # aura
 ROOT = CODE.parent
 PATTERNS = ("*.py", "*.md", "*.sh")
@@ -79,9 +87,10 @@ SYS_PY = rutas.SYS_PY
 CLAUDE_BIN = os.environ.get("AURA_CLAUDE_BIN") or "claude"
 GROK_BIN = os.environ.get("AURA_GROK_BIN") or "grok"
 AGY_BIN = os.environ.get("AURA_AGY_BIN") or "agy"
+CODEX_BIN = os.environ.get("AURA_CODEX_BIN") or "codex"
 # Memberships first (by headroom), local models last ("they usually don't work"). RUNNERS = can run an improvement.
 ORDER = ("claude", "grok", "agy", "codex", "gemini", "opencode", "ollama")
-LABEL = {"claude": "Claude Code", "grok": "Grok CLI", "agy": "Antigravity CLI", "codex": "Codex CLI", "gemini": "Gemini CLI",
+LABEL = {"claude": "Claude Code", "grok": "Grok CLI", "agy": "Antigravity CLI", "codex": "Codex (ChatGPT)", "gemini": "Gemini CLI",
          "opencode": "opencode", "ollama": "ollama", "grok_bot": "Grok Bot"}
 SETTINGS: dict = {
     "model": None,  # None = the user's default model in Claude Code
@@ -103,16 +112,24 @@ SETTINGS: dict = {
     "brief_ctx_share": 0.05,  # a brief may take this share of a known context window ...
     "brief_tokens_max": 24000,  # ... at most this
     "brief_tokens_unknown": 6000,  # unknown context window: conservative
-    "max_jobs": 2,  # mejoras + encargos running at once (only one may touch Aura's code)
+    "max_jobs": 3,  # agents running at once; the rest wait their turn, none is refused
+    "max_tries": 5,  # launches of one job: another agent, or the same one going on where it stopped
     "work_dir": "~/.local/share/aura/encargos",  # default folder of an encargo (one subfolder each)
     "lock_ttl_min": 30,  # edit lock of Aura's code: expires unless refreshed (it is, every minute, while a job runs)
-    "lock_wait_min": 120,  # a mejora waits this long for another writer to finish, then gives up
+    "lock_wait_min": 24 * 60,  # finished changes wait this long to be put in place while another writer has the code
     "lock_poll_s": 3,
+<<<<<<< nuestro
     "mejora_retries": 2,  # a mejora that fails (or fails its checks) is retried this many times before telling
     "turns_cap": 200,  # a retry after "max turns" doubles the turns, up to this
     "restart_quiet_s": 20,  # a finished mejora restarts Aura after this long without talking to her ...
     "restart_deadline_s": 120,  # ... and at the latest after this long without conversation (noise/TV ignored)
     "restart_max": 2,  # restarts tried to get a change running before reporting it is not
+=======
+    "net_wait_min": 60,  # no internet: the job waits this long for it instead of failing
+    "limit_wait_h": 6,  # nobody else can and the membership renews within this: it waits and goes on by itself
+    "mejoras_con": ("claude", "codex"),  # her own code: these, in this order; the others only if neither can (his rule)
+    "seguir_h": 24,  # «pídele también» without saying which job: the last one, if it is this recent
+>>>>>>> linux
 }
 HOOKS: dict = {"on_event": None}  # the GUI sets a default on_event(id, kind, data) for tool-started runs
 PAID_ENV = re.compile(r"(?i)(API_KEY|_TOKEN|SECRET|PASSWORD|^ANTHROPIC_|^OPENAI_|^GEMINI_|^GOOGLE_API|^DEEPSEEK|"
@@ -138,13 +155,53 @@ def clean_env() -> dict:
 _cache: dict = {}
 
 
+_cache_l: dict = {}  # key -> its lock: two that ask at once do not start the same program twice
+SIRVE_VIEJO_S = 24 * 3600
+
+
 def _cached(key: str, ttl: float, fn):
+    """What fn() said, asked again after ttl. Something older is given at once and asked again meanwhile: whoever is
+    talking does not wait for it (18 s to say «empecé»)."""
     hit = _cache.get(key)
     if hit and _now() - hit[0] < ttl:
         return hit[1]
-    val = fn()
-    _cache[key] = (_now(), val)
-    return val
+    lock = _cache_l.setdefault(key, threading.Lock())
+
+    def pide():
+        val = fn()
+        _cache[key] = (_now(), val)
+        return val
+    if hit and _now() - hit[0] < SIRVE_VIEJO_S:
+        def detras():
+            if lock.acquire(blocking=False):
+                try:
+                    pide()
+                except Exception as exc:  # noqa: BLE001
+                    LOG("cache:", key, exc)
+                finally:
+                    lock.release()
+        threading.Thread(target=detras, name=f"aura-{key}", daemon=True).start()
+        return hit[1]
+    with lock:
+        hit = _cache.get(key)
+        return hit[1] if hit and _now() - hit[0] < ttl else pide()
+
+
+def _a_la_vez(fns: dict) -> dict:
+    """{name: fn()} all at once: each one is another program answering."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as ex:
+        fs = {k: ex.submit(fn) for k, fn in fns.items()}
+        return {k: f.result() for k, f in fs.items()}
+
+
+def precalentar() -> None:
+    """Who can work and with which models, asked while nobody waits (the GUI, a while after starting)."""
+    try:
+        providers()
+        catalog()
+    except Exception as exc:  # noqa: BLE001
+        LOG("precalentar:", exc)
 
 
 def _run(cmd: list[str], timeout: float = 8.0, cwd=None) -> tuple[int, str]:
@@ -313,6 +370,27 @@ def _detect_only(exe_name: str, login_file: str, note: str) -> dict:
             "logged_in": logged, "usable": False, "note": note}
 
 
+def _codex_login() -> str | None:
+    """How Codex is signed in, in its own words (`codex login status`), or None. Only «Logged in using ChatGPT» is the
+    membership; an API key, an access token or Bedrock are paid by use."""
+    exe = _exe(CODEX_BIN, "~/.local/bin/codex", "~/.npm-global/bin/codex")
+    rc, out = _run([exe, "login", "status"], 15) if exe else (1, "")
+    ln = next((x.strip() for x in out.splitlines() if re.match(r"\s*(Logged in|API key)", x)), "")
+    return re.sub(r"\s+-\s.*", "", ln) or None if rc == 0 else None
+
+
+def _codex_info() -> dict:
+    exe = _exe(CODEX_BIN, "~/.local/bin/codex", "~/.npm-global/bin/codex")
+    info = {"installed": bool(exe), "kind": "membership", "headless": True}
+    if not exe:
+        return {**info, "usable": False}
+    m = re.search(r"\d+\.\d+\.\d+", _run([exe, "--version"], 10)[1])
+    login = _codex_login()
+    ok = login == "Logged in using ChatGPT"
+    return {**info, "version": m.group() if m else None, "logged_in": ok, "usable": ok,
+            "note": "" if ok else "no entra con la cuenta de ChatGPT sino con una clave de pago" if login else "sin sesión de ChatGPT"}
+
+
 def _opencode_info() -> dict:
     exe = _exe("opencode", "~/.opencode/bin/opencode")
     if not exe:
@@ -383,12 +461,12 @@ def providers(refresh: bool = False) -> dict:
     improvements), logged_in, usable (= may run an improvement now). Never returns secrets or personal data."""
     if refresh:
         _cache.pop("providers", None)
-    return _cached("providers", 600, lambda: {
-        "claude": _claude_info(), "grok": _grok_info(), "agy": _agy_info(),
-        "codex": _detect_only("codex", ".codex/auth.json", "detectado; falta integrarlo como agente de mejoras"),
-        "gemini": _detect_only("gemini", ".gemini/oauth_creds.json",
-                               "detectado; falta integrarlo como agente de mejoras"),
-        "opencode": _opencode_info(), "ollama": _ollama_info(), "grok_bot": _grok_app_info()})
+    return _cached("providers", 600, lambda: _a_la_vez({
+        "claude": _claude_info, "grok": _grok_info, "agy": _agy_info,
+        "codex": _codex_info,
+        "gemini": lambda: _detect_only("gemini", ".gemini/oauth_creds.json",
+                                       "detectado; falta integrarlo como agente de mejoras"),
+        "opencode": _opencode_info, "ollama": _ollama_info, "grok_bot": _grok_app_info}))
 
 
 def _record_rate_limit(info: dict) -> None:
@@ -412,8 +490,10 @@ def _record_rate_limit(info: dict) -> None:
 
 def _mark_limited(provider: str, until: float | None, why: str) -> None:
     """A provider said "limit reached": do not choose it until `until` (or for limit_backoff_h)."""
-    until = until or _now() + SETTINGS["limit_backoff_h"] * 3600
-    store.kv_set(f"{provider}_limited", {"until": until, "why": why[:200], "at": _now()})
+    if not until and (_limited(provider) or {}).get("cierto"):
+        return  # when it renews is already known
+    cierto, until = bool(until), until or _now() + SETTINGS["limit_backoff_h"] * 3600
+    store.kv_set(f"{provider}_limited", {"until": until, "why": why[:200], "at": _now(), "cierto": cierto})
 
 
 def _limited(provider: str) -> dict | None:
@@ -593,7 +673,7 @@ def headroom(provider: str) -> tuple[float | None, str]:
         reset = (b.get("reset") or "")[:16].replace("T", " ")
         return b["remaining"], (f"queda {round(b['remaining'] * 100)} % {b.get('window') or ''}"
                                 f"{', reinicia ' + reset + ' UTC' if reset else ''}")
-    return None, "sin dato"
+    return None, "uso no visible desde fuera" if provider == "codex" else "sin dato"
 
 
 def _runs_week(provider: str) -> dict:
@@ -602,8 +682,14 @@ def _runs_week(provider: str) -> dict:
     return r[0] if r else {"n": 0, "usd": 0}
 
 
+def _turno(p: str) -> int:
+    """Its place for improving her code; 9 = only if the first ones cannot."""
+    con = SETTINGS["mejoras_con"]
+    return con.index(p) if p in con else 9
+
+
 def choose_provider(auto: bool = False, exclude=(), record: bool = True) -> dict:
-    """The membership CLI with the most headroom, falling back down the list (memberships first, local last).
+    """Who would improve her: his order (SETTINGS["mejoras_con"]), then the one with the most headroom.
     -> {"provider": name | None, "reason": str, "ranked": [names], "scores": {name: score}}"""
     prov = providers()
     order = [p for p in SETTINGS.get("order") or ORDER if p not in exclude]
@@ -617,7 +703,9 @@ def choose_provider(auto: bool = False, exclude=(), record: bool = True) -> dict
         scores[name] = h if h is not None else SETTINGS["unknown_headroom"]
         why[name] = desc
     floor = SETTINGS["auto_min_headroom"] if auto else SETTINGS["min_headroom"]
-    ranked = sorted([n for n, s in scores.items() if s >= floor], key=lambda n: (-scores[n], order.index(n)))
+    ranked = sorted([n for n, s in scores.items() if s >= floor], key=lambda n: (_turno(n), -scores[n], order.index(n)))
+    if auto and ranked and _turno(ranked[0]) == 9 and any(_turno(n) < 9 and s >= SETTINGS["min_headroom"] for n, s in scores.items()):
+        ranked = []  # on her own she leaves his margin alone; that is no reason to use the others
     if ranked:
         top = ranked[0]
         others = [f"{LABEL.get(n, n)}: {why[n]}" for n in order if n != top and n in why][:3]
@@ -671,6 +759,8 @@ def usage(probe: bool = False, local: bool = True) -> dict:
             txt = "Grok CLI: " + (desc if info.get("logged_in") else "sin sesión")
         elif name == "agy":
             txt = "Antigravity CLI: " + (desc if info.get("logged_in") else "sin sesión")
+        elif name == "codex":
+            txt = f"{LABEL[name]}: " + (desc if info.get("usable") else info.get("note") or "sin sesión")
         elif name == "grok_bot":
             txt = f"{', '.join(info.get('apps') or ['Grok Bot'])}: app de escritorio, no sirve para mejoras"
         elif name == "ollama":
@@ -683,7 +773,7 @@ def usage(probe: bool = False, local: bool = True) -> dict:
         lines.append(txt)
     pick = plan_delegation("mejora", "bug_investigation", record=False, job="mejora")
     out["choice"] = {k: v for k, v in pick.items() if k != "chain"}
-    lines.append("Para mejorarme usaría: " + (f"{LABEL[pick['provider']]} ({pick['model']})." if pick["provider"]
+    lines.append("Para mejorarme usaría: " + (f"{LABEL[pick['provider']]} ({pick['model'] or 'su modelo por defecto'})." if pick["provider"]
                                               else "ninguna (" + pick["reason"][:120] + ")."))
     ok, why = budget_ok(rl=rl)
     out["ok"], out["reason"] = ok, why
@@ -767,6 +857,10 @@ CATALOG_DEFAULT: dict[str, list[dict]] = {
          "efforts": ["low", "medium", "high", "xhigh"]},
         {**_M, "id": "grok-4.5", "name": "Grok 4.5", "code": 2, "reason": 2, "ctx": 256_000,
          "efforts": ["low", "medium", "high"]},
+    ],
+    "codex": [  # no model is named: Codex takes the one its server offers this account first (the list changes often)
+        {**_M, "id": None, "name": "GPT por defecto de Codex", "code": 3, "reason": 3, "speed": 2, "weight": "medium",
+         "ctx": 272_000, "efforts": ["low", "medium", "high", "xhigh", "max"], "default": True},
     ],
     "agy": [  # `agy models` (model-effort pairs). Strengths and context window: not published by the CLI.
         {**_M, "id": "gemini-helium", "name": "Gemini Helium", "efforts": ["low", "medium", "high", "xhigh"],
@@ -889,15 +983,14 @@ def catalog(refresh: bool = False) -> dict[str, list[dict]]:
     if hit and not refresh and _now() - float(hit.get("seen_at") or 0) < SETTINGS["catalog_ttl_h"] * 3600:
         return hit["providers"]
     prov = providers()
-    out = {}
-    for p, rows in CATALOG_DEFAULT.items():
-        found = None
-        if (prov.get(p) or {}).get("installed"):
-            try:
-                found = {"grok": _discover_grok, "agy": _discover_agy}.get(p, lambda: None)()
-            except Exception as exc:  # noqa: BLE001
-                LOG("catalog:", p, exc)
-        out[p] = _merge(rows, found, f"{p} models")
+    def hay(p: str) -> list[dict] | None:
+        try:
+            return {"grok": _discover_grok, "agy": _discover_agy}.get(p, lambda: None)() if (prov.get(p) or {}).get("installed") else None
+        except Exception as exc:  # noqa: BLE001
+            LOG("catalog:", p, exc)
+            return None
+    found = _a_la_vez({p: (lambda p=p: hay(p)) for p in CATALOG_DEFAULT})
+    out = {p: _merge(rows, found[p], f"{p} models") for p, rows in CATALOG_DEFAULT.items()}
     learned = store.kv_get("claude_ctx") or {}
     for m in out["claude"]:
         for canon, ctx in learned.items():
@@ -978,7 +1071,11 @@ def norm_provider(name) -> str | None:
 
 
 def _ui_json() -> Path:
+<<<<<<< nuestro
     return rutas.config("ui.json")
+=======
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "aura" / "ui.json"
+>>>>>>> linux
 
 
 def preferred() -> str | None:
@@ -1065,7 +1162,7 @@ def plan_delegation(task_text: str, kind: str | None = None, *, provider: str | 
             continue
         h, hdesc = headroom(p)
         hv = SETTINGS["unknown_headroom"] if h is None else h
-        for m in cat.get(p) or []:
+        for m in cat.get(p) or CATALOG_DEFAULT.get(p) or []:
             if (model and m["id"] != model) or m.get("hidden"):
                 continue
             fit = sum(w * (m.get(k) or 2) for w, k in zip(need, ("code", "reason", "speed"))) / (3 * sum(need))
@@ -1088,6 +1185,13 @@ def plan_delegation(task_text: str, kind: str | None = None, *, provider: str | 
         if c["provider"] not in seen:
             seen.add(c["provider"])
             chain.append(c)
+    if job == "mejora" and not provider:  # her own code: his order, not the margin
+        chain = []
+        for c in sorted(cands, key=lambda c: (_turno(c["provider"]), c not in roomy, -c["score"])):
+            if c["provider"] not in [x["provider"] for x in chain]:
+                chain.append(c)
+        if auto and chain and _turno(chain[0]["provider"]) == 9 and any(budget_ok(provider=p)[0] for p in SETTINGS["mejoras_con"]):
+            chain = []  # what is left of the first ones is his; she does not go to the others for that
     pref, pref_note = (None if provider else preferred()), ""
     if pref:  # the user's choice beats the scoring (even near its limit); only a real limit / absence stops it
         mine = sorted((c for c in cands if c["provider"] == pref and (not model or c["model"] == model)),
@@ -1102,14 +1206,14 @@ def plan_delegation(task_text: str, kind: str | None = None, *, provider: str | 
     if chain:
         top = chain[0]
         reason = ((f"{pref_note}; " if pref_note and top["provider"] != pref else "")
-                  + f"{kind}: {LABEL[top['provider']]} {top['model']}, esfuerzo {top['effort'] or 'por defecto'}, "
+                  + f"{kind}: {LABEL[top['provider']]} {top['model'] or '(su modelo por defecto)'}, esfuerzo {top['effort'] or 'por defecto'}, "
                   f"{'solo lectura' if mode == 'plan' else 'puede editar'} ("
                   + ("tu preferido, " if top["provider"] == pref else "")
                   + f"encaje {top['fit']}, margen {top['headroom_text']})")
         if skipped:
             reason += "; descartados: " + "; ".join(f"{LABEL.get(k, k)}: {v}" for k, v in skipped.items())
         out = {**{k: top[k] for k in ("provider", "model", "effort", "max_turns", "mode", "kind", "ctx",
-                                      "brief_tokens")}, "reason": reason[:600], "chain": chain, "preferred": pref,
+                                      "brief_tokens")}, "reason": reason[:600], "chain": chain, "preferred": pref, "skipped": skipped,
                "pref_note": pref_note if pref and top["provider"] != pref else ""}
     else:
         out = {"provider": None, "model": None, "effort": None, "max_turns": turns, "mode": mode, "kind": kind,
@@ -1119,7 +1223,7 @@ def plan_delegation(task_text: str, kind: str | None = None, *, provider: str | 
                                                                       for k, v in skipped.items()))[:600]}
     if record:
         store.event("improvement" if job == "mejora" else "encargo",
-                    {"ev": "plan", "job": job, **{k: v for k, v in out.items() if k != "chain"},
+                    {"ev": "plan", "job": job, **{k: v for k, v in out.items() if k not in ("chain", "skipped")},
                      "alternatives": [{k: c[k] for k in ("provider", "model", "score")} for c in pool[:4]],
                      "skipped": skipped}, f"plan {job}: {out['reason'][:300]}")
     return out
@@ -1238,6 +1342,7 @@ Reglas:
   prioridad nº 1 del usuario).
 - NO reinicies ni pares Aura, no toques ventanas, teclado, ratón ni audio del usuario. No leas .env ni claves.
 - Nada de rutas absolutas en el código: la carpeta del proyecto se puede mover o renombrar.
+<<<<<<< nuestro
 - Aura ya tiene el cerrojo de edición (aura/.aura-edit.lock) para ti: no lo tomes ni lo borres.
 - Edita con tus herramientas de edición (así sé qué tocaste y solo deshago eso si falla).
 - Al terminar: `/usr/bin/python3 -m py_compile` de cada .py que cambies. Aura comprobará y deshará si no compila.
@@ -1249,6 +1354,20 @@ Reglas:
 - Si de verdad no hace falta cambiar nada, empieza tu resumen con «SIN CAMBIOS:» y explica por qué.
 - Termina con 2-3 frases en español. La PRIMERA, para el usuario, sin rutas ni nombres de archivo: qué mejoró
   (p. ej. «Ahora las descargas largas avisan cada minuto.»); luego qué cambiaste y cómo lo comprobaste.
+=======
+- Trabajas en una COPIA privada del proyecto (con git: `git diff aura-base` es lo que llevas). Cuando termines, Aura
+  comprueba tus cambios y los pone en su código de verdad: no toques la carpeta real ni el cerrojo.
+- Al terminar: `/usr/bin/python3 -m py_compile` de cada .py que cambies y las pruebas de aura/tests que lo cubran.
+- Los eventos de Aura están en SQLite: `python3 aura/store.py tail tool -n 40`, `store.py task <id>`,
+  `store.py search <texto>`, `store.py sql "SELECT ..."` (solo lectura).
+- Si cumples un requisito, márcalo en aura/REQUISITOS.md.
+- Si te falta un dato que solo tiene Aura o el usuario: `python3 "$AURA_MEJORAS" preguntar "…"` (espera la respuesta
+  hasta 100 s; si no llega, sigue con lo demás y míralo luego con `python3 "$AURA_MEJORAS" respuesta`). No preguntes lo
+  que puedas averiguar o decidir tú.
+- Deja en `.git/aura-pruebas` las órdenes de las pruebas que cubren tu cambio (una por línea, desde la raíz, de menos de
+  5 min, sin ventanas, sonido ni red): Aura las repite antes de poner el cambio y otra vez al juntarlo con lo de otros.
+- Termina con 2-3 frases en español: qué cambiaste y cómo lo comprobaste.
+>>>>>>> linux
 
 """
 PREAMBLE_JOB = """Eres un agente de programación ({agent}). Aura, la asistente de escritorio por voz del usuario (Linux
@@ -1258,6 +1377,9 @@ Reglas:
 - Trabaja solo dentro de ese directorio. No toques ventanas, teclado, ratón ni audio del usuario; no pares procesos
   que no hayas lanzado tú. No leas ni muestres claves (.env, credenciales).
 - Sé eficiente: el usuario paga con su membresía; nada de exploraciones largas innecesarias.
+- Si te falta un dato que solo tiene Aura o el usuario: `python3 "$AURA_MEJORAS" preguntar "…"` (espera la respuesta
+  hasta 100 s; si no llega, sigue con lo demás y míralo luego con `python3 "$AURA_MEJORAS" respuesta`). No preguntes lo
+  que puedas averiguar o decidir tú.
 {mode_rule}- Termina con un resumen en español de 3-6 frases: qué hiciste o encontraste, dónde está (rutas) y qué falta.
 
 """
@@ -1301,6 +1423,7 @@ class Run:
         self.pending: dict = {}  # tool call id -> [paths]: hashed when that call completes
         self.left: dict[str, str | None] = {}  # path -> sha the agent left it with (None = it deleted it)
         self.lock_owner = f"aura-{self.job}-{imp}"
+<<<<<<< nuestro
         # the mejora lifecycle: attempts, the original brief (retries add the failure to it), reproductions
         self.brief0 = brief
         self.attempt = 0
@@ -1309,6 +1432,32 @@ class Run:
         self.auto = False  # started by Aura on her own (stricter membership margins when choosing another agent)
         self.fixed: str | None = None  # the provider the user named: retries never switch away from it
         self.announced = False  # its "started" was emitted (later launches are "relaunched": said once)
+=======
+        self.copia = self.aura and mode == "edit"  # she improves a private copy; her real code changes at the end, at once
+        self.nota = ""  # what a new launch must know: who worked before, why it stopped, what failed
+        self.seguir: str | None = None  # session of the same agent to go on with
+        self.msgs: list[str] = []  # said to the agent and not delivered yet
+        self.preguntas: dict[str, str] = {}  # its questions without an answer: number -> text
+        self.wlock = threading.Lock()
+        self.con_turno = False
+        self.puestos: list[str] | None = None  # files of her real code it changed, once they are in place
+        self.cierra_at = 0.0
+        self.ultimo = ""  # its last words: some CLIs give as result everything they said, glued together
+        self.raiz = self.tag  # its folder's name: a job that goes on with an earlier one works where that one did
+        self.sigue: str | None = None  # the job whose session this one goes on with ("m5")
+        self.porque: dict[str, str] = {}  # agent -> why it could not do this
+        self.elegido = False  # he asked for this agent (for this job, or as his preference)
+        self.donde = ""  # in what state its folder is
+        self.previo = ""  # what was done before, for an agent that did not live it
+        self.partes: list[str] = []  # what was asked, piece by piece
+        self.hechas: dict[int, str] = {}  # piece -> what came of it, told by the agent
+        self.agentes: dict[str, dict] = {}  # its subagents: call id -> {"que", "estado", "res", "fondo"}
+        self.datos: dict | None = None  # the row's `data`, as last written
+        self.dlock = threading.Lock()
+        self.hablo = False  # this launch got as far as answering or doing something
+        self.pausa = False  # waiting for something outside (internet, the membership): it holds nobody's turn
+        self.causa = ""  # what the CLI said went wrong, by its own category (authentication_failed, overloaded…)
+>>>>>>> linux
 
     provider = property(lambda self: self.plan.get("provider") or "claude")
     tag = property(lambda self: f"{'m' if self.job == 'mejora' else 'e'}{self.id}")
@@ -1321,13 +1470,54 @@ class Run:
         return f"{'la mejora' if self.job == 'mejora' else 'el encargo'} {self.tag}"
 
     def prompt(self) -> str:
+        if self.seguir and self.nota:  # the same session goes on: it already knows the rest
+            return self.nota
+        nota = (self._reparto() + (f"\n\n# Lo que ya se hizo antes\n{self.previo}" if self.previo else "")
+                + (f"\n\n# Dónde está el trabajo\n{self.nota}" if self.nota else ""))
         if self.job == "mejora" and self.aura:
+<<<<<<< nuestro
             return _os_text(PREAMBLE.replace("{agent}", self.agent)) + self.brief
         if WINDOWS:
             return _os_text(PREAMBLE_JOB.replace("{agent}", self.agent).replace("{cwd}", str(self.cwd))
                             .replace("{mode_rule}", MODE_RULE.get(self.mode, MODE_RULE["edit"]))) + self.brief
+=======
+            return PREAMBLE.replace("{agent}", self.agent) + self.brief + nota
+>>>>>>> linux
         return (PREAMBLE_JOB.replace("{agent}", self.agent).replace("{cwd}", str(self.cwd))
-                .replace("{mode_rule}", MODE_RULE.get(self.mode, MODE_RULE["edit"])) + self.brief)
+                .replace("{mode_rule}", MODE_RULE.get(self.mode, MODE_RULE["edit"])) + self.brief + nota)
+
+    @property
+    def grande(self) -> bool:
+        """Worth several hands at once (each subagent costs its own context): many pieces, or he asked for all of it."""
+        return self.provider in ("claude", "codex") and (len(self.partes) >= 3 or self.plan.get("effort") == "max")
+
+    @property
+    def rama(self) -> str:
+        return f"aura/{self.raiz}"
+
+    def suplente(self) -> str:
+        """An improvement in the hands of an agent that is only there in case: which, and why the first ones could not."""
+        if self.job != "mejora" or self.elegido or _turno(self.provider) < 9:
+            return ""
+        return f"la hace {self.agent} porque " + " y ".join(
+            f"{LABEL[p]} no puede ({(self.porque.get(p) or 'sin dato').removeprefix(LABEL[p]).strip(' :.')})"
+            for p in SETTINGS["mejoras_con"])
+
+    def _reparto(self) -> str:
+        """The pieces asked for, how to tell her about each, and whether to split them."""
+        out = ""
+        if len(self.partes) > 1:
+            out = "\n\n# Partes\n" + "\n".join(f"{i}. {p}" for i, p in enumerate(self.partes, 1)) + (
+                '\nAl acabar cada una: `python3 "$AURA_MEJORAS" parte <número> "<qué quedó, en una frase>"`.')
+        if self.grande:
+            return out + ("\nRepártelo: un subagente" + (" (herramienta Agent)" if self.provider == "claude" else "")
+                          + " por parte que no toque los mismos archivos que otra, "
+                          "lanzados a la vez en un mismo mensaje; espera a todos, junta su trabajo y comprueba el conjunto tú.")
+        return out + "\n\nHazlo tú mismo, sin subagentes, salvo que el pedido diga otra cosa." if self.provider in ("claude", "codex") else out
+
+    @property
+    def buzon(self) -> Path:
+        return copias_dir() / "buzon" / self.tag
 
     def emit(self, kind: str, text: str, **data) -> None:
         data = {"id": self.id, "job": self.job, "tag": self.tag, "ev": kind, "text": text, "provider": self.provider,
@@ -1343,6 +1533,7 @@ class Run:
 
     def set_state(self, state: str, **fields) -> None:
         self.state = state
+        self.last = fields.get("last") or self.last
         task_state = {"starting": "queued", "waiting": "queued", "running": "running", "checking": "running",
                       "done": "done",
                       "failed": "failed", "reverted": "failed", "cancelled": "cancelled"}[state]
@@ -1390,19 +1581,18 @@ def _active() -> list[Run]:
 
 
 def _begin(brief: str, reason: str, on_event, tests, *, job: str, cwd: Path, force: bool, auto: bool,
-           provider: str | None, kind: str | None, model: str | None, effort: str | None) -> int:
-    """Shared by start() (mejora) and delegate() (encargo): refuse or plan, insert the row, run in background."""
+           provider: str | None, kind: str | None, model: str | None, effort: str | None,
+           partes: builtins.list[str] | None = None, padre: dict | None = None) -> int:
+    """Shared by start() (mejora), delegate() (encargo) and continuar() (padre: the job whose session goes on): refuse
+    or plan, insert the row, run in background."""
     brief = (brief or "").strip()
     if not brief:
         raise RuntimeError("Falta el encargo.")
-    aura = _is_aura(cwd)
     with _lock:
-        act = _active()
-        if aura and any(r.aura for r in act):
-            r = next(r for r in act if r.aura)
-            raise RuntimeError(f"Ya hay {r.name} cambiando el código de Aura: espera a que termine o cancélala.")
-        if len(act) >= SETTINGS["max_jobs"]:
-            raise RuntimeError(f"Ya hay {len(act)} trabajos en marcha ({', '.join(r.tag for r in act)}): espera.")
+        same = next((r for r in _active() if r.job == job and " ".join(r.reason.split()) == " ".join(
+            (reason or brief.splitlines()[0])[:160].split())), None)
+        if same and not padre:  # asked twice while it is being done
+            return same.id
         if provider and provider not in RUNNERS:
             raise RuntimeError(f"No sé usar {provider} para esto (sé: {', '.join(LABEL[p] for p in RUNNERS)}).")
         plan = plan_delegation(brief, kind, provider=provider, model=model, effort=effort, auto=auto, job=job)
@@ -1415,6 +1605,8 @@ def _begin(brief: str, reason: str, on_event, tests, *, job: str, cwd: Path, for
                                        "brief_tokens": SETTINGS["brief_tokens_unknown"]}]
         if not chain:
             raise RuntimeError(plan["reason"])
+        if padre:
+            chain = _al_frente(chain, padre.get("provider"), job)
         reason = (reason or brief.splitlines()[0])[:160]
         mode = "edit" if job == "mejora" else plan["mode"]
         brief = fit_brief(brief[:60000], chain[0]["brief_tokens"])
@@ -1429,7 +1621,18 @@ def _begin(brief: str, reason: str, on_event, tests, *, job: str, cwd: Path, for
              job, str(cwd), plan["kind"], top["effort"])).lastrowid).result(5)
         run = Run(imp, brief, reason, on_event, [*(tests or []), *_tests_in(brief)], chain, job=job, cwd=cwd,
                   mode=mode, kind=plan["kind"])
+<<<<<<< nuestro
         run.auto, run.fixed = auto, provider
+=======
+        run.solo = bool(auto)
+        run.partes = partes or []
+        run.porque = {k: v for k, v in (plan.get("skipped") or {}).items() if _turno(k) < 9}
+        run.elegido = bool(provider) or plan.get("preferred") == chain[0]["provider"]
+        if padre:
+            _heredar(run, padre)
+        _dato(run, partes=run.partes, raiz=run.raiz, sigue=run.sigue, pedido_a=provider, elegido=run.elegido,
+              porque=run.porque)
+>>>>>>> linux
         RUNS[imp] = run
         run.set_state("starting")
         run.thread = threading.Thread(target=_work, args=(run,), name=f"aura-{job}-{imp}", daemon=True)
@@ -1439,12 +1642,12 @@ def _begin(brief: str, reason: str, on_event, tests, *, job: str, cwd: Path, for
 
 def start(brief: str, reason: str = "", on_event=None, tests: list[str] | None = None, force: bool = False,
           auto: bool = False, provider: str | None = None, kind: str | None = None, model: str | None = None,
-          effort: str | None = None) -> int:
+          effort: str | None = None, partes: builtins.list[str] | None = None) -> int:
     """Improve Aura's own code in the background. Returns its id. Raises RuntimeError (Spanish) if refused.
     provider/model/effort None: plan_delegation() picks (membership with margin, model fit for the job)."""
     return _begin(brief, reason, on_event, tests, job="mejora", cwd=ROOT, force=force, auto=auto, provider=provider,
                   kind=kind or ("bug_investigation" if re.search(r"(?m)^## Evidencia", brief or "") else None),
-                  model=model, effort=effort)
+                  model=model, effort=effort, partes=partes)
 
 
 def work_dir(imp_hint: str = "") -> Path:
@@ -1488,10 +1691,15 @@ def delegate(pedido: str, carpeta: str | None = None, tipo: str | None = None, o
         cwd = made = work_dir()
     if _is_aura(cwd) and KINDS[kind][2] == "edit":  # her own code, with edit rights: only as a mejora
         return start(pedido, reason, on_event=on_event, tests=tests, auto=auto, provider=provider, kind=kind,
-                     model=model, effort=effort)
+                     model=model, effort=effort, partes=_partes(pedido))
+    if carpeta and KINDS[kind][2] == "edit" and not _is_aura(cwd):  # two agents writing in one folder undo each other
+        otro = next((x for x in _active() if x.mode == "edit" and not x.aura and x.cwd == cwd
+                     and provider in (None, x.provider)), None)
+        if otro and hablar(otro.tag, pedido)[0]:
+            return otro.id
     try:
         return _begin(pedido, reason, on_event, tests, job="encargo", cwd=cwd, force=False, auto=auto,
-                      provider=provider, kind=kind, model=model, effort=effort)
+                      provider=provider, kind=kind, model=model, effort=effort, partes=_partes(pedido))
     except RuntimeError:
         if made is not None:
             try:
@@ -1499,6 +1707,138 @@ def delegate(pedido: str, carpeta: str | None = None, tipo: str | None = None, o
             except OSError:
                 pass
         raise
+
+
+# ---- the same session goes on: a request that belongs to an earlier job is said to whoever did it
+
+RX_PARTE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+(\S.*)$")
+
+
+def _partes(pedido: str) -> builtins.list[str]:
+    """The pieces of a request written as a list ([] if it is one thing)."""
+    out = [m.group(1).strip()[:200] for m in map(RX_PARTE.match, (pedido or "").splitlines()) if m]
+    return out if len(out) > 1 else []
+
+
+def _dato(run: "Run", **kw) -> None:
+    """Facts of a job that must outlive this process."""
+    with run.dlock:
+        if run.datos is None:
+            run.datos = _row_data(run.id)
+        run.datos.update(kw)
+        _update(run.id, data=dict(run.datos))
+
+
+def _al_frente(chain: builtins.list[dict], p: str | None, job: str) -> builtins.list[dict]:
+    """Whoever has the conversation goes first (not one that was only a substitute in her own code)."""
+    if job == "mejora" and _turno(p or "") == 9:
+        return chain
+    return sorted(chain, key=lambda c: c["provider"] != p)
+
+
+def _heredar(run: "Run", padre: dict) -> None:
+    """run goes on with the session of an earlier job, in the folder where that one worked."""
+    ptag, d = f"{'e' if padre.get('job') == 'encargo' else 'm'}{padre['id']}", _row_data(padre["id"])
+    run.sigue, run.raiz = ptag, d.get("raiz") or ptag
+    como = {"done": "terminado", "failed": "no terminó", "reverted": "no pasó las pruebas y no se puso",
+            "cancelled": "cancelado"}.get(padre["state"], padre["state"])
+    ch = padre.get("changed") or []
+    run.previo = (f"El trabajo {ptag} ({como}): {padre.get('reason')}"
+                  + (f"\nCambió: {', '.join(ch[:20])}" if ch else "")
+                  + (f"\nResultado: {(padre.get('result') or '')[:1500]}" if padre.get("result") else "")
+                  + (f"\nPor qué no terminó: {padre['error'][:300]}" if padre.get("error") else ""))
+    donde = ""
+    if run.copia:
+        vieja = copias_dir() / run.raiz
+        if (vieja / ".git").is_dir():
+            run.cwd = vieja
+            donde = "\nLa copia sigue como quedó (`git diff aura-base`)."
+        else:
+            donde = ("\nLa copia es nueva, con el código de Aura de ahora" + (", que ya lleva aquello."
+                     if padre["state"] == "done" else f"; lo que se hizo y no se puso está en {_parche_de(run)}."
+                     if _parche_de(run).exists() else "."))
+    run.donde = donde.strip()
+    if padre.get("session_id") and padre.get("provider") == run.provider:
+        run.seguir, run.nota = padre["session_id"], f"[Aura] {run.brief}{run._reparto()}{donde}"
+    else:
+        run.nota = run.donde
+
+
+def continuar(imp, pedido: str, on_event=None, tipo: str | None = None) -> int:
+    """A finished job goes on: same agent, same session (it remembers everything), same folder. -> the new job's id."""
+    imp = _resolve(imp)
+    padre = _row(imp) if imp else None
+    if not padre:
+        raise RuntimeError("No encuentro ese trabajo.")
+    job, cwd = padre.get("job") or "mejora", Path(padre.get("cwd") or ROOT)
+    kind = tipo if tipo in KINDS else next((k for k, rx in RX_KIND if rx.search(pedido or "")), None) or padre.get("kind")
+    kind = kind if kind in KINDS else None
+    if _is_aura(cwd):
+        if kind and KINDS[kind][2] == "edit":
+            job, cwd = "mejora", ROOT
+    elif not cwd.is_dir():
+        raise RuntimeError(f"La carpeta de ese trabajo ya no existe ({cwd}).")
+    prov = _row_data(padre["id"]).get("pedido_a")  # he named that agent; otherwise the usual order, its session first
+    args = dict(job=job, cwd=cwd, force=False, auto=False, kind=kind, model=None, effort=None, partes=_partes(pedido),
+                padre=padre)
+    reason = " ".join(pedido.split())[:160]
+    try:
+        return _begin(pedido, reason, on_event, None, provider=prov, **args)
+    except RuntimeError:
+        if not prov:
+            raise
+        return _begin(pedido, reason, on_event, None, provider=None, **args)  # that one cannot now: another, told all of it
+
+
+def decir(imp, text: str, job: str | None = None) -> tuple[bool, str, int | None]:
+    """«Pídele también…», «que siga», «ahora lo otro»: to the session that has the context, working or finished.
+    -> (ok, which session it was, job id)."""
+    text = (text or "").strip()
+    if not text:
+        return False, "Falta qué decirle.", None
+    if imp in (None, ""):
+        store.flush(1)
+        vivos = [r for r in _active() if not job or r.job == job]
+        if vivos:
+            imp = vivos[-1].tag
+        else:
+            rows = store.query("SELECT id, ts, ended, reason, coalesce(job, 'mejora') AS job FROM improvements"
+                               + (" WHERE coalesce(job, 'mejora') = ?" if job else "") + " ORDER BY id DESC LIMIT 1",
+                               (job,) if job else ())
+            if not rows:
+                return False, "No hay ningún trabajo que seguir: encárgalo con accion=iniciar.", None
+            r = rows[0]
+            tag, hace = f"{'e' if r['job'] == 'encargo' else 'm'}{r['id']}", _now() - float(r["ended"] or r["ts"])
+            if hace > SETTINGS["seguir_h"] * 3600:
+                return False, (f"Lo último fue {tag} («{(r['reason'] or '')[:80]}»), hace {_dura(hace)}. Si es ese, repite con "
+                               f"id={tag}; si es otra cosa, accion=iniciar."), None
+            imp = tag
+    n = _resolve(imp)
+    fila = _row(n) if n else None
+    if not fila:
+        return False, f"No existe el trabajo {imp}.", None
+    raiz = _row_data(n).get("raiz") or f"{'e' if fila.get('job') == 'encargo' else 'm'}{n}"
+    vivo = RUNS.get(n) if n in RUNS and RUNS[n].state in ACTIVE else next((r for r in _active() if r.raiz == raiz), None)
+    if vivo:
+        ok, txt = hablar(vivo.tag, text)
+        return ok, txt, vivo.id
+    hijas = store.query("SELECT id FROM improvements WHERE id > ? AND json_extract(data, '$.raiz') = ? ORDER BY id DESC LIMIT 1",
+                        (n, raiz))
+    n = hijas[0]["id"] if hijas else n  # the last chapter of that session
+    try:
+        m = continuar(n, text)
+    except RuntimeError as exc:
+        return False, str(exc), None
+    run = RUNS[m]
+    if run.seguir:
+        return True, (f"Se lo pedí a la misma sesión de {run.agent} que hizo {run.sigue}: conserva todo lo hablado. "
+                      f"Ahora es {run.tag}; te aviso al terminar."), m
+    return True, (f"La sesión de {run.sigue} no se puede retomar con {run.agent}: abrí una nueva ({run.tag}) y le conté lo "
+                  "que se hizo. Te aviso al terminar."), m
+
+
+def _dura(s: float) -> str:
+    return f"{int(s // 60)} min" if s < 5400 else f"{s / 3600:.0f} h" if s < 172800 else f"{s / 86400:.0f} días"
 
 
 _AURA_RX: list = []
@@ -1512,7 +1852,11 @@ def about_aura(text: str) -> bool:
                                                           "overlay", "vocab")]
         _AURA_RX.append(re.compile(
             r"(?i)\baura\b|\baura_\w+|\btu (propio )?c[oó]digo|\b(sus|tus) (m[oó]dulos|archivos|herramientas)|"
+<<<<<<< nuestro
             r"\baura/|\b(la )?voz\b|\bo[ií]do\b|\b(" + "|".join(map(re.escape, stems)) + r")\.py\b"
+=======
+            r"\baura\b|\b(la )?voz\b|\bo[ií]do\b|\b(" + "|".join(map(re.escape, stems)) + r")\.py\b"
+>>>>>>> linux
             + (r"|\b(" + "|".join(map(re.escape, distinct)) + r")\b" if distinct else "")))
     return bool(_AURA_RX[0].search(text or ""))
 
@@ -1533,7 +1877,14 @@ def _nice(exe: str) -> list[str]:
 
 def _cmd_claude(run: Run) -> list[str]:
     exe = _exe(CLAUDE_BIN, "~/.local/bin/claude") or CLAUDE_BIN
+<<<<<<< nuestro
     cmd = [*_nice(exe), "-p", run.prompt(), "--output-format", "stream-json", "--verbose"]
+=======
+    # its prompt goes through stdin, which stays open: Aura can tell it something while it works (hablar)
+    cmd = ["nice", "-n", "10", exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    if run.seguir:
+        cmd += ["--resume", run.seguir]
+>>>>>>> linux
     cmd += ["--permission-mode", "plan"] if run.mode == "plan" else ["--dangerously-skip-permissions"]
     if SETTINGS.get("lean", True):
         cmd += ["--safe-mode", "--strict-mcp-config"]
@@ -1544,8 +1895,13 @@ def _cmd_claude(run: Run) -> list[str]:
 
 def _cmd_grok(run: Run) -> list[str]:
     exe = _exe(GROK_BIN, "~/.local/bin/grok") or GROK_BIN
+<<<<<<< nuestro
     cmd = [*_nice(exe), "-p", run.prompt(), "--output-format", "stream-json", "--cwd", str(run.cwd),
            "--no-memory"]
+=======
+    cmd = ["nice", "-n", "10", exe, "-p", run.prompt(), "--output-format", "stream-json", "--cwd", str(run.cwd),
+           "--no-memory", *(["--resume", run.seguir] if run.seguir else [])]
+>>>>>>> linux
     cmd += ["--permission-mode", "plan"] if run.mode == "plan" else ["--always-approve"]
     if run.plan.get("max_turns"):
         cmd += ["--max-turns", str(run.plan["max_turns"])]
@@ -1555,13 +1911,98 @@ def _cmd_grok(run: Run) -> list[str]:
 def _cmd_agy(run: Run) -> list[str]:
     exe = _exe(AGY_BIN, "~/.local/bin/agy") or AGY_BIN
     # --no-server: its own embedded server, gone with the process group (nothing left running)
+<<<<<<< nuestro
     cmd = [*_nice(exe), "-p", run.prompt(), "--output-format", "stream-json", "--no-server",
            "--disable-slash-commands", "--print-timeout", f"{SETTINGS['timeout_min']}m"]
+=======
+    cmd = ["nice", "-n", "10", exe, "-p", run.prompt(), "--output-format", "stream-json", "--no-server",
+           "--disable-slash-commands", "--print-timeout", f"{SETTINGS['timeout_min']}m",
+           *(["--conversation", run.seguir] if run.seguir else [])]
+>>>>>>> linux
     cmd += ["--mode", "plan"] if run.mode == "plan" else ["--mode", "auto", "--dangerously-skip-permissions"]
     return cmd + _model_args(run)
 
 
-RUNNERS = {"claude": _cmd_claude, "grok": _cmd_grok, "agy": _cmd_agy}
+def _cmd_codex(run: Run) -> list[str]:
+    exe = _exe(CODEX_BIN, "~/.local/bin/codex", "~/.npm-global/bin/codex") or CODEX_BIN
+    # his config.toml is left out (it may name a paid provider, and its MCP servers cost tokens); the login still counts
+    cmd = ["nice", "-n", "10", exe, "exec", "--json", "--ignore-user-config", "--skip-git-repo-check"]
+    cmd += ["-s", "read-only"] if run.mode == "plan" else ["--dangerously-bypass-approvals-and-sandbox"]
+    if run.grande:
+        cmd.append("--subagents")
+    if run.plan.get("model"):
+        cmd += ["-m", str(run.plan["model"])]
+    if run.plan.get("effort"):
+        cmd += ["-c", f'model_reasoning_effort="{run.plan["effort"]}"']
+    return cmd + (["resume", run.seguir] if run.seguir else []) + ["--", run.prompt()]
+
+
+RX_OTRA_HORA = re.compile(r"(?i)try again at (?:([A-Z][a-z]{2}) (\d{1,2})[a-z]{2}, (\d{4}) )?(\d{1,2}):(\d\d) ([AP])M")
+
+
+def _codex_hora(msg: str) -> float | None:
+    """When Codex says its limit renews («try again at 3:15 PM», «… Dec 23rd, 2026 9:00 AM»), as a timestamp."""
+    m = RX_OTRA_HORA.search(msg or "")
+    if not m:
+        return None
+    mes, dia, anio, h, mi, ap = m.groups()
+    t = time.localtime()
+    meses = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    y, mo, d = (int(anio), meses.index(mes) + 1, int(dia)) if mes in meses else (t.tm_year, t.tm_mon, t.tm_mday)
+    return time.mktime((y, mo, d, int(h) % 12 + (12 if ap.upper() == "P" else 0), int(mi), 59, 0, 0, -1))
+
+
+def _on_codex(run: Run, d: dict) -> None:
+    """codex exec --json (codex-rs/exec/src/exec_events.rs, 0.179): thread.started, item.*, turn.completed|failed, error."""
+    typ = d["type"]
+    if typ == "thread.started":
+        _started(run, d.get("thread_id"), run.plan.get("model"))
+    elif typ.startswith("item."):
+        it = d.get("item") or {}
+        t, cid, fin = it.get("type"), ("codex", it.get("id")), typ == "item.completed"
+        run.hablo = run.hablo or t != "error"
+        if t in ("agent_message", "reasoning"):
+            if fin:
+                _thinking(run, it.get("text") or "")
+        elif t == "command_execution":
+            if typ == "item.started":
+                _tool_use(run, "shell", {"command": it.get("command") or ""}, call_id=cid)
+            elif fin:
+                _settle(run, cid)
+                if it.get("status") == "failed":
+                    run.emit("tool_error", " ".join(str(it.get("aggregated_output") or "").split())[-160:],
+                             full=it.get("aggregated_output"))
+        elif t == "file_change":
+            if fin:
+                for c in it.get("changes") or []:
+                    _tool_use(run, "edit", {"file_path": c.get("path")})
+        elif t == "collab_tool_call":
+            for th in it.get("receiver_thread_ids") or []:
+                _subagente(run, th, que=" ".join(str(it.get("prompt") or "").split())[:100])
+            for th, a in (it.get("agents_states") or {}).items():
+                est = {"completed": "terminó", "errored": "falló", "interrupted": "se paró", "shutdown": "se paró"}.get(a.get("status"), "")
+                _subagente(run, th, estado=est, res=str(a.get("message") or ""))
+        elif t in ("mcp_tool_call", "web_search", "tool_call") and typ == "item.started":
+            _tool_use(run, str(it.get("tool") or t), it.get("arguments") or {"query": it.get("query") or ""})
+    elif typ == "turn.completed":
+        u = d.get("usage") or {}
+        hit = int(u.get("cached_input_tokens") or 0)
+        _llm(run, run.plan.get("model"), max(0, int(u.get("input_tokens") or 0) - hit), hit, u.get("output_tokens"))
+        run.result = {"subtype": "success", "is_error": False, "result": run.ultimo, "usage": u}
+    elif typ in ("turn.failed", "error"):
+        msg = str((d.get("error") or {}).get("message") if typ == "turn.failed" else d.get("message") or "")
+        run.result = {"subtype": "error", "is_error": True, "error": msg}  # an «error» it gets over is followed by turn.completed
+        if re.search(r"(?i)usage limit|rate limit", msg):
+            run.causa = "rate_limit"
+            if _codex_hora(msg):
+                _mark_limited("codex", _codex_hora(msg), "límite de la membresía de ChatGPT")
+        elif re.search(r"(?i)at capacity|overloaded|high demand", msg):
+            run.causa = "overloaded"
+        elif re.search(r"(?i)\b401\b|log ?in again|sign in again|not logged in", msg):
+            run.causa = "authentication_failed"
+
+
+RUNNERS = {"claude": _cmd_claude, "codex": _cmd_codex, "grok": _cmd_grok, "agy": _cmd_agy}
 
 
 def _cmd(run: Run) -> list[str]:
@@ -1639,7 +2080,7 @@ def _shell_targets(run: Run, cmd: str) -> list[str]:
 def _attribute(run: Run, keys: list[str], call_id) -> None:
     """The agent is about to write these files: remember them, save a 'before' copy of any file the start
     snapshot did not cover (so a restore never deletes a file that existed), hash them when the call completes."""
-    if not run.aura:
+    if not run.aura or run.copia:
         return
     fresh = {}
     for k in keys:
@@ -1679,6 +2120,8 @@ def _tool_use(run: Run, name: str, inp, call_id=None) -> None:
             inp = {"input": inp}
     inp = inp if isinstance(inp, dict) else {}
     what = _summ_input(name, inp)
+    if name in ("Agent", "Task") and isinstance(call_id, tuple) and run.provider == "claude":
+        _subagente(run, call_id[1], que=str(inp.get("description") or what)[:100])
     run.last = f"{name} {what}".strip()[:160]
     if name in EDIT_TOOLS or RX_EDIT_TOOL.search(name or ""):
         path = next((inp.get(k) for k in ("file_path", "path", "target_file", "TargetFile", "AbsolutePath",
@@ -1697,10 +2140,33 @@ def _tool_use(run: Run, name: str, inp, call_id=None) -> None:
         run.emit("tool", run.last, tool=name, input=inp, **({"targets": targets} if targets else {}))
 
 
+def _subagente(run: Run, cid: str, que: str = "", estado: str = "", res: str = "", fondo: bool = False) -> None:
+    """What is known of one of its subagents, from the stream: started, in the background, finished and with what."""
+    a = run.agentes.setdefault(cid, {"que": que, "estado": "trabajando", "res": "", "fondo": False})
+    a["que"], a["fondo"] = a["que"] or que, a["fondo"] or fondo
+    if estado and a["estado"] == "trabajando":
+        a["estado"], a["res"] = estado, " ".join(res.split())[:200]
+        run.emit("subagent", f"Subagente «{a['que']}» {estado}: {a['res'][:120]}", agent=a)
+        _dato(run, agentes=[*run.agentes.values()])
+
+
+def _avance(run: Run) -> str:
+    """Pieces and subagents, with what came of each ("" when it is one small thing)."""
+    out = ""
+    if len(run.partes) > 1:
+        out += " Partes: " + "; ".join(f"{i}) {p[:60]}" + (f" — {run.hechas[i]}" if i in run.hechas else "")
+                                       for i, p in enumerate(run.partes, 1)) + "."
+    if run.agentes:
+        out += " Subagentes: " + "; ".join(f"«{a['que'][:50]}» {a['estado']}" + (f" ({a['res'][:80]})" if a["res"] else "")
+                                           for a in run.agentes.values()) + "."
+    return out
+
+
 def _thinking(run: Run, txt: str) -> None:
     txt = (txt or "").strip()
     if txt:
         run.last = " ".join(txt.split())[:160]
+        run.ultimo = txt
         run.emit("thinking", run.last, full=txt)
 
 
@@ -1802,12 +2268,19 @@ def _grok_tool(run: Run, d: dict) -> None:
 
 def _on_line(run: Run, d: dict) -> None:
     """One stream-json event of Claude Code, Grok CLI or agy -> store + on_event."""
+    if d.get("type") in ("assistant", "user"):
+        run.cierra_at = 0.0
+    if (d.get("type") in ("assistant", "tool_call", "tool_use", "thinking") and not d.get("error")) or d.get("event") == "step_update":
+        run.hablo = True
     if None in run.pending:  # a write without a call id: done by the time the next line arrives
         _settle(run, None)
     if "event" in d and "type" not in d:
         _on_agy(run, d)
         return
     typ = d.get("type")
+    if run.provider == "codex" and isinstance(typ, str):
+        _on_codex(run, d)
+        return
     if typ == "system":
         sub = d.get("subtype")
         if sub == "init":
@@ -1819,7 +2292,14 @@ def _on_line(run: Run, d: dict) -> None:
                 return
             _started(run, d.get("session_id"), d.get("model"), tools=len(d.get("tools") or []),
                      permission=d.get("permissionMode"), version=d.get("claude_code_version"), auth=src)
-        elif sub and not sub.startswith("hook"):
+        elif sub and not sub.startswith("hook") and sub != "thinking_tokens":  # one a second while it thinks: says nothing
+            if sub == "api_retry":
+                run.causa = str(d.get("error") or "")
+            elif sub == "task_started" and d.get("task_type") == "local_agent" and d.get("tool_use_id"):
+                _subagente(run, d["tool_use_id"], que=str(d.get("description") or "")[:100], fondo=bool(d.get("is_backgrounded")))
+            elif sub == "task_notification" and d.get("tool_use_id") in run.agentes:
+                _subagente(run, d["tool_use_id"], res=str(d.get("summary") or ""),
+                           estado={"completed": "terminó", "failed": "falló"}.get(str(d.get("status")), "se paró"))
             run.emit("system", sub, raw=d)
         return
     if typ == "thinking":  # Grok: deltas, then "completed"
@@ -1845,11 +2325,14 @@ def _on_line(run: Run, d: dict) -> None:
         return
     if typ == "assistant":
         msg = d.get("message") or {}
+        run.causa = str(d.get("error") or "")  # its own category of what went wrong; a normal message clears it
         for block in msg.get("content") or []:
             if not isinstance(block, dict):
                 continue
             bt = block.get("type")
             if bt in ("text", "thinking"):
+                if d.get("parent_tool_use_id"):
+                    continue  # a subagent's words are not its answer
                 _thinking(run, block.get("text") or block.get("thinking") or "")
             elif bt in ("tool_use", "tool_call", "function_call"):
                 fn = block.get("function") if isinstance(block.get("function"), dict) else {}
@@ -1866,6 +2349,12 @@ def _on_line(run: Run, d: dict) -> None:
         for block in (d.get("message") or {}).get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id"):
                 _settle(run, ("claude", block["tool_use_id"]))
+                sub = run.agentes.get(block["tool_use_id"])
+                if sub and not sub["fondo"]:
+                    c = block.get("content")
+                    _subagente(run, block["tool_use_id"], estado="falló" if block.get("is_error") else "terminó",
+                               res=c if isinstance(c, str) else " ".join(str(x.get("text") or "") for x in c or []
+                                                                         if isinstance(x, dict)))
             if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
                 c = block.get("content")
                 txt = c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
@@ -1875,11 +2364,14 @@ def _on_line(run: Run, d: dict) -> None:
         info = d.get("rate_limit_info") or {}
         if run.provider == "claude":
             _record_rate_limit(info)
+            if info.get("status") == "rejected":
+                run.causa = "rate_limit"
         run.emit("usage", f"Membresía: {info.get('rateLimitType')} al {round(float(info.get('utilization') or 0) * 100)}"
                           f" % ({info.get('status')})", info=info)
         return
     if typ == "result":
         run.result = d
+        run.cierra_at = _now() + 2.5  # nothing more said to it meanwhile: its input is closed and it ends
         if run.provider == "claude":  # learn the real context window of the model used
             for canon, mu in (d.get("modelUsage") or {}).items():
                 if isinstance(mu, dict) and mu.get("contextWindow"):
@@ -1917,9 +2409,10 @@ def _kill(run: Run) -> None:
     threading.Thread(target=hard, daemon=True).start()
 
 
-def _compile(paths: list[str]) -> dict[str, str]:
+def _compile(paths: list[str], base: Path | None = None) -> dict[str, str]:
     """{rel path: error} for the .py files that do not compile (system Python, nothing written to disk)."""
-    py = [str(ROOT / p) for p in paths if p.endswith(".py") and (ROOT / p).exists()]
+    base = base or ROOT
+    py = [str(base / p) for p in paths if p.endswith(".py") and (base / p).exists()]
     if not py:
         return {}
     code = ("import sys, json\nbad = {}\nfor f in sys.argv[1:]:\n    try:\n"
@@ -1930,7 +2423,7 @@ def _compile(paths: list[str]) -> dict[str, str]:
         bad = json.loads(p.stdout or "{}")
     except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
         return {"*": f"no pude compilar: {exc}"}
-    return {_rel(Path(k)): v for k, v in bad.items()}
+    return {os.path.relpath(k, base): v for k, v in bad.items()}
 
 
 def _run_tests(run: Run) -> list[dict]:
@@ -1942,6 +2435,7 @@ def _run_cmds(run: Run, cmds: list[str]) -> list[dict]:
     same second as the agent's edit) must never make a check pass or fail."""
     import tempfile
     out = []
+<<<<<<< nuestro
     pyc = tempfile.mkdtemp(prefix="aura-check-pyc-")
     env = {**clean_env(), "PYTHONPYCACHEPREFIX": pyc}
     try:
@@ -1962,6 +2456,17 @@ def _run_cmds(run: Run, cmds: list[str]) -> list[dict]:
             out.append({"cmd": cmd, "rc": rc, "ok": rc == 0, "secs": round(time.monotonic() - t0, 1), "tail": txt})
     finally:
         shutil.rmtree(pyc, ignore_errors=True)
+=======
+    for cmd in _pruebas(run):
+        t0 = time.monotonic()
+        try:
+            p = subprocess.run(["nice", "-n", "10", "bash", "-c", cmd], cwd=run.cwd, env=clean_env(),
+                               capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+            rc, txt = p.returncode, (p.stdout + p.stderr)[-1500:]
+        except subprocess.TimeoutExpired:
+            rc, txt = -9, "timeout 300 s"
+        out.append({"cmd": cmd, "rc": rc, "ok": rc == 0, "secs": round(time.monotonic() - t0, 1), "tail": txt})
+>>>>>>> linux
     return out
 
 
@@ -1989,11 +2494,316 @@ def _state_now(run: Run) -> dict:
     return _current() if run.aura else _scan(run.cwd)
 
 
+# ---- her private copies: each improvement works on its own, several at once, and the running code is never half done
+
+def copias_dir() -> Path:
+    return Path(os.environ.get("AURA_MEJORAS_DIR") or Path.home() / ".cache/aura/mejoras")
+
+
+def _git(cwd: Path, *a: str, data: bytes | None = None) -> tuple[int, bytes]:
+    env = {**clean_env(), "GIT_AUTHOR_NAME": "Aura", "GIT_AUTHOR_EMAIL": "aura@localhost", "GIT_COMMITTER_NAME": "Aura",
+           "GIT_COMMITTER_EMAIL": "aura@localhost", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *a], cwd=cwd, env=env, input=data,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    return p.returncode, p.stdout
+
+
+def _proyecto() -> builtins.list[str]:
+    """The files of her code as it is now that a copy carries."""
+    rc, out = _git(ROOT, "ls-files", "-coz", "--exclude-standard")
+    names = [n for n in out.decode(errors="surrogateescape").split("\0") if n] if rc == 0 else [_rel(p) for p in _files()]
+    ok = []
+    for n in names:
+        p = ROOT / n
+        try:
+            if not p.is_symlink() and p.is_file() and p.stat().st_size <= 5_000_000 and not p.name.startswith(".env"):
+                ok.append(n)
+        except OSError:
+            continue
+    return ok
+
+
+def _copiar(run: Run) -> Path:
+    """A fresh copy of the project (what git would keep, so no keys, no builds) as a repository of its own; the tag
+    aura-base is how it was."""
+    if not shutil.which("git"):
+        raise RuntimeError("hace falta git para trabajar en una copia de mi código")
+    dst = copias_dir() / run.raiz
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True)
+    for n in _proyecto():
+        src = ROOT / n
+        try:
+            (dst / n).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst / n)
+        except OSError as exc:
+            LOG("copia:", n, exc)
+    if (ROOT / ".venv").exists():
+        os.symlink((ROOT / ".venv").resolve(), dst / ".venv")
+    _git(dst, "init", "-q")
+    with open(dst / ".git/info/exclude", "a", encoding="utf-8") as f:
+        f.write("\n.venv\n__pycache__/\n*.pyc\n.aura-edit.lock\n")
+    (dst / ".git/info/attributes").write_text("* -text\n")  # byte for byte: no line-ending changes
+    _git(dst, "add", "-A")
+    rc, _ = _git(dst, "commit", "-qm", "base", "--no-verify", "--allow-empty")
+    if rc or _git(dst, "tag", "-f", "aura-base")[0]:
+        raise RuntimeError("no pude preparar la copia de mi código")
+    _git(dst, "checkout", "-q", "-b", f"aura/{run.raiz}")
+    _dato(run, base=_now())
+    return dst
+
+
+def _parche_de(run: Run) -> Path:
+    """Where the work of a copy that was taken away without being put in place is kept."""
+    return copias_dir() / "parches" / f"{run.raiz}.patch"
+
+
+def _soltar_copia(cwd: Path, parche: Path | None) -> None:
+    """A copy of hers is taken away; what it had and never reached her code stays as a patch."""
+    if cwd.parent != copias_dir() or not (cwd / ".git").is_dir() or _git(cwd, "rev-parse", "-q", "--verify", "refs/tags/aura-base")[0]:
+        return  # not one she made
+    if parche is not None:
+        _git(cwd, "add", "-A")
+        rc, d = _git(cwd, "diff", "--cached", "--binary", "aura-base")
+        if rc:
+            return
+        if d:
+            parche.parent.mkdir(parents=True, exist_ok=True)
+            parche.write_bytes(d)
+    shutil.rmtree(cwd, ignore_errors=True)
+
+
+def _al_dia(run: Run) -> tuple[bool, builtins.list[str]]:
+    """Its copy on top of her code of now: what others put in place since it started, with its own changes over it.
+    -> (something had moved, files that cannot be joined). With conflicts the copy holds the code of now and its work
+    is in .git/mi.patch."""
+    rc, out = _git(run.cwd, "ls-tree", "-r", "-z", "aura-base")
+    if rc:
+        return False, []
+    base = {}
+    for e in out.decode(errors="surrogateescape").split("\0"):
+        if "\t" in e:
+            meta, n = e.split("\t", 1)
+            base[n] = meta.split()[2]
+    vivos = {n: (ROOT / n).read_bytes() for n in _proyecto()}
+    movidos = {n for n in base.keys() | vivos.keys() if (hashlib.sha1(b"blob %d\0" % len(vivos[n]) + vivos[n]).hexdigest()
+                                                        if n in vivos else None) != base.get(n)}
+    if not movidos:
+        return False, []
+    mios = {n: ((run.cwd / n).read_bytes(), (run.cwd / n).stat().st_mode) if (run.cwd / n).is_file() else None
+            for n in _cambios(run)}
+    parche = _git(run.cwd, "diff", "--cached", "--binary", "aura-base")[1]
+    choque = []
+    for n in movidos & mios.keys():
+        vivo, mio = vivos.get(n), mios[n] and mios[n][0]
+        if vivo == mio:
+            continue
+        rc, b = _git(run.cwd, "show", f"aura-base:{n}")
+        junto = None if rc or None in (vivo, mio) else _juntar(vivo, b, mio)
+        if junto is None:
+            choque.append(n)
+        else:
+            mios[n] = (junto, mios[n][1])
+    for n in movidos | mios.keys():  # first her code of now, as the new base…
+        f = run.cwd / n
+        if n in vivos:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / n, f)
+        else:
+            f.unlink(missing_ok=True)
+    _git(run.cwd, "add", "-A")
+    if _git(run.cwd, "commit", "-qm", "base de ahora", "--no-verify", "--allow-empty")[0] or _git(run.cwd, "tag", "-f", "aura-base")[0]:
+        raise RuntimeError("no pude poner al día la copia de mi código")
+    _dato(run, base=_now())
+    if choque:
+        (run.cwd / ".git/mi.patch").write_bytes(parche)
+        return True, sorted(choque)
+    for n, m in mios.items():  # …and its changes on top
+        f = run.cwd / n
+        if m is None:
+            f.unlink(missing_ok=True)
+        else:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(m[0])
+            f.chmod(m[1] & 0o777)
+    return True, []
+
+
+def _juntar(vivo: bytes, base: bytes, mio: bytes) -> bytes | None:
+    """Two changes of the same file in one, or None if they touch the same lines."""
+    with tempfile.TemporaryDirectory() as t:
+        fs = [Path(t) / x for x in ("vivo", "base", "mio")]
+        for f, d in zip(fs, (vivo, base, mio)):
+            f.write_bytes(d)
+        p = subprocess.run(["git", "merge-file", "-p", *map(str, fs)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return None if p.returncode else p.stdout
+
+
+def _pruebas(run: Run) -> builtins.list[str]:
+    """What must pass before its change is put in place: what she was told, and what the agent says covers it."""
+    try:
+        suyas = [x.strip() for x in (run.cwd / ".git/aura-pruebas").read_text(encoding="utf-8").splitlines()] if run.copia else []
+    except (OSError, UnicodeDecodeError):
+        suyas = []
+    return [*dict.fromkeys([*run.tests, *(x for x in suyas if x and not x.startswith("#"))])][:8]
+
+
+def _cambios(run: Run) -> list[str]:
+    """What changed in its copy, committed or not."""
+    _git(run.cwd, "add", "-A")
+    rc, out = _git(run.cwd, "diff", "--cached", "--name-only", "--no-renames", "-z", "aura-base")
+    return sorted(n for n in out.decode(errors="surrogateescape").split("\0") if n) if rc == 0 else []
+
+
+def _poner(run: Run, changed: list[str]) -> tuple[list[str], list[str]]:
+    """Its changes into her real code -> (written, in conflict). A file somebody else changed meanwhile is merged;
+    if one cannot be, nothing at all is written."""
+    nuevos, antes, choque = {}, {}, []
+    for n in changed:
+        real, mia = ROOT / n, run.cwd / n
+        vivo = real.read_bytes() if real.is_file() else None
+        mio = mia.read_bytes() if mia.is_file() else None
+        rc, base = _git(run.cwd, "show", f"aura-base:{n}")
+        base = base if rc == 0 else None
+        antes[n] = vivo
+        if vivo == mio:
+            continue
+        if vivo == base:
+            nuevos[n] = mio
+            continue
+        if None in (vivo, mio) or base is None:
+            choque.append(n)
+            continue
+        junto = _juntar(vivo, base, mio)
+        if junto is None:
+            choque.append(n)
+        else:
+            nuevos[n] = junto
+    if choque:
+        return [], choque
+    _save_versions(run.id, "before", {n: antes[n] for n in nuevos})
+    for n, d in nuevos.items():
+        real = ROOT / n
+        if d is None:
+            real.unlink(missing_ok=True)
+            continue
+        real.parent.mkdir(parents=True, exist_ok=True)
+        tmp = real.with_name(real.name + ".aura-nuevo")
+        tmp.write_bytes(d)
+        if (run.cwd / n).stat().st_mode & 0o100:
+            tmp.chmod(0o755)
+        elif real.exists():
+            shutil.copymode(real, tmp)
+        os.replace(tmp, real)
+    return sorted(nuevos), []
+
+
+# ---- talking with an agent while it works
+
+def _teclear(run: Run, text: str) -> bool:
+    """One message into the running agent (Claude Code reads its input while it works)."""
+    p = run.proc
+    if run.provider != "claude" or p is None or p.poll() is not None or p.stdin is None:
+        return False
+    try:
+        with run.wlock:
+            p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n")
+            p.stdin.flush()
+            run.cierra_at = 0.0
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def hablar(imp, text: str) -> tuple[bool, str]:
+    """Aura (or the user through her) says something to an agent: the answer to its question, a correction, more data."""
+    text = (text or "").strip()
+    imp = _resolve(imp) if imp else next((r.id for r in reversed(_active())), None)
+    run = RUNS.get(imp) if imp else None
+    if not text:
+        return False, "Falta qué decirle."
+    if run is None or run.state not in ACTIVE:
+        return False, f"{'Ese trabajo' if imp else 'Ningún agente'} no está en marcha."
+    run.emit("said", f"Aura a {run.agent}: {text[:160]}", full=text)
+    if run.preguntas:
+        n, _q = run.preguntas.popitem()
+        run.buzon.mkdir(parents=True, exist_ok=True)
+        (run.buzon / f"r{n}.txt").write_text(text, encoding="utf-8")
+        return True, f"Le respondí a {run.agent} ({run.tag})."
+    run.partes = [*(run.partes or [run.reason]), " ".join(text.split())[:200]]
+    _dato(run, partes=run.partes)
+    text += f'\n(Es la parte {len(run.partes)}: al acabarla, `python3 "$AURA_MEJORAS" parte {len(run.partes)} "<qué quedó>"`.)'
+    if _teclear(run, f"[Aura] {text}"):
+        return True, f"Se lo sumé a {run.agent} en la sesión que ya trabaja ({run.tag}); lo lee mientras trabaja."
+    run.msgs.append(text)
+    return True, f"Se lo digo a {run.agent}, en la misma sesión ({run.tag}), en cuanto acabe lo que tiene entre manos."
+
+
+def _oir(run: Run) -> None:
+    """What the agent asked or told through its mailbox (files: any agent with a shell can use it)."""
+    for f in sorted(run.buzon.glob("p*.txt")) if run.buzon.is_dir() else []:
+        try:
+            q, n = " ".join(f.read_text(encoding="utf-8").split())[:1500], f.stem[1:]
+            f.rename(f.with_suffix(".leida"))
+        except OSError:
+            continue
+        run.preguntas[n] = q
+        run.last = f"pregunta: {q[:140]}"
+        run.emit("question", f"{run.agent} pregunta ({run.tag}): {q}", question=q, n=n, reason=run.reason)
+    for f in sorted(run.buzon.glob("h*.txt")) if run.buzon.is_dir() else []:
+        try:
+            n, txt = int(f.stem[1:]), " ".join(f.read_text(encoding="utf-8").split())[:200]
+            f.unlink()
+        except (OSError, ValueError):
+            continue
+        run.hechas[n] = txt or "hecha"
+        _dato(run, hechas=run.hechas)
+        run.emit("part", f"Parte {n} de {len(run.partes) or 1}: {run.hechas[n]}", n=n)
+
+
+def _buzon_cli(a: list[str]) -> int:
+    """preguntar / respuesta: run by the agent, in its own shell."""
+    d = Path(os.environ.get("AURA_BUZON") or "/nonexistent")
+    if not d.is_dir():
+        print("Aquí no hay con quién hablar.")
+        return 1
+    if a[0] == "parte":
+        n = re.sub(r"\D", "", a[1] if len(a) > 1 else "")
+        if not n:
+            print('uso: parte <número> "<qué quedó>"')
+            return 2
+        tmp = d / f"nueva-h{n}"
+        tmp.write_text(" ".join(a[2:]), encoding="utf-8")
+        tmp.rename(d / f"h{int(n)}.txt")
+        print("Anotado.")
+        return 0
+    if a[0] == "preguntar":
+        n = len([*d.glob("p*")]) + 1
+        tmp = d / f"nueva{n}"
+        tmp.write_text(" ".join(a[1:]), encoding="utf-8")
+        tmp.rename(d / f"p{n}.txt")
+    else:
+        n = max([int(f.stem[1:]) for f in d.glob("p*")] or [0])
+    end = _now() + (100 if a[0] == "preguntar" else 2)
+    while _now() < end:
+        if (d / f"r{n}.txt").exists():
+            print((d / f"r{n}.txt").read_text(encoding="utf-8"))
+            return 0
+        time.sleep(0.5)
+    print("Aún sin respuesta. Sigue con lo que no dependa de ella; si al final no llega, decide tú y dilo en el resumen.")
+    return 0
+
+
 def _launch(run: Run) -> int:
     """Run the current provider's CLI to the end, translating its events. Returns the exit code."""
     run.result, run.aborted, run.think, run.steps, run.session_id = {}, None, [], {}, None
-    run.stderr = []
+    run.stderr, run.hablo, run.causa = [], False, ""
+    if run.provider == "codex" and _codex_login() != "Logged in using ChatGPT":  # looked at again right before spending
+        run.aborted = "no tiene la sesión de ChatGPT iniciada (con una clave de pago no lo uso)"
+        run.result = {"is_error": True, "error": run.aborted}
+        return 1
     cmd = _cmd(run)
+<<<<<<< nuestro
     if WINDOWS:  # suspended -> into a kill-on-close job (below normal, no window) -> resumed
         run.winjob = proc_win.Job(kill_on_close=True)
         run.proc = proc_win.spawn(cmd, run.winjob, cwd=run.cwd, env=clean_env(), stdin=subprocess.DEVNULL,
@@ -2003,6 +2813,17 @@ def _launch(run: Run) -> int:
         run.proc = subprocess.Popen(cmd, cwd=run.cwd, env=clean_env(), stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                                     start_new_session=True)
+=======
+    run.buzon.mkdir(parents=True, exist_ok=True)
+    env = {**clean_env(), "AURA_BUZON": str(run.buzon), "AURA_MEJORAS": str(Path(__file__).resolve())}
+    abierta = run.provider == "claude"
+    run.cierra_at = 0.0
+    run.proc = subprocess.Popen(cmd, cwd=run.cwd, env=env, stdin=subprocess.PIPE if abierta else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, start_new_session=True)
+    prioridad.suelta(run.proc.pid)
+    if abierta:
+        threading.Thread(target=_teclear, args=(run, run.prompt()), daemon=True).start()  # a long prompt may fill the pipe
+>>>>>>> linux
     _update(run.id, pid=run.proc.pid, started=_now(), provider=run.provider, model=run.plan.get("model"),
             effort=run.plan.get("effort"))
     run.set_state("running", last=f"arrancando {run.agent}")
@@ -2020,7 +2841,16 @@ def _launch(run: Run) -> int:
                 run.result = {"is_error": True, "error": f"pasó de {SETTINGS['timeout_min']} min"}
                 _kill(run)
                 return
-            time.sleep(2)
+            _oir(run)
+            if run.cierra_at and _now() > run.cierra_at and proc.stdin and not any(
+                    a["fondo"] and a["estado"] == "trabajando" for a in run.agentes.values()):
+                try:
+                    with run.wlock:
+                        proc.stdin.close()
+                except (OSError, ValueError):
+                    pass
+                run.cierra_at = 0.0
+            time.sleep(0.5)
     threading.Thread(target=watchdog, daemon=True).start()
     for line in run.proc.stdout:
         line = line.strip()
@@ -2066,9 +2896,98 @@ def _mine_changed(run: Run) -> list[str]:
     return out
 
 
+def _wait_slot(run: Run) -> bool:
+    """Its turn: at most max_jobs agents at once, in the order they were asked. False = cancelled meanwhile."""
+    told = False
+    while not run.cancelled:
+        with _lock:
+            act = [r for r in _active() if r is not run]
+            busy = [r for r in act if r.con_turno]
+            if len(busy) < max(1, int(SETTINGS["max_jobs"])) and not any(
+                    r.id < run.id and not r.con_turno and not r.pausa for r in act):
+                run.con_turno = True
+                return True
+        if not told:
+            told = True
+            run.set_state("waiting", last="en cola")
+            run.emit("waiting", f"{run.name.capitalize()} queda en cola: hay {len(busy)} agentes trabajando.")
+        time.sleep(0.3)
+    return False
+
+
+CAUSAS = {"authentication_failed": "sesion", "oauth_org_not_allowed": "sesion", "account_on_hold": "cuenta",
+          "billing_error": "cuenta", "rate_limit": "limite", "overloaded": "ocupado", "server_error": "ocupado",
+          "model_not_found": "modelo"}  # Claude Code's own categories (its headless docs)
+
+
+def _hay_red() -> bool:
+    """Is there internet? A name can be looked up (nothing is sent to anybody; no fixed server may be blocked)."""
+    for h in ("claude.ai", "google.com"):
+        try:
+            socket.getaddrinfo(h, 443)
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def _motivo(run: Run, rc: int) -> tuple[str, str]:
+    """Why a launch did not end well: (what kind of thing, in plain words). The CLI's exact words go in _detalle."""
+    res = run.result or {}
+    err, tipo = _detalle(run, rc), CAUSAS.get(run.causa)
+    if run.aborted:
+        return "clave", run.aborted
+    if rc == 127 and not run.session_id:
+        return "falta", f"{run.agent} no está instalado o no arranca"
+    if "max_turns" in f"{res.get('subtype')} {res.get('terminal_reason')}" or re.search(r"(?i)max(imum)?[ _]turns", err):
+        return "turnos", "se le acabaron los turnos"
+    if tipo == "limite" or (not tipo and _limit_hit(run, rc)):
+        lim = _limited(run.provider) or {}
+        return "limite", "llegó al límite de su membresía" + (
+            f", que se renueva {_fmt_when(lim['until'])}" if lim.get("cierto") else "")
+    if tipo == "sesion":
+        return tipo, f"{run.agent} no tiene la sesión iniciada: hay que volver a entrar con la cuenta"
+    if tipo == "cuenta":
+        return tipo, f"la cuenta de {run.agent} tiene un problema de pago o está retenida"
+    if tipo == "modelo":
+        return tipo, f"{run.agent} ya no ofrece el modelo {run.plan.get('model') or 'pedido'}"
+    if "pasó de" in err:
+        return "tiempo", f"no terminó en {SETTINGS['timeout_min']} minutos"
+    if tipo == "ocupado":
+        return tipo, f"el servicio de {run.agent} está saturado o caído"
+    if not _hay_red():
+        return "red", "no hay internet"
+    return "fallo", f"{run.agent} se cerró con un error: {err[:160]}"
+
+
+def _detalle(run: Run, rc: int) -> str:
+    res = run.result or {}
+    errs = res.get("errors")
+    return str(res.get("error") or ("; ".join(map(str, errs)) if isinstance(errs, builtins.list) and errs else "")
+               or (res.get("result") if res.get("is_error") else "")
+               or (res.get("subtype") if res.get("subtype") not in (None, "success") else "")
+               or " | ".join(run.stderr[-3:]) or f"salió con código {rc} sin decir nada")
+
+
+def _pausa(run: Run, last: str, listo, tope: float) -> bool:
+    """Waits for something outside without holding anybody's turn, up to `tope` seconds. True = it happened."""
+    fin, run.pausa, run.con_turno = _now() + tope, True, False
+    run.set_state("waiting", last=last)
+    ok = False
+    while not run.cancelled:
+        if listo():
+            ok = True
+            break
+        if _now() > fin:
+            break
+        time.sleep(min(SETTINGS.get("pausa_s", 15), max(0.1, fin - _now())))
+    run.pausa = False
+    return ok and _wait_slot(run)
+
+
 def _work(run: Run) -> None:
-    locked = False
     try:
+<<<<<<< nuestro
         if run.aura and run.mode == "edit":
             locked = _wait_lock(run)
             if not locked:
@@ -2086,18 +3005,147 @@ def _work(run: Run) -> None:
                 return
             threading.Thread(target=_keep_lock, args=(run,), daemon=True, name=f"aura-lock-{run.id}").start()
         if run.aura:  # after the lock: whatever another writer finished is the baseline, not ours
+=======
+        if not _wait_slot(run):
+            _update(run.id, error="cancelado antes de empezar", ended=_now())
+            run.emit("cancelled", f"Cancelé {run.name} (no había empezado).")
+            run.set_state("cancelled", result="cancelado")
+            return
+        if run.copia:
+            if not (run.nota and (run.cwd / ".git").exists() and run.cwd != ROOT):  # going on: its copy is there
+                run.cwd = _copiar(run)
+            _dato(run, copia=str(run.cwd))
+        elif run.aura:
+>>>>>>> linux
             run.before = snapshot(run.id)
-            _update(run.id, data={**_row_data(run.id), "files": len(run.before)})
         else:
             run.before = _scan(run.cwd)
+<<<<<<< nuestro
         if run.job == "mejora" and run.aura and run.mode == "edit":
             _cycle(run)  # diagnose -> change -> verify -> retry with the failure in view -> finished / one report
         else:
             _finish(run, _attempt_chain(run))
+=======
+        rc, i, tries, fixed, juntas, turnos, bad, tests = 0, 0, 0, 0, 0, 0, {}, []
+        while True:
+            run.plan = run.chain[i]
+            retomaba = run.seguir
+            try:
+                rc = _launch(run)
+            except OSError as exc:  # not there, or it cannot run
+                rc, run.result = 127, {"is_error": True, "error": f"{type(exc).__name__}: {exc}"}
+            tries += 1
+            if run.cancelled:
+                break
+            _oir(run)
+            ok = rc == 0 and (run.result or {}).get("subtype") == "success" and not (run.result or {}).get("is_error")
+            more = tries < SETTINGS["max_tries"]
+            if ok and run.msgs and more:  # told while it worked, and it could not read it then
+                run.nota = "[Aura te dijo mientras trabajabas] " + " / ".join(run.msgs) + ". Hazlo ahora."
+                run.msgs, run.seguir = [], run.session_id
+                continue
+            if ok:
+                bad, tests, choque = {}, [], []
+                if run.copia:
+                    ch = _cambios(run)
+                    bad = _compile(ch, run.cwd)
+                    tests = [] if bad else _run_tests(run)
+                    malas = [t for t in tests if not t["ok"]]
+                    if (bad or malas) and fixed < 2 and more:  # it repairs its own work before anybody throws it away
+                        fixed += 1
+                        what = "; ".join(f"{k}: {v}" for k, v in bad.items()) or "\n".join(
+                            f"$ {t['cmd']} (código {t['rc']})\n{t['tail'][-700:]}" for t in malas)
+                        run.emit("checking", f"{run.name.capitalize()}: {'no compila' if bad else 'fallan pruebas'}; se lo devuelvo a {run.agent}.")
+                        run.nota = f"[Aura comprobó tu trabajo y no pasa]\n{what}\nArréglalo y vuelve a comprobarlo."
+                        run.seguir = run.session_id
+                        continue
+                    if not bad and not (malas and SETTINGS.get("revert_on_test_fail", True)):
+                        choque, bad, tests = _entregar(run, ch, tests)
+                        malas = [t for t in tests if not t["ok"]]
+                        if (bad or malas) and not choque and fixed < 2 and more:  # good alone, bad with what others did
+                            fixed += 1
+                            run.emit("checking", f"{run.name.capitalize()}: junto a lo que cambió otro no pasa; se lo devuelvo a {run.agent}.")
+                            run.nota = ("[Aura juntó tu trabajo con lo que otros cambiaron mientras tanto y no pasa; tu copia ya lo "
+                                        "tiene todo]\n" + ("; ".join(f"{k}: {v}" for k, v in bad.items()) or "\n".join(
+                                            f"$ {t['cmd']} (código {t['rc']})\n{t['tail'][-700:]}" for t in malas))
+                                        + "\nArréglalo respetando los dos cambios y vuelve a comprobarlo.")
+                            run.seguir = run.session_id
+                            continue
+                    if choque and more and juntas < 2:  # the same lines: whoever wrote them joins them, with all it knows
+                        juntas += 1
+                        run.emit("checking", f"{run.name.capitalize()}: otro cambió lo mismo mientras tanto; se lo devuelvo a {run.agent} para que lo junte.")
+                        run.nota, run.seguir = (
+                            "El trabajo ya está hecho, pero sobre una versión anterior: otro cambió mientras tanto "
+                            f"{', '.join(choque)}. Tu copia tiene ahora el código de Aura al día y tu parche está en "
+                            ".git/mi.patch (`git apply --3way .git/mi.patch`): aplícalo respetando los dos cambios, y "
+                            "compruébalo."), run.session_id
+                        continue
+                    if choque:
+                        run.result = {"is_error": True, "error": f"otro cambió {', '.join(choque)} a la vez y no pude juntarlo"}
+                break
+            kind, why = _motivo(run, rc)
+            if kind == "limite":
+                _mark_limited(run.provider, None, "avisó de límite")
+            if not more:
+                break
+            sid = run.session_id
+            if retomaba and not run.hablo and kind == "fallo":  # that conversation is not there any more: a new one, told what was done
+                run.seguir = None
+                run.nota = run.donde if run.previo else run.nota
+                run.emit("fallback", f"No pude retomar la sesión anterior de {run.agent}; empiezo otra y le cuento lo hecho.",
+                         next=run.provider)
+                continue
+            if kind == "turnos" and sid and turnos < (2 if run.job == "mejora" and _turno(run.provider) < 9 else 1):  # it was getting there: the same session goes on, once
+                turnos += 1
+                run.seguir, run.nota = sid, "Se te acabaron los turnos. Sigue donde ibas y termina."
+                run.emit("fallback", f"A {run.agent} se le acabaron los turnos; sigue donde iba.", next=run.provider)
+                continue
+            espera = None  # what passes by itself is waited for, and the same session goes on
+            if kind == "red":
+                espera = ("espera a que vuelva internet", _hay_red, SETTINGS["net_wait_min"] * 60)
+            elif kind == "limite" and i + 1 >= len(run.chain):
+                lim = _limited(run.provider) or {}
+                falta = float(lim.get("until") or 0) - _now()
+                if lim.get("cierto") and falta < SETTINGS["limit_wait_h"] * 3600:
+                    espera = (f"espera a que se renueve la membresía de {run.agent} ({_fmt_when(lim['until'])})",
+                              lambda p=run.provider: not _limited(p), falta + 120)
+            elif kind == "ocupado" and tries < 3:
+                t1 = _now() + SETTINGS.get("retry_s", 20) * tries
+                espera = (f"el servicio de {run.agent} está ocupado; reintenta enseguida", lambda: _now() >= t1, 600)
+            if espera:
+                run.emit("waiting", f"{run.name.capitalize()}: {why}; {espera[0]}.")
+                if _pausa(run, *espera):
+                    run.seguir = sid or retomaba
+                    if sid:
+                        run.nota = "Se cortó porque " + why + ". Ya se puede: sigue donde ibas y termina."
+                    continue
+                break
+            if i + 1 < len(run.chain):
+                nxt = run.chain[i + 1]
+                run.porque[run.provider], run.elegido = why, False
+                _dato(run, porque=run.porque, elegido=False)
+                run.emit("fallback", f"{run.agent} no pudo ({why}); sigo con {LABEL.get(nxt['provider'], nxt['provider'])}.",
+                         next=nxt["provider"])
+                i += 1
+            elif kind == "fallo" and tries < 3:  # nobody else: a crash deserves another go
+                run.emit("fallback", f"{run.agent} falló ({why}); lo intento otra vez.", next=run.provider)
+                for _ in range(int(SETTINGS.get("retry_s", 20) * 2)):
+                    if run.cancelled:
+                        break
+                    time.sleep(0.5)
+            else:
+                break
+            run.seguir = None
+            run.nota = (f"Antes trabajó en esto otro agente ({LABEL.get(run.provider, run.provider)}) y no terminó: {why}. "
+                        "Lo que dejó hecho está en esta carpeta"
+                        + (" (`git diff aura-base`)" if run.copia else "") + ": revísalo, aprovecha lo que sirva y termina.")
+        _finish(run, rc, bad, tests)
+>>>>>>> linux
     except Exception as exc:  # noqa: BLE001
-        msg = f"{type(exc).__name__}: {exc}"
+        msg = str(exc) if isinstance(exc, RuntimeError) else f"fallo interno mío: {type(exc).__name__}: {exc}"
         LOG("run:", msg)
         _update(run.id, error=msg, ended=_now())
+<<<<<<< nuestro
         restored = []
         if run.aura and run.mode == "edit":
             try:  # never leave half a change behind an internal error
@@ -2112,10 +3160,52 @@ def _work(run: Run) -> None:
             _announce(run, "failed", say, say, error=msg, restored=restored)
         else:
             run.emit("failed", f"{run.name.capitalize()} falló: {msg[:120]}", error=msg)
+=======
+        run.emit("failed", f"{run.name.capitalize()} no terminó bien ({msg[:120]})", error=msg)
+>>>>>>> linux
         run.set_state("failed", result=msg)
     finally:
-        if locked:
-            release_lock(run.lock_owner)
+        release_lock(run.lock_owner)
+        shutil.rmtree(run.buzon, ignore_errors=True)
+        if run.copia and run.state != "failed":  # a failed one stays some days: it can go on where it was
+            _soltar_copia(copias_dir() / run.raiz, None if run.state == "done" else _parche_de(run))
+            if run.state == "done":
+                _parche_de(run).unlink(missing_ok=True)
+
+
+def _entregar(run: Run, changed: builtins.list[str], tests: builtins.list[dict]) -> tuple[builtins.list[str], dict, builtins.list[dict]]:
+    """Checked changes into her real code, one writer at a time; if her code moved since, they are joined in the copy
+    and checked again there first. -> (files that could not be merged, what does not compile, tests)."""
+    if not changed:
+        run.puestos = []
+        return [], {}, tests
+    if not _wait_lock(run):
+        run.result = {"is_error": True, "error": (run.result or {}).get("error") or "cancelado"}
+        return [], {}, tests
+    try:
+        run.set_state("checking", last="poniendo los cambios")
+        movido, choque = _al_dia(run)
+        if choque:
+            return choque, {}, tests
+        if movido:
+            changed = _cambios(run)
+            bad = _compile(changed, run.cwd)
+            tests = tests if bad else _run_tests(run)
+            if bad or (SETTINGS.get("revert_on_test_fail", True) and not all(t["ok"] for t in tests)):
+                return [], bad, tests
+        done, choque = _poner(run, changed)
+        if choque:
+            return choque, {}, tests
+        bad = _compile(done)
+        if bad:
+            _restore(run.id, done)
+            return [], bad, tests
+        run.puestos = done
+        _dato(run, puesta=_now())
+        _save_versions(run.id, "after", {n: (ROOT / n).read_bytes() if (ROOT / n).exists() else None for n in done})
+        return [], {}, tests
+    finally:
+        release_lock(run.lock_owner)
 
 
 def _attempt_chain(run: Run) -> int:
@@ -2943,13 +4033,13 @@ def _wait_lock(run: Run) -> bool:
         ok, holder = acquire_lock(run.lock_owner, SETTINGS["lock_ttl_min"], f"{run.name}: {run.reason}"[:200])
         if ok:
             if told:
-                run.emit("resumed", f"El otro terminó: empiezo {run.name}.")
+                run.emit("resumed", f"El otro terminó: pongo los cambios de {run.name}.")
             return True
         if not told:
             told = True
-            run.set_state("waiting", last="esperando a que acabe otro")
-            run.emit("waiting", f"Hay otro trabajando en mi código ({_holder_text(holder)}); empiezo {run.name} "
-                                f"cuando termine.", holder=holder)
+            run.set_state("waiting", last="hecha; espera turno para ponerse")
+            run.emit("waiting", f"{run.name.capitalize()} está hecha; la pongo cuando termine quien trabaja en mi código "
+                                f"({_holder_text(holder)}).", holder=holder)
         if run.cancelled:
             return False
         if _now() - t0 > SETTINGS["lock_wait_min"] * 60:
@@ -2999,11 +4089,13 @@ def _restore_mine(run: Run, paths: list[str]) -> tuple[list[str], list[str]]:
     return _restore(run.id, [k for k in paths if k not in keep]), keep
 
 
-def _finish(run: Run, rc: int) -> None:
+def _finish(run: Run, rc: int, bad: dict | None = None, tests: list | None = None) -> None:
     res = run.result or {}
     ok_agent = (rc == 0 and res.get("subtype") == "success" and not res.get("is_error")) and not run.cancelled
     others: list[str] = []
-    if run.aura:  # attribution: only what this agent touched; other writers' changes are reported, never undone
+    if run.copia:
+        changed = run.puestos if run.puestos is not None else _cambios(run) if (run.cwd / ".git").exists() else []
+    elif run.aura:  # attribution: only what this agent touched; other writers' changes are reported, never undone
         _settle(run, everything=True)
         changed = _mine_changed(run)
         cur = _current()
@@ -3011,7 +4103,7 @@ def _finish(run: Run, rc: int) -> None:
     else:
         now_files = _state_now(run)
         changed = sorted({p for p in set(now_files) | set(run.before) if now_files.get(p) != run.before.get(p)})
-    if run.aura:
+    if run.aura and not run.copia:
         after = {}
         for rel in changed:
             p = ROOT / rel
@@ -3029,10 +4121,12 @@ def _finish(run: Run, rc: int) -> None:
             cost = gu.get("cost_usd_list")
     if run.provider == "agy":
         _cache.pop("agy_usage", None)  # the next headroom() reads it again
+    if run.ultimo and str(res.get("result") or "").rstrip().endswith(run.ultimo):
+        res["result"] = run.ultimo
     summary = " ".join(str(res.get("result") or "").split())
     _update(run.id, ended=_now(), result=str(res.get("result") or "")[:4000], cost_usd=cost,
             usage=usage_, changed=changed[:500], provider=run.provider)
-    restore = run.aura
+    restore = run.aura and not run.copia  # a copy that fails is just not used
     kept: list[str] = []
 
     def undo() -> list[str]:
@@ -3053,22 +4147,26 @@ def _finish(run: Run, rc: int) -> None:
         run.set_state("cancelled", result="cancelado")
         return
     if not ok_agent:
-        err = res.get("error") or (res.get("result") if res.get("is_error") else None) or (
-            f"{run.agent} terminó con {res['subtype']}" if res.get("subtype") not in (None, "success") else None) or \
-            f"salió con código {rc}: {' | '.join(run.stderr[-3:]) or 'sin resultado'}"
+        crudo = _detalle(run, rc)
+        extra = f"; {run.suplente()}" if run.suplente() else ""
+        causa, err = ("mio", crudo) if rc == 0 and res.get("error") and not run.causa and not run.aborted else _motivo(run, rc)
+        err += extra
         restored = undo()
-        _update(run.id, error=str(err)[:1000], checks={"restored": restored, "kept": kept, "others": others[:50]})
-        run.emit("failed", f"{run.name.capitalize()} no terminó bien ({str(err)[:100]})"
-                 + (f"; deshice {len(restored)} archivos." if restored else ".") + note(), error=str(err)[:1000],
-                 restored=restored, kept=kept, others=others[:50], result=summary[:1500])
+        _update(run.id, error=err[:1000], checks={"causa": causa, "detalle": crudo[:1000], "restored": restored,
+                                                  "kept": kept, "others": others[:50]})
+        run.emit("failed", f"{run.name.capitalize()} no terminó bien ({err[:200]})"
+                 + (f"; deshice {len(restored)} archivos." if restored else ".") + note(), error=err[:1000], causa=causa,
+                 detalle=crudo[:1000], restored=restored, kept=kept, others=others[:50],
+                 result=f"{err}. {summary[:800]}" if summary and summary not in crudo else err)
         run.set_state("failed", result=str(err)[:300])
         return
-    if run.aura or run.tests:
+    if not run.copia and (run.aura or run.tests):
         run.state = "checking"
         run.emit("checking", f"Compruebo {len(changed)} archivos cambiados.", changed=changed[:50])
         store.task_state(run.tkey, "running", last="comprobando")
-    bad = _compile(changed) if run.aura else {}
-    tests = _run_tests(run) if not bad else []
+    if not run.copia:
+        bad = _compile(changed) if run.aura else {}
+        tests = _run_tests(run) if not bad else []
     failed_tests = [t for t in tests if not t["ok"]]
     checks = {"compile": bad or "ok", "tests": tests, "others": others[:50]}
     if run.aura and (bad or (failed_tests and SETTINGS.get("revert_on_test_fail", True))):
@@ -3078,11 +4176,14 @@ def _finish(run: Run, rc: int) -> None:
                + ", ".join(t["cmd"][:60] for t in failed_tests))
         checks["restored"] = restored
         _update(run.id, checks=checks, error=why)
-        run.emit("reverted", f"{run.name.capitalize()} {why}; la deshice sola." + note(), checks=checks)
+        run.emit("reverted", f"{run.name.capitalize()} {why}; " + ("no la puse." if run.copia else "la deshice sola.") + note(),
+                 checks=checks)
         run.set_state("reverted", result=why)
         return
     _update(run.id, checks=checks)
     word = "lista" if run.job == "mejora" else "listo"
+    if run.suplente():
+        summary = f"{summary[:1000].rstrip('. ')}. Ojo: {run.suplente()}."
     run.emit("finished", f"{run.name.capitalize()} {word} ({run.agent}): {summary[:220] or 'sin resumen'}",
              changed=changed[:50], cost_usd=cost, num_turns=res.get("num_turns"),
              needs_restart=bool(changed) and run.aura, checks=checks, result=summary[:1500], cwd=str(run.cwd),
@@ -3134,10 +4235,20 @@ def status(imp=None, job: str | None = None) -> dict:
                                       for a in attempts) + ". ") if attempts else ""
     if run and run.state in ACTIVE:
         r.update(state=run.state, last=run.last, edited=run.edited, secs=round(_now() - run.started))
+<<<<<<< nuestro
         r["text"] = (f"{tag} ({run.agent}) en marcha hace {r['secs'] // 60} min ({run.state}"
                      + (f", intento {run.attempt} de {int(SETTINGS['mejora_retries']) + 1}" if run.attempt > 1 else "")
                      + f"); ahora: {run.last or '…'}; archivos tocados: {', '.join(run.edited[:8]) or 'ninguno aún'}. "
                      + tries)
+=======
+        est = {"starting": "arrancando", "waiting": run.last or "en cola", "running": "trabajando",
+               "checking": "comprobando lo hecho"}[run.state]
+        r["text"] = (f"{tag} ({run.suplente() or run.agent}{', misma sesión que ' + run.sigue if run.sigue and run.seguir else ''}) desde hace "
+                     f"{r['secs'] // 60} min, {est}: {run.reason[:80]}. Ahora: "
+                     f"{run.last or '…'}. Archivos: {', '.join(run.edited[:8]) or 'ninguno aún'}." + _avance(run) + " " + _lugar(r, run)
+                     + (f" Espera respuesta a: «{[*run.preguntas.values()][-1]}» (encargo accion=decir id={tag})."
+                        if run.preguntas else ""))
+>>>>>>> linux
     else:
         word = {"done": "terminado", "failed": "fallido", "reverted": "deshecho", "cancelled": "cancelado",
                 "running": "interrumpido (Aura se reinició)", "starting": "interrumpido"}.get(r["state"], r["state"])
@@ -3162,6 +4273,7 @@ def status(imp=None, job: str | None = None) -> dict:
                      + (f"Carpeta: {r['cwd']}. " if r.get("job") == "encargo" and r.get("cwd") else "")
                      + checks + applied + tries
                      + (f"{(r.get('result') or '')[:600]} " if r["state"] == "done" else "")
+<<<<<<< nuestro
                      + (f"Motivo: {r['error'][:300]}" if r.get("error") and r["state"] != "done" else ""))
     r["attempts"], r["apply"] = attempts, d.get("apply")
     return r
@@ -3233,6 +4345,102 @@ def retry(imp=None, provider: str | None = None) -> int:
     note = (f"\n\n## Reintento de la mejora m{imp}\nLa vez anterior no quedó: {r.get('error') or r['state']}.\n"
             + "".join(f"- intento {a['n']} ({a['agent']}): {a.get('why') or a.get('kind')}\n" for a in attempts))
     return start(brief + note, r["reason"], provider=provider)
+=======
+                     + (f"Motivo: {r['error'][:300]}. " if r.get("error") else "")
+                     + (f"\nOjo: {_suplente_de(r)}. " if not r.get("error") and _suplente_de(r) else "")
+                     + _lugar(r) + _copia_de(r) + _hecho(imp)).strip()
+    return r
+
+
+def _hecho(imp: int) -> str:
+    """The pieces and subagents of a job that ended, as they were recorded."""
+    d = _row_data(imp)
+    x = Run.__new__(Run)
+    x.partes = d.get("partes") or []
+    x.hechas = {int(k): v for k, v in (d.get("hechas") or {}).items()}
+    x.agentes = dict(enumerate(d.get("agentes") or []))
+    return _avance(x)
+
+
+def _suplente_de(r: dict) -> str:
+    """Run.suplente() of a job that ended, from what was recorded."""
+    d, x = _row_data(r["id"]), Run.__new__(Run)
+    if "porque" not in d or (r.get("provider") or "") not in LABEL:
+        return ""
+    x.job, x.elegido, x.porque, x.plan = r.get("job") or "mejora", bool(d.get("elegido")), d["porque"], {"provider": r["provider"]}
+    return x.suplente().replace("la hace ", "la hizo ")
+
+
+def _lugar(r: dict, run: Run | None = None) -> str:
+    """Where an improvement lives: its copy and branch, and whether it was joined to her code."""
+    if (r.get("job") or "mejora") != "mejora":
+        return ""
+    d = _row_data(r["id"])
+    raiz = run.raiz if run else d.get("raiz")
+    if not raiz:
+        return ""  # from before this was recorded
+    copia = copias_dir() / raiz
+    casa = str(copia).replace(str(Path.home()), "~", 1)
+    if d.get("puesta"):
+        return f"Rama aura/{raiz}: ya unida a mi código ({time.strftime('%d/%m %H:%M', time.localtime(d['puesta']))}), copia borrada. "
+    if copia.is_dir():
+        return f"En la copia {casa}, rama aura/{raiz}, sin unir a mi código. "
+    return "" if r.get("state") == "done" else f"Rama aura/{raiz}: sin unir. "
+
+
+def _copia_de(r: dict) -> str:
+    """Where the work of an improvement that did not reach her code is."""
+    if r["state"] == "done":
+        return ""
+    if r.get("job") == "encargo":
+        return f"Se puede seguir en su sesión: decir id=e{r['id']}. " if r.get("session_id") else ""
+    if r.get("changed") == []:
+        return ""  # it had not changed anything
+    raiz = _row_data(r["id"]).get("raiz") or f"m{r['id']}"
+    for f, que in ((copias_dir() / raiz, "Lo hecho sigue ahí, sin poner"), (copias_dir() / "parches" / f"{raiz}.patch", "Lo hecho está guardado, sin poner")):
+        if f.exists():
+            return f"{que}: decir id=m{r['id']} la retoma. "
+    return ""
+
+
+def linea(r: dict) -> str:
+    """One job in one line: whether it is in her code, on which version it works, files, tests, whose session."""
+    r = {**r, **(_row(r["id"]) or {}), **({"state": r["state"]} if r.get("state") else {})}
+    d, run, mia = _row_data(r["id"]), RUNS.get(r["id"]), (r.get("job") or "mejora") == "mejora"
+    viva = run is not None and run.state in ACTIVE
+    tag = f"{'m' if mia else 'e'}{r['id']}"
+    est = {"starting": "arrancando", "waiting": (run.last if viva else "") or "en cola", "running": "trabajando", "checking": "comprobando",
+           "done": ("puesta en mi código" if r.get("changed") else "hecha, sin cambios") if mia else "hecho",
+           "failed": "falló", "reverted": "deshecha", "cancelled": "cancelada" if mia else "cancelado"}.get(r["state"], r["state"])
+    out = [f"{tag} {est}"]
+    if d.get("sigue"):
+        out.append(f"sigue a {d['sigue']}")
+    if mia and d.get("base"):
+        out.append(f"base {time.strftime('%d/%m %H:%M', time.localtime(d['base']))}")
+    lug = _lugar(r, run if viva else None).split(" (")[0].replace(" a mi código", "").strip(" .")
+    if lug:
+        out.append(lug)
+    elif mia and not d.get("raiz"):
+        out.append("anterior a las ramas: no se anotó cuál tuvo")
+    ch = run.edited if viva else r.get("changed") or []
+    if ch:
+        out.append(f"{len(ch)} archivo{'s' * (len(ch) > 1)} ({', '.join(os.path.basename(x) for x in ch[:3])}{'…' if len(ch) > 3 else ''})")
+    ts = (r.get("checks") or {}).get("tests") if isinstance(r.get("checks"), dict) else None
+    if ts:
+        out.append(f"pruebas {sum(1 for t in ts if t.get('ok'))}/{len(ts)}")
+    if mia and not viva and _copia_de(r):
+        out.append("lo hecho está guardado, sin poner")
+    n = len(d.get("partes") or [])
+    if n > 1:
+        h = len(run.hechas if viva else d.get("hechas") or {})
+        out.append(f"partes {h}/{n}" if viva or r["state"] != "done" else f"{n} partes" + (f" (de {n - h} no avisó aparte)" if h < n else ""))
+    sup = run.suplente() if viva else _suplente_de(r)
+    if r.get("error") and r["state"] not in ("done", "cancelled"):
+        out.append(str(r["error"])[:260 if sup else 80])
+    elif sup:
+        out.append(sup)
+    return " · ".join(out) + f" · {LABEL.get(r.get('provider') or '', '?')}: {(r.get('reason') or '')[:70]}"
+>>>>>>> linux
 
 
 def cancel(imp=None, job: str | None = None) -> str:
@@ -3242,7 +4450,7 @@ def cancel(imp=None, job: str | None = None) -> str:
         return f"{imp} no está en marcha." if imp else "No hay nada en marcha."
     run.cancelled = True
     _kill(run)
-    return f"Cancelando {run.name}" + (" (deshago lo que haya cambiado)." if run.aura else ".")
+    return f"Cancelando {run.name}" + (" (mi código queda como estaba)." if run.aura else ".")
 
 
 def revert(imp=None, force: bool = False) -> str:
@@ -3294,8 +4502,10 @@ def list(n: int = 10, job: str | None = "mejora") -> list[dict]:  # noqa: A001  
 
 def active_rows() -> list[dict]:
     """Running mejoras and encargos in the shape of tasks.Task.row(), for [Tareas ahora] and the UI."""
-    return [{"id": r.tag, "state": "running", "text": f"{r.job} ({r.agent}): {r.reason}", "hands": False,
-             "last": r.last, "kind": r.job} for r in _active()]
+    return [{"id": r.tag, "state": "running", "hands": False, "last": r.last, "kind": r.job,
+             "text": f"{r.job} ({r.agent}): {r.reason}" + (
+                 f". PREGUNTA «{[*r.preguntas.values()][-1][:300]}»: si el usuario contesta, pásaselo con "
+                 f"encargo(accion=decir, id={r.tag}, pedido=…)" if r.preguntas else "")} for r in _active()]
 
 
 # ------------------------------------------------------------------ deciding when to improve (no LLM)
@@ -3335,6 +4545,32 @@ def evidence(hours: float = 24, limit: int = 12) -> str:
     return "\n".join(_fmt_ev(r) for r in reversed(rows))
 
 
+def _code_running_since() -> float:
+    """When Aura first started with the code there is now; inf if it changed and she has not restarted. What failed or
+    he corrected before that was other code: if it is still broken it happens again, and a paid job does not go to
+    something already fixed (m12, 20/12: five failures of 22:36 that two versions had fixed since; m13: a day of
+    corrections, all said to older code)."""
+    changed = 0.0
+    for p in (*CODE.glob("*.py"), *CODE.glob("browser_ext/*.js")):
+        try:
+            changed = max(changed, p.stat().st_mtime)
+        except OSError:
+            pass
+    t = store.query("SELECT min(ts) AS t FROM events WHERE kind = 'startup' AND ts >= ?", (changed,))[0]["t"]
+    return float(t) if t else float("inf")
+
+
+def _target_key(r: dict) -> str:
+    """What a tool event was about. One window goes by its xid however she named it: «grok-bot» working settles the
+    failures of «0x5c00004»."""
+    target = store.norm(r["target"] or "")
+    if not target.startswith("0x"):
+        m = re.search(r" pid \d+, xid (0x[0-9a-f]+)\]", (r.get("text") or "").split("Ventanas abiertas")[0])
+        if m:
+            return m.group(1)
+    return target
+
+
 def should_improve(hours: float = 24, now: float | None = None) -> dict | None:
     """A proposed improvement (reason + brief with the exact events) or None. Cheap: a few indexed SQL queries."""
     now = now or _now()
@@ -3354,18 +4590,20 @@ def should_improve(hours: float = 24, now: float | None = None) -> dict | None:
         if r.get("text") and RX_EXPLICIT.search(r["text"]):
             cands.append((0, f"pedido:{r['id']}", f"el usuario lo pidió: «{r['text'][:100]}»", [r]))
             break
+    since = max(since, _code_running_since())  # from here on, only what happened with the code there is now
     # 2. the same tool failing for the same target >= 2 times (and not working since)
     groups: dict[tuple, list] = {}
     for r in store.query("SELECT id, ts, kind, task, text, data, json_extract(data, '$.name') AS name, "
                          "json_extract(data, '$.target') AS target, json_extract(data, '$.ok') AS ok FROM events "
                          "WHERE kind = 'tool' AND ts >= ? ORDER BY id", (since,)):
-        key = (r["name"], store.norm(r["target"] or ""))
+        key = (r["name"], _target_key(r))
         if r["ok"] == 0:
             groups.setdefault(key, []).append(r)
         elif key in groups:
             groups[key] = []  # it worked afterwards
-    for (name, target), evs in groups.items():
+    for (name, _key), evs in groups.items():
         if len(evs) >= 2:
+            target = store.norm(evs[-1]["target"] or "")
             cands.append((1, f"tool:{name}:{target}", f"{name} falló {len(evs)} veces con «{target or '(sin destino)'}»",
                           evs))
     # 3. loop guard / engine errors
@@ -3375,9 +4613,12 @@ def should_improve(hours: float = 24, now: float | None = None) -> dict | None:
     if errs:
         cands.append((2, f"loop:{store.norm(errs[-1].get('text') or '')[:60]}",
                       f"el freno de bucles saltó {len(errs)} {'vez' if len(errs) == 1 else 'veces'}", errs))
-    # 4. corrections from the user
+    # 4. corrections from the user (not the next steps he gives a running task)
     cors = store.query("SELECT id, ts, kind, task, text, data FROM events WHERE kind = 'correction' AND ts >= ? "
                        "ORDER BY id", (since,))
+    if len(cors) >= 2:
+        import memory
+        cors = [c for c in cors if memory.es_correccion(c)]
     if len(cors) >= 2:
         cands.append((3, f"corr:{cors[-1]['id']}", f"el usuario me corrigió {len(cors)} veces", cors))
     cands = [c for c in cands if c[1] not in done_sigs]
@@ -3443,6 +4684,58 @@ def decide(mode: str = "normal") -> dict:
     return {"action": "propose" if ok else "none", "proposal": p, "why": why}
 
 
+def _retomar(imp: int) -> bool:
+    """A job cut by a restart goes on, with what it had done, instead of being lost (twice at most)."""
+    row = store.query("SELECT * FROM improvements WHERE id = ?", (imp,))[0]
+    d = _row_data(imp)
+    copia = Path(d["copia"]) if d.get("copia") else None
+    if int(d.get("retomada") or 0) >= 2 or _now() - float(row["ts"]) > 24 * 3600:
+        return False
+    cwd = Path(row["cwd"] or "")
+    aura = _is_aura(cwd)
+    mode = d.get("mode") or "edit"
+    if not cwd.is_dir() or (aura and mode == "edit" and row["state"] == "running" and not (copia and copia.is_dir())):
+        return False  # an old one, that was working on the real code
+    job = row["job"] or "mejora"
+    chain = _al_frente(plan_delegation(row["brief"], row["kind"], job=job, record=False, provider=d.get("pedido_a"))["chain"],
+                       row["provider"], job)
+    if not chain:
+        return False
+    run = Run(imp, row["brief"], row["reason"], None, _tests_in(row["brief"]), chain, job=job, cwd=cwd, mode=mode, kind=row["kind"])
+    run.solo = True
+    if copia and copia.is_dir():
+        run.cwd = copia
+    run.porque, run.elegido = d.get("porque") or {}, bool(d.get("elegido"))
+    run.raiz, run.sigue, run.partes = d.get("raiz") or run.tag, d.get("sigue"), d.get("partes") or []
+    run.hechas = {int(k): v for k, v in (d.get("hechas") or {}).items()}
+    padre = _row(_resolve(run.sigue)) if run.sigue else None
+    if padre:
+        _heredar(run, padre)
+    if row["session_id"] and row["provider"] == chain[0]["provider"]:
+        run.seguir = row["session_id"]  # the same conversation; if it is gone, a new one is told where the work is
+    if row["state"] != "starting":
+        run.nota = ("Aura se reinició mientras se hacía este trabajo. Lo hecho hasta entonces está en esta carpeta"
+                    + (" (`git diff aura-base`)" if run.copia else "") + ": revísalo y termina.")
+    run.datos = {**d, "retomada": int(d.get("retomada") or 0) + 1}
+    _update(imp, data=run.datos, state="starting", pid=None)
+    RUNS[imp] = run
+    run.set_state("starting")
+    run.thread = threading.Thread(target=_work, args=(run,), name=f"aura-{job}-{imp}", daemon=True)
+    run.thread.start()
+    return True
+
+
+def _limpiar_copias() -> None:
+    base = copias_dir()
+    for f in base.iterdir() if base.is_dir() else []:
+        try:
+            if re.fullmatch(r"[me]\d+", f.name) and _now() - f.stat().st_mtime > 3 * 86400 and not any(
+                    r.raiz == f.name for r in _active()):
+                _soltar_copia(f, base / "parches" / f"{f.name}.patch")
+        except (OSError, ValueError):
+            pass
+
+
 def recover() -> list[str]:
     """At startup: improvements left running by a previous Aura (it was restarted or crashed). Stops a leftover
     sub-agent, undoes its changes if they do not compile, marks it interrupted. Also records the crashes and
@@ -3453,6 +4746,7 @@ def recover() -> list[str]:
         out += self_tools.crash_scan()
     except Exception as exc:  # noqa: BLE001
         LOG("crash_scan:", exc)
+    _limpiar_copias()
     for r in store.query("SELECT id, pid, coalesce(job, 'mejora') AS job, cwd FROM improvements "
                          "WHERE state IN ('starting', 'waiting', 'running', 'checking')"):
         imp, pid = r["id"], r["pid"]
@@ -3460,10 +4754,14 @@ def recover() -> list[str]:
             continue
         if pid and not WINDOWS:  # Windows: its kill-on-close job died with the previous Aura (nothing to stop)
             try:
-                os.killpg(int(pid), signal.SIGTERM)
-                out.append(f"{r['job']} {imp}: paré el proceso {pid}")
+                if b"stream-json" in Path(f"/proc/{int(pid)}/cmdline").read_bytes():  # still that agent, not a reused number
+                    os.killpg(int(pid), signal.SIGTERM)
+                    out.append(f"{r['job']} {imp}: paré el proceso {pid}")
             except (ProcessLookupError, PermissionError, OSError):
                 pass
+        if _retomar(imp):
+            out.append(f"{r['job']} {imp}: lo retomo donde iba")
+            continue
         if r["job"] != "mejora" and not (r.get("cwd") and _is_aura(Path(r["cwd"]))):
             _update(imp, state="failed", ended=_now(), error="interrumpido (Aura se reinició)")
             store.task_state(f"{r['job']}:{imp}", "failed", result="interrumpido")
@@ -3536,8 +4834,12 @@ def failures_text(limit: int = 12, hours: float = 72) -> str:
 
 def self_locate() -> dict:
     """At startup (cheap, never raises): where Aura lives now. Writes ~/.config/aura/location.json (root, python,
+<<<<<<< nuestro
     venv) and points the menu launcher (~/.local/share/applications/aura.desktop) at
     <root>/aura/restart_aura.sh if the folder was moved or renamed.
+=======
+    venv), points the menu launcher (~/.local/share/applications/aura.desktop) at <root>/aura/restart_aura.sh.
+>>>>>>> linux
     -> {"root", "moved_from", "fixed": [what it rewrote], "errors": [...]}"""
     home = Path.home()
     cfg = rutas.config("location.json")
@@ -3612,7 +4914,7 @@ def _who(a: dict) -> tuple[str | None, str | None]:
         return None, None
     p = norm_provider(raw)
     if not p:
-        return None, f"No conozco el agente «{raw}». Conozco: Claude, Grok, Antigravity."
+        return None, f"No conozco el agente «{raw}». Conozco: Claude, ChatGPT (Codex), Grok, Antigravity."
     if p not in RUNNERS:
         return None, f"{LABEL.get(p, p)} no está instalado o no sé usarlo para esto (sé: " \
                      f"{', '.join(LABEL[x] for x in RUNNERS)})."
@@ -3624,13 +4926,18 @@ def _started_text(n: int, prefix: str) -> str:
     if not run:
         return f"{prefix} {n}."
     note = (_row_data(n).get("pref_note") or "")
-    held = lock_info() if run.aura and run.mode == "edit" else None
-    if held and held.get("owner") != run.lock_owner:
-        note = (note + "; " if note else "") + f"hay otro trabajando en mi código ({_holder_text(held)}): empiezo " \
-                                               f"cuando termine"
-    return (f"{prefix} {run.tag} a {run.agent} ({run.plan.get('model') or 'modelo por defecto'}, "
+    delante = sum(1 for r in _active() if r is not run and r.id < run.id)
+    if delante >= SETTINGS["max_jobs"]:
+        note = (note + "; " if note else "") + f"queda en cola, hay {delante} por delante"
+    otros = [r for r in _active() if r is not run]
+    if otros:
+        note = (note + "; " if note else "") + (f"va aparte de {otros[-1].tag} («{otros[-1].reason[:60]}»); si era parte de "
+                                                f"aquello, cancela este y usa decir id={otros[-1].tag}")
+    return (f"{prefix} {run.tag} en una sesión nueva de {run.agent} ({run.plan.get('model') or 'modelo por defecto'}, "
             f"{'solo lectura' if run.mode == 'plan' else 'puede editar'})"
-            + (" en mi propio código, con copia y vuelta atrás si algo falla" if run.aura else f" en {run.cwd}")
+            + (f" en una copia aparte de mi código (rama {run.rama}), que se une solo si pasa las pruebas" if run.copia else f" en {run.cwd}")
+            + (f"; {run.suplente()}" if run.suplente() else "")
+            + (f", repartido en subagentes ({len(run.partes)} partes)" if run.grande else "")
             + (f". Ojo: {note}" if note else "") + ". Te aviso al terminar.")
 
 
@@ -3641,6 +4948,24 @@ def _row_data(n: int) -> dict:
         return d if isinstance(d, dict) else {}
     except (IndexError, ValueError, TypeError):
         return {}
+
+
+def _decir(imp, text, job: str | None) -> dict:
+    """decir of both tools. Without an id it is for whoever he dealt with last: a job or a terminal she opened."""
+    try:
+        import terminal_ia
+        ultima = max(terminal_ia.abiertas(), key=lambda t: t["uso"], default=None) if not job else None
+    except Exception:  # noqa: BLE001
+        terminal_ia = ultima = None
+    if terminal_ia and str(imp or "").strip().lower().startswith("t"):
+        return terminal_ia.decir(str(imp).strip().lower(), text)
+    if imp in (None, "") and ultima:
+        store.flush(1)
+        f = store.query("SELECT coalesce(ended, ts) AS t FROM improvements ORDER BY id DESC LIMIT 1")
+        if not _active() and (not f or float(f[0]["t"] or 0) < ultima["uso"]):
+            return terminal_ia.decir(ultima["id"], text)
+    ok, txt, n = decir(imp, text, job)
+    return R(txt, ok, **({"id": RUNS[n].tag} if n in RUNS else {}))
 
 
 def mejora_tool(a: dict) -> dict:
@@ -3664,17 +4989,25 @@ def mejora_tool(a: dict) -> dict:
         ev = evidence(24)
         brief = f"# Lo que pide el usuario\n{pedido}\n" + (
             f"\n## Fallos recientes de Aura (eventos exactos de su base de datos)\n{ev}\n" if ev else "")
+        ya = {*RUNS}
         try:
-            n = start(brief, pedido[:160], provider=who)
+            n = start(brief, pedido[:160], provider=who, partes=_partes(pedido))
         except RuntimeError as exc:
             return R(str(exc), False)
+        if n in ya:
+            return R(f"Eso ya lo está haciendo {RUNS[n].agent} ({RUNS[n].tag}).")
         return R(_started_text(n, "Empecé la mejora"))
+<<<<<<< nuestro
     if acc.startswith("reint") or acc.startswith("retom") or acc.startswith("repet"):
         try:
             n = retry(imp or a.get("pedido"), provider=who)
         except RuntimeError as exc:
             return R(str(exc), False)
         return R(_started_text(n, "Reintento como la mejora"))
+=======
+    if acc.startswith(("decir", "segui", "contin")):
+        return _decir(imp, a.get("pedido"), "mejora")
+>>>>>>> linux
     if acc.startswith("cancel"):
         return R(cancel(imp, "mejora"))
     if acc.startswith("revert") or acc.startswith("deshac"):
@@ -3683,11 +5016,15 @@ def mejora_tool(a: dict) -> dict:
         rows = list(5)
         if not rows:
             return R("No hay mejoras todavía.")
+<<<<<<< nuestro
         apl = {"applied": " aplicada", "superseded": " aplicada", "pending": " sin aplicar aún",
                "restarting": " aplicándose", "declined": " sin aplicar aún", "not_applied": " NO en marcha"}
         return R("\n".join(f"m{r['id']} {r['time']} {r['state']}"
                            + apl.get((_row_data(r["id"]).get("apply") or {}).get("state"), "")
                            + f" ({r.get('provider') or '?'}): {r['reason'][:80]}" for r in rows))
+=======
+        return R("\n".join(linea(r) for r in rows))
+>>>>>>> linux
     return R(status(imp, "mejora").get("text", ""))
 
 
@@ -3698,27 +5035,33 @@ def encargo_tool(a: dict) -> dict:
     who, err = _who(a)
     if err:
         return R(err, False)
+    if acc.startswith(("decir", "segui", "contin")):
+        return _decir(a.get("id"), a.get("pedido"), None)
     imp = a.get("id") or (a.get("pedido") if re.fullmatch(r"\s*[eEmM]?\d+\s*", str(a.get("pedido") or "")) else None)
     if acc.startswith("inic") or acc.startswith("empez"):
         pedido = (a.get("pedido") or "").strip()
         if not pedido:
             return R("Falta el pedido.", False)
-        tipo = (a.get("tipo") or "").strip() or None
+        tipo, ya = (a.get("tipo") or "").strip() or None, {*RUNS}
         try:
             n = delegate(pedido, a.get("carpeta") or None, tipo, provider=who)
         except RuntimeError as exc:
             return R(str(exc), False)
         run = RUNS[n]
+        if n in ya:
+            return R(f"{run.agent} ya trabaja en esa carpeta ({run.tag}): se lo sumé a esa misma sesión.", id=run.tag)
         lead = "Es sobre mi propio código: lo hago como mejora" if run.job == "mejora" else "Encargo"
         return R(_started_text(n, lead), id=run.tag, cwd=str(run.cwd), provider=run.provider)
     if acc.startswith("cancel"):
         return R(cancel(imp, "encargo"))
     if acc.startswith("list"):
-        rows = list(5, job="encargo")
-        if not rows:
-            return R("No hay encargos todavía.")
-        return R("\n".join(f"e{r['id']} {r['time']} {r['state']} ({r.get('provider') or '?'}): {r['reason'][:80]}"
-                           for r in rows))
+        rows = [linea(r) for r in list(6, job=None)]  # mejoras too: he asks for «the jobs»
+        try:
+            import terminal_ia
+            rows += [f"{t['id']} terminal abierta: {t['agente']} en {t['cwd']}" for t in terminal_ia.abiertas()]
+        except Exception:  # noqa: BLE001
+            pass
+        return R("\n".join(rows) or "No hay encargos todavía.")
     return R(status(imp, "encargo").get("text", ""))
 
 
@@ -3738,18 +5081,25 @@ def P(**props):
 
 # Kept short: sent (and paid) on every model call.
 TOOLS = {
+<<<<<<< nuestro
     "mejora": (mejora_tool, "Mejora tu código con un agente (reintenta y deshace si falla; estado: lo que pasó).",
                P(accion="iniciar|estado|cancelar|revertir|reintentar|lista", pedido="?", id="?", proveedor="?")),
+=======
+    "mejora": (mejora_tool, "Tu código, en una copia con su rama; se une al pasar las pruebas.",
+               P(accion="iniciar|decir|estado|lista|cancelar|revertir", pedido="?", id="?", proveedor="?")),
+>>>>>>> linux
     # Small: estado/cancelar take the id ("e4") in pedido; tipo (free text) is accepted but the router guesses it;
     # preferir + proveedor persists the user's choice ("prefiero Claude"), proveedor alone is for this job only.
-    "encargo": (encargo_tool, "Delega código o investigación a un agente.",
-                P(accion="iniciar|estado|cancelar|lista|preferir", pedido="?", carpeta="?", proveedor="?")),
-    "uso_membresia": (uso_tool, "Cuánto queda de cada membresía (Claude, Grok, Antigravity).", P(actualizar="?si")),
+    "encargo": (encargo_tool, "Otro trabajo para un agente.",
+                P(accion="iniciar|estado|decir|cancelar|lista|preferir", pedido="?", id="?", carpeta="?", proveedor="?")),
+    "uso_membresia": (uso_tool, "Cuánto queda de cada membresía.", P(actualizar="?si")),
 }
 
 
 if __name__ == "__main__":  # the edit lock, for agents working on Aura's code from outside (see AGENTS.md)
     _a = sys.argv[1:]
+    if _a[:1] in (["preguntar"], ["respuesta"], ["parte"]):
+        sys.exit(_buzon_cli(_a))
     if _a[:1] == ["lock"] and len(_a) >= 2:
         _ok, _h = acquire_lock(_a[1], float(_a[2]) if len(_a) > 2 else 30, " ".join(_a[3:]),
                                pid=int(os.environ["AURA_LOCK_PID"]) if os.environ.get("AURA_LOCK_PID") else None)

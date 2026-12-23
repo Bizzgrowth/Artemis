@@ -69,7 +69,7 @@ falta algo de BizzGrowth o del proveedor (columna 4).
 | Spotify | API + OAuth (PKCE) | 2 | La app de Spotify de BizzGrowth (sin secreto) y el nivel Business (empresa registrada + KYB). Hasta entonces: el dueño con Premium y 5 usuarios. | qué suena, buscar, reproducir, pausar, siguiente/anterior, tus listas (controlar necesita Premium) | implementado; pendiente de la app de BizzGrowth y de cuenta real |
 | Obsidian | local | 1 | Nada: es una carpeta de Markdown en tu equipo. | buscar, leer, crear notas, añadir al final | implementado y probado (carpeta local) |
 
-## Lo que debe hacer Jonathan con las cuentas de BizzGrowth
+## Lo que debe hacer BizzGrowth con sus cuentas
 
 **Google (Gmail, Calendar, Drive, Docs, Sheets, Contactos, Tasks): una sola app.** Gratis salvo la evaluación CASA.
 1. https://console.cloud.google.com → proyecto nuevo «Aura». *APIs y servicios → Biblioteca*: activar Gmail, Calendar,

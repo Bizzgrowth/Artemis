@@ -49,6 +49,10 @@ class Cancelled(Exception):
     pass
 
 
+class Redirected(Exception):
+    """He corrected this task: what was being done of the old plan stops here and she thinks again."""
+
+
 @dataclass
 class Task:
     id: str
@@ -73,6 +77,19 @@ class Task:
     tokens_in: int = 0  # prompt tokens this task has cost so far
     tokens_eff: float = 0.0  # cost-weighted: uncached + cached/10 (what the caps compare: cached is ~10x cheaper)
     results: dict = field(default_factory=dict)  # tool+result fingerprint -> times seen (same answer twice = stop)
+    redirect: threading.Event = field(default_factory=threading.Event)  # a correction is waiting in the inbox
+    hold_until: float = 0.0  # he said something while it runs: no new step until it is known what (monotonic)
+    fixes: list = field(default_factory=list)  # his corrections to this task, in his words, oldest first
+    fails: list = field(default_factory=list)  # what failed and the tool's own reason (for an honest answer)
+    seen: set = field(default_factory=set)  # lines of tool results already seen (a new one = progress)
+    did: list = field(default_factory=list)  # acting calls that ran since his last correction
+    rejected: set = field(default_factory=set)  # those of them he corrected: not repeated as they were
+    stall: int = 0  # turns in a row that brought nothing new
+    stall_was: int = 0  # the count before an action that said it worked (it comes back if the page is the same)
+    undone: bool = False  # this turn's look found the page exactly as it was before
+    changed: bool = False  # this turn's look found a page not seen before
+    looked: bool = False  # this turn's look brought new content
+    mark: int = 0  # tokens_in when it last advanced
     wrap_up: str = ""  # why it must answer now with what it has (no more tools)
     t_first: float = 0.0  # monotonic time of the first LLM token (latency report)
     parent: str | None = None  # a part of another task's request (paralelo): its answer goes to the parent
@@ -185,9 +202,10 @@ class Scheduler:
         return [t for t in self.active() if t.state == "queued"]
 
     def recent(self) -> Task | None:
-        """The most recently created active task (what "eso" refers to)."""
+        """What "eso" refers to: the newest task she is on; one still waiting in the queue only if nothing runs, and
+        a message from Claude Code only if there is nothing of his."""
         act = self.active()
-        return act[-1] if act else None
+        return max(act, key=lambda t: (t.source != "claude", t.state != "queued", t.t0)) if act else None
 
     def last_ended(self) -> Task | None:
         with self.lock:
@@ -318,11 +336,33 @@ class Scheduler:
         return t
 
     def inject(self, tid: str, text: str, kind: str = "modify") -> bool:
-        t = self.get(tid)
-        if t is None or not t.active:
-            return False
-        t.inbox.put((kind, text))
+        with self.lock:
+            t = self.get(tid)
+            if t is None or not t.active or t.cancel.is_set():
+                return False
+            t.inbox.put((kind, text))
+            if kind != "rutina":
+                t.hold_until = 0.0
+            if kind == "modify":  # the answer it is waiting for belongs to the old plan: drop it now
+                t.redirect.set()
+                if t.conn is not None:
+                    _abort(t.conn)
         return True
+
+    def seal(self, t: Task) -> bool:
+        """The task is about to give its last answer. False when he said something meanwhile (it must go on with
+        that); True closes it at once, so a later correction is never put in the inbox of a finished task."""
+        with self.lock:
+            if any(k != "rutina" for k, _x in list(t.inbox.queue)):
+                return False
+            t.state = "done"
+            return True
+
+    def hold(self, secs: float) -> None:
+        """No running task starts another step for up to `secs` (0 = go on): he is saying something."""
+        until = time.monotonic() + secs if secs > 0 else 0.0
+        for t in self.running():
+            t.hold_until = until
 
 
 def _abort(conn) -> None:
@@ -368,6 +408,7 @@ CATEGORIES: dict[str, tuple[str, bool, bool, bool, bool]] = {
     "boveda_cuenta":      ("entrar con una cuenta de tu bóveda",  True,  False, False, True),
     "boveda_tarjeta":     ("usar una tarjeta de tu bóveda",       True,  True,  True,  False),
     "dinero":             ("pagar o comprar",                     True,  True,  True,  False),
+    "cuenta_cambio":      ("crear o cambiar algo en una cuenta conectada", True, False, False, True),
     "ajustes_sistema":    ("ajustes del sistema",                 True,  True,  False, True),
     "automodificacion":   ("modificarme o reiniciarme",           True,  True,  False, True),
     "agente":             ("lanzar Claude Code u otro agente",    True,  True,  False, True),
@@ -480,7 +521,7 @@ READ_TOOLS = {"ventanas", "monitores", "reproduciendo", "elementos", "leer", "le
               "paralelo"}  # paralelo only starts parts: each part's own steps are asked for in its own task
 NAV_TOOLS = {"enfocar", "mover_ventana", "cambiar_pestana", "desplazar", "pantalla_completa_video", "clic", "pulsar",
              "teclas"}
-APP_TOOLS = {"abrir_app", "abrir_web", "abrir_archivo", "cerrar_pestana", "anclar", "desanclar", "mover_icono"}
+APP_TOOLS = {"abrir_app", "reabrir", "abrir_web", "abrir_archivo", "cerrar_pestana", "anclar", "desanclar", "mover_icono"}
 SELF_TOOLS = {"aura_reiniciar"}  # mejora(iniciar|revertir) is classified below
 
 
@@ -556,6 +597,22 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
             return "automodificacion"
     if name == "novedades":
         return "lectura"
+<<<<<<< nuestro
+=======
+    if name == "boveda":  # his saved accounts and cards (boveda.py): the entry decides
+        try:
+            import boveda
+            return boveda.categoria(a)
+        except Exception:  # noqa: BLE001
+            return "credenciales"
+    if name == "conector":  # online services by API (conectores/): the service's action decides
+        try:
+            import conectores
+            cat = conectores.categoria(a)
+            return cat if cat in CATEGORIES else "desconocida"
+        except Exception:  # noqa: BLE001
+            return "desconocida"
+>>>>>>> linux
     if name == "medios":  # yt-dlp / gallery-dl (medios.py): info reads, descargar downloads
         try:
             import medios
@@ -659,8 +716,12 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
 # A task from Claude Code (canal.py, source "claude") runs while the user may sleep: text only, nothing that acts,
 # makes sound, costs money or needs the user (no approvals). Only what only looks.
 CLAUDE_OK = {"lectura", "comando_lectura"}
+<<<<<<< nuestro
 CLAUDE_DENY = {"boveda", "ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos",
                "conector"}  # the user's accounts (mail, files) are not for the programmer's channel
+=======
+CLAUDE_DENY = {"boveda", "conector", "ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos"}
+>>>>>>> linux
 
 
 def claude_allowed(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: str = "") -> bool:
@@ -708,7 +769,7 @@ def can_always(cat: str) -> bool:
 
 
 def table_md() -> str:
-    """The decision table, for PLAN.md and Ajustes."""
+    """The decision table, for Ajustes."""
     yn = {True: "pregunta", False: "—"}
     rows = ["| Categoría | Qué es | Manual | Normal | Auto | «Siempre» |", "|---|---|---|---|---|---|"]
     for k, (txt, m, n, a, al) in CATEGORIES.items():

@@ -9,9 +9,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+<<<<<<< nuestro
 import rutas  # noqa: E402
 
 DIR = rutas.CONFIG
+=======
+DIR = Path.home() / ".config" / "aura"
+>>>>>>> linux
 HOME_DIR = Path(__file__).resolve().parent.parent  # where she is installed (this file's checkout), never assumed
 PATH = DIR / "perfil.json"
 _cache: tuple[float, dict] = (-1.0, {})
@@ -42,7 +46,7 @@ def identidad() -> str:
     if emp:
         s += f" Al presentarte di que eres de {emp}."
     if d["creadores"]:
-        # the names are NOT in the prompt: a line telling the model «only when asked» was ignored (20/12 13:00,
+        # the names are NOT in the prompt: a line telling the model «only when asked» was ignored (20/12,
         # she named them in every self-introduction). She looks them up only when asked: aura_diagnostico origen
         s += " Si te preguntan quién te creó o te dirige, míralo con aura_diagnostico que=origen."
     s += f" Tu propio proyecto (tu código) está en {HOME_DIR}."

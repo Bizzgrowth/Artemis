@@ -1,6 +1,6 @@
 """Aura's router: what an utterance means while Aura is busy (or idle).
 
-Two stages (auditorias/concurrencia.md):
+Two stages:
 - `rules(text, ctx)`: deterministic, < 5 ms. Confirm yes/no, a bare stop word, status, repeat, speech
   control, pause/resume, local time/date, "luego…"/"mientras…" and, when nothing runs, a plain request.
 - `llm_route(text, ctx, cfg)`: a small JSON call (deepseek-flash, 1.5 s). On timeout or error it falls back
@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 import intent
+import textos
 
 INTENTS = ("set_mode", "cancel_all", "cancel_one", "pause", "resume", "modify", "add_step", "new_task", "quick_answer",
            "status", "chitchat", "not_for_aura", "repeat", "speech_ctl", "undo", "clarify", "priority",
@@ -70,6 +71,81 @@ def _words(text: str) -> list[str]:
     return _fold(text).split()
 
 
+<<<<<<< nuestro
+=======
+# «¿te puedes automejorar sola?» — a yes/no about her own code. A complaint («acabas de… lo contrario»)
+# or a why («¿por qué?») is not this: the engine looks at the log.
+_SELF_TOPIC = re.compile(
+    r"auto ?mejor|mejor\w{0,6} (?:tu |el |su |mi )?codigo|modific\w{0,8} (?:tu |el |su |mi |sola )?codigo")
+_SELF_WHETHER = re.compile(
+    r"\b(?:puedes|puede|sabes|eres capaz|sin que|por tu cuenta|por su cuenta|tu sola|sola|sin ped)\b")
+_SELF_COMPLAINT = re.compile(
+    r"\b(?:por que|porque|acabas de|acabo de|lo contrario|arruina|dijiste|mentiste|negaste)\b")
+_SELF_OTHER = re.compile(r"\b(?:abre|cierra|pon |busca|ejecuta|escribe|borra|arregla)\b")
+# A quick_answer that denies self-modification. Only these shapes: «no modifico esa ventana» must not match.
+_DENIES_SELF = re.compile(
+    r"\bno\b.{0,24}(?:me modific|auto ?mejor)|solo hago lo que me pides|solo si me lo pides|"
+    r"no por mi cuenta|no lo hago por mi cuenta|no empiezo por mi cuenta|"
+    r"no me (?:modifico|mejoro) por mi cuenta")
+_FONDO_RUN = re.compile(r"\b(?:running|starting|waiting|checking)\b")
+
+
+def asks_self_improve(text: str) -> bool:
+    """True when he asks whether she changes her own code without being asked. Not a complaint, not an order."""
+    folded = _fold(text or "")
+    if not _SELF_TOPIC.search(folded) or not _SELF_WHETHER.search(folded):
+        return False
+    if _SELF_COMPLAINT.search(folded) or _SELF_OTHER.search(folded):
+        return False
+    return True
+
+
+def fondo_fact(fondo: str) -> str:
+    """One true sentence from the fondo line (m6 mejora running: …). Empty if there is nothing to say."""
+    first = (fondo or "").split(";")[0].strip()
+    if not first:
+        return ""
+    tag = first.split()[0]
+    if _FONDO_RUN.search(first):
+        return textos.t("self_doing", tag=tag)
+    return textos.t("self_done", tag=tag)
+
+
+def self_improve_reply(text: str, ctx: dict | None = None) -> str | None:
+    """The answer to «¿te automejoras sola?», from the live jobs and the mode. None = not that question.
+    Never a denial while a mejora is running (she had just started one and said she does not)."""
+    if not asks_self_improve(text):
+        return None
+    ctx = ctx or {}
+    fact = fondo_fact(ctx.get("fondo") or "")
+    if fact:
+        return fact
+    mode = ctx.get("mode") or ""
+    if mode == "auto":
+        return textos.t("self_auto")
+    if mode == "manual":
+        return textos.t("self_manual")
+    return textos.t("self_ask")
+
+
+def ground(dec: Decision, ctx: dict | None = None) -> Decision:
+    """A quick_answer that denies self-modification is replaced with the fact when one is running, or when
+    mode is auto (she does it on her own). The small router said the opposite of a mejora it had just started."""
+    ctx = ctx or {}
+    if dec.intent != "quick_answer" or not dec.reply or not _DENIES_SELF.search(_fold(dec.reply)):
+        return dec
+    fondo = (ctx.get("fondo") or "").strip()
+    fact = fondo_fact(fondo) if fondo else ""
+    if not fact and ctx.get("mode") == "auto":
+        fact = textos.t("self_auto")
+    if not fact:
+        return dec
+    dec.reply = fact
+    dec.extra = {**(dec.extra or {}), "grounded": "self"}
+    return dec
+
+
+>>>>>>> linux
 # ------------------------------------------------------------------ stage 0
 def rules(text: str, ctx: dict | None = None) -> Decision | None:
     """Semantic routing, no LLM: intent.verdict() embeds the utterance (local e5, ~10 ms) and a small trained
@@ -82,7 +158,7 @@ def rules(text: str, ctx: dict | None = None) -> Decision | None:
         return Decision("not_for_aura", text=raw)
     v = intent.verdict(raw, ctx)
     if v is not None and v.intent == "not_for_aura" and ctx.get("conversation"):
-        # Mid-conversation the small head may not drop him on its own (20/12 10:51: «Sí, ábrela, porfa» right
+        # Mid-conversation the small head may not drop him on its own («Sí, ábrela, porfa» right
         # after her «¿Quieres que la abra?» was called not_for_aura at 0.98): the LLM router, which sees what she
         # last said, decides. Idle, its verdict stands (cheap filter for the house's chatter).
         return None
@@ -119,7 +195,9 @@ sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas 
 - Si la frase contesta o sigue a lo último que dijo Aura («Aura dijo»), es para ella: no es not_for_aura.
 - Si una tarea está en curso (running) y la frase habla de ELLA: él repite o aclara su orden («sí, te estoy \
 diciendo, crea…»), la corrige, se queja de cómo la hace o pregunta por lo que está haciendo («¿le escribiste en \
-vez de hacerlo tú?») -> modify con target esa tarea y "text" la instrucción completa corregida. Nunca new_task \
+vez de hacerlo tú?») -> modify con target esa tarea y "text" la instrucción completa corregida. Si se queja o \
+pregunta qué hace SIN dar una orden nueva («¿por qué te metes ahí?», «¿qué haces?»), además "parar":true: Aura \
+se detiene y le contesta. Nunca new_task \
 en cola detrás de ella: sería la misma tarea dos veces y él oiría «después de esto lo hago».
 - Si la frase cambia o repite un paso del MISMO objetivo que la tarea running (misma página, app o trámite: \
 «olvídalo, revisa otra vez el correo», «el código ya lo pego yo») -> modify de esa tarea, no una nueva en cola. Un \
@@ -128,11 +206,13 @@ trozo suelto que por sí solo no pide nada («la ventana») -> modify si complet
 salió otro aviso», «no seleccionas bien») es para ella: new_task que lo arregla, nunca not_for_aura. Si Aura dijo \
 que falta algo y él insiste, confirma o repite la orden («que sí», «te estoy diciendo que…»), new_task que lo \
 termina: nunca clarify ni quick_answer.
+- speech_ctl: cómo habla Aura (más alto, más despacio) o que se calle. «No digas nada», «quédate callada \
+mientras comparto pantalla» -> speech_ctl con "callada":true: no habla hasta que él la vuelva a nombrar.
 - Si hay confirmación pendiente: sí -> confirm_yes, no -> confirm_no; si es ambiguo, confirm_no.
 - Si dudas entre cancelar y otra cosa, NO canceles: usa clarify con una pregunta corta en "reply".
 - "text": la instrucción limpia; para modify/add_step, reescrita como frase completa ("Hazlo en Brave, no en \
 Firefox").
-Formato: {"intent":"","target":null,"mode":null,"text":"","reply":"","conf":0.0}"""
+Formato: {"intent":"","target":null,"mode":null,"text":"","reply":"","conf":0.0,"parar":false}"""
 
 
 def _table(ctx: dict) -> str:
@@ -153,9 +233,19 @@ def build_user(text: str, ctx: dict) -> str:
             + (f"Aura dijo hace {int(ctx.get('since_said') or 0)} s: {json.dumps(ctx['last_said'][:200], ensure_ascii=False)}\n"
                if ctx.get("last_said") else "")
             + (f"Trabajos de fondo de Aura (mejoras de su código, encargos): {ctx['fondo']}\n" if ctx.get("fondo") else "")
+<<<<<<< nuestro
             + (f"Modo de Aura: {ctx['mode']}\n" if ctx.get("mode") else "")
+=======
+            + (f"Él está en una llamada (el micrófono también lo usa {ctx['llamada']}): lo que dice sin nombrar a Aura "
+               "suele ser para las personas de la llamada (explica, comenta, pide a otros): not_for_aura salvo que "
+               "conteste a Aura o le pida algo claramente a ella. Nunca escribas ni hables por él en la llamada sin que "
+               "lo pida.\n" if ctx.get("llamada") else "")
+>>>>>>> linux
             +
             f"Frase: {json.dumps(text, ensure_ascii=False)}"
+            + ("\nLa dijo sin nombrar a Aura y un rato después de que ella hablara: solo es para ella si continúa eso o "
+               "le pide algo relacionado; si puede ser charla, una llamada, la tele o un vídeo, not_for_aura."
+               if ctx.get("sin_nombre") else "")
             + (f"\n{ctx['hint']}" if ctx.get("hint") else ""))
 
 
@@ -169,7 +259,16 @@ def fallback(text: str, ctx: dict, why: str = "") -> Decision:
     if rid and ctx.get("recent_source") == "voice" and not ctx.get("recent_acted") \
             and (ctx.get("recent_age") or 99) < 8:
         return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
+<<<<<<< nuestro
     return Decision("new_task", mode="parallel", text=text, source="fallback", conf=0.5, extra={"why": why})
+=======
+    task = next((t for t in ctx.get("tasks") or [] if t.get("id") == rid and t.get("state") == "running"), None)
+    if task is not None:  # «te estoy diciendo incógnito» and no router: a complaint about what she is doing goes to it
+        if intent.es_queja(intent.relacion(text, ctx.get("last_said") or "", (task.get("text") or "")[:300], wait=0.2)):
+            return Decision("modify", target=rid, text=text, source="fallback", conf=0.5, extra={"why": why})
+    mode = "queue" if ctx.get("hands_owner") else "parallel"
+    return Decision("new_task", mode=mode, text=text, source="fallback", conf=0.5, extra={"why": why})
+>>>>>>> linux
 
 
 def parse(raw: str, text: str, ctx: dict) -> Decision:
@@ -195,6 +294,10 @@ def parse(raw: str, text: str, ctx: dict) -> Decision:
     mode = d.get("mode") if d.get("mode") in ("parallel", "queue") else None
     dec = Decision(intent, target=target, mode=mode, text=str(d.get("text") or "").strip() or text,
                    reply=str(d.get("reply") or "").strip(), conf=conf, source="llm")
+    if intent == "speech_ctl" and d.get("callada") is True:
+        dec.extra = {**(dec.extra or {}), "callada": True}
+    if intent == "modify" and d.get("parar") is True:
+        dec.extra = {**(dec.extra or {}), "parar": True}
     if intent in ("confirm_yes", "confirm_no") and not ctx.get("confirm"):
         return fallback(text, ctx, "confirm sin confirmación")
     if conf < 0.6 and intent not in ("not_for_aura", "clarify", "confirm_no"):

@@ -19,7 +19,7 @@ Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path
 - Barge-in: 420 ms of continuous speech; while Aura is talking ({"tts": true}) it
   needs p >= 0.75 for 240 ms and a level clearly above the playback residual.
 - Text: Canary always; Gemini (CloudSTT, AURA_STT_MODEL, default gemini-flash-lite-latest) is used when
-  its text arrives within 1.8 s of the request. Cost gate (stdin "cloud", default "conversation"):
+  its text arrives within 1.8 s of the request (8 s when Canary heard no words: nothing else to give). Cost gate (stdin "cloud", default "conversation"):
     engaged (GUI says {"engaged": true}, or short_ok, or cloud=always): every utterance goes to Gemini,
       at most one speculative request (sent 0.4 s before a finished-looking turn closes) + one final;
     idle (open mic, nobody talking with Aura): Gemini only if the audio is >= 0.35 s with mean Silero
@@ -51,6 +51,7 @@ stdout, one JSON per line:
   {"text": "", "final": true, "complete": false, "failed": true, "error": str}   no decoder gave a text
   {"cloud_stats": {"calls": n, "audio_s": s, "est_tokens": n, "tokens": n, "skipped": n}}
       on every cloud call / skipped idle utterance and every 60 s (tokens: as reported by the API)
+  {"cloud_down": "saldo"|"clave"|"cuota"|"red"|""}   the cloud transcriber is out ("" = back): local only meanwhile
   {"error": str}
 stdin, one JSON per line (keys can be combined):
   {"pause": bool} | {"end": true} | {"sensitivity": "normal"|"alta"|"baja"}
@@ -67,6 +68,7 @@ stdin, one JSON per line (keys can be combined):
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import queue
@@ -76,12 +78,19 @@ import threading
 import time
 import wave
 
-import numpy as np
+try:  # glibc: big blocks always apart, so what loading frees goes back to the system (200 MB less). Before any model
+    _libc = ctypes.CDLL("libc.so.6")
+    _libc.mallopt(-3, 4 << 20), _libc.mallopt(-1, 4 << 20)  # M_MMAP_THRESHOLD, M_TRIM_THRESHOLD
+except (OSError, AttributeError):
+    pass
+
+import numpy as np  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import rutas  # noqa: E402
 import voice  # noqa: E402  (stdlib only: end-of-turn rules)
+import idioma  # noqa: E402
 import intent  # noqa: E402  (semantic intent head, in-process e5: stop / short reply / addressed)
 
 intent.warm()  # loads the head and the embedder in the background; until then voice.* falls back to no-guess
@@ -90,7 +99,11 @@ RATE = 16_000
 HOP = 512  # 32 ms: Silero's frame at 16 kHz
 HOP_MS = HOP * 1000 // RATE
 CTX = 64
+<<<<<<< nuestro
 VAD_PATH = str(rutas.model("silero-vad", "silero_vad.onnx"))
+=======
+VAD_PATH = os.path.expanduser("~/.local/share/aura/models/silero-vad/silero_vad.onnx")
+>>>>>>> linux
 
 START_HOPS = 4          # 128 ms of speech opens an utterance
 DRAFT_MS = 288          # silence before the speculative draft decode
@@ -103,6 +116,7 @@ LIVE_CHUNK_MS = 3000    # ... of at most this much audio: past it, a chunk up to
 CHUNK_S = 10            # Canary returns "" on some long inputs (25 s: empty): longer audio is decoded in
 CHUNK_MIN_S = 6         # pieces of CHUNK_MIN_S..CHUNK_S cut at the quietest spot, and joined
 LIVE_KEEP_MS = 500      # once and frozen (the newest 0.5 s never goes into a frozen chunk)
+SPEC_NO_DRAFT_MS = 480  # no local draft after this much silence: the cloud is asked without waiting for it
 SPEC_LEAD_MS = 700      # the speculative cloud request goes this long before the turn would close
 MIN_SPEECH_MS = 320     # less real speech than this = a cough, a knock: dropped
 SHORT_SPEECH_MS = 180   # ... while the GUI expects a short answer ("sí", "no", "dale")
@@ -326,15 +340,57 @@ class CloudSTT:
     MODEL = os.environ.get("AURA_STT_MODEL", "gemini-flash-lite-latest")
     HOST = "generativelanguage.googleapis.com"
     DEADLINE = 1.8  # seconds from the request: later than this, Canary's text is used
+    # ...unless Canary has no words to give: then waiting is free and the turn would be lost (a busy PC:
+    # 5 s of speech, Canary empty, Gemini answered after the 1.8 s and the phrase vanished).
+    LATE = 8.0
+
+    @classmethod
+    def wait_for(cls, local: str | None) -> float:
+        """How long to wait for Gemini's text, given what the local model heard."""
+        return cls.DEADLINE if (local or "").strip() else cls.LATE
 
     def __init__(self, key: str, ctl: dict):
         self.key = key
         self.ctl = ctl
-        self.ok = bool(key) and os.environ.get("AURA_STT", "gemini") != "local"
+        self.on = bool(key) and os.environ.get("AURA_STT", "gemini") != "local"
+        self.down_until = 0.0  # out of service until then: nobody waits for it
+        self.down_why = ""
+        self.fails = 0
         self.pool: list = []
         self.lock = threading.Lock()
         self.stats = {"calls": 0, "audio_s": 0.0, "est_tokens": 0, "tokens": 0, "skipped": 0}
         self.stats_at = 0.0
+
+    @property
+    def ok(self) -> bool:
+        return self.on and time.monotonic() >= self.down_until
+
+    DOWN = {"saldo": 300, "clave": 600, "cuota": 60, "red": 30}  # s until it is tried again
+
+    def _down(self, why: str) -> None:
+        """It cannot answer now (no credit, bad key, quota, network): the local model works alone and at once,
+        instead of every sentence waiting 2-8 s for nothing (out of credit, 25 sentences in a row)."""
+        first = why != self.down_why
+        self.down_why, self.down_until = why, time.monotonic() + self.DOWN[why]
+        if first:
+            out({"cloud_down": why, **({"only": True} if self.ctl.get("cloud_only") else {})})
+
+    def _status(self, status: int) -> None:
+        if status == 200:
+            self.fails = 0
+            if self.down_why:
+                self.down_why = ""
+                out({"cloud_down": ""})
+        elif status == 402:
+            self._down("saldo")
+        elif status in (401, 403):
+            self._down("clave")
+        elif status == 429:
+            self._down("cuota")
+        else:  # 0 = no answer at all
+            self.fails += 1
+            if self.fails >= 3:
+                self._down("red")
 
     def report(self) -> None:
         with self.lock:
@@ -372,9 +428,8 @@ class CloudSTT:
             w.setframerate(RATE)
             w.writeframes(pcm)
         vocab = (self.ctl.get("vocab") or "").strip()
-        prompt = ("Transcribe literalmente lo que dice la persona (habla español; puede mezclar palabras en "
-                  "inglés). Devuelve solo el texto, sin comillas ni comentarios. Si no hay voz humana clara, "
-                  "devuelve vacío." + (f" Nombres que puede decir: {vocab}. Nunca devuelvas un nombre de la "
+        prompt = (f"Transcribe literalmente lo que dice la persona ({idioma.cloud_hint(idioma.configured())}). Devuelve "
+                  "solo el texto, sin comillas ni comentarios. Si no hay voz humana clara, devuelve vacío." + (f" Nombres que puede decir: {vocab}. Nunca devuelvas un nombre de la "
                                        "lista si no se oye claramente." if vocab else ""))
         body = json.dumps({"contents": [{"parts": [
             {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(buf.getvalue()).decode()}},
@@ -403,6 +458,7 @@ class CloudSTT:
             except (OSError, ValueError, http.client.HTTPException):
                 conn.close()  # a stale keep-alive connection: one reconnect
                 if attempt or not reused:
+                    self._status(0)
                     return None
                 continue
             if r.will_close:
@@ -413,6 +469,7 @@ class CloudSTT:
                         self.pool.append(conn)
                     else:
                         conn.close()
+            self._status(r.status)
             if r.status != 200:
                 return None
             u = d.get("usageMetadata") or {}
@@ -432,10 +489,11 @@ class CloudSTT:
                     self.pool.append(conn)
             except OSError:
                 conn.close()
-        if self.ok:
+        if self.on:
             threading.Thread(target=run, daemon=True).start()
 
 
+<<<<<<< nuestro
 def main() -> int:
     source = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
@@ -449,6 +507,10 @@ def main() -> int:
         out({"error": f"{type(exc).__name__}: {exc}"})
         return 1
 
+=======
+def _record(source: str, server: str = ""):
+    """(the process that gives 16 kHz mono PCM, "") or (None, why). server: another sound server (remoto.py)."""
+>>>>>>> linux
     if source.startswith("file:"):  # tests: a recording played in real time
         cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-re", "-i", source[5:], "-ar", str(RATE), "-ac", "1",
                "-f", "s16le", "-"]
@@ -465,7 +527,10 @@ def main() -> int:
                "--client-name=Aura (oído)"]
         if source:
             cmd.append(f"--device={source}")
+        if server:  # if that mic goes away it must END: moved to the default source it would hear the PC itself
+            cmd += [f"--server={server}", "--property=node.dont-reconnect=true"]
     try:
+<<<<<<< nuestro
         rec = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as exc:
         out({"error": f"micrófono: {exc}"})
@@ -518,8 +583,95 @@ def main() -> int:
                 out({"aec": True})
 
     threading.Thread(target=capture_diag, daemon=True, name="ear-capture-diag").start()
+=======
+        return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), ""
+    except OSError as exc:
+        return None, str(exc)
 
-    ctl = {"pause": False, "end": False, "levels": LEVELS["normal"], "tts": False, "short_ok": False,
+
+class Lejos:
+    """The microphone of whoever is connected from another computer (remoto.py), next to the one of the house. That one
+    gives exact zeros while its owner has it closed: it is listened to from its first real sound until HOLD_S after the
+    last one, and only one of the two mics reaches the ear at a time."""
+    HOLD_S = 20.0
+    CERO = 8  # int16: what counts as "nobody opened it" (codec noise around zero)
+
+    def __init__(self, audio: queue.Queue, avisa=lambda _m: None):
+        self.audio, self.avisa = audio, avisa
+        self.rec = None
+        self.last = -1e9
+
+    def vivo(self) -> bool:
+        return self.rec is not None and time.monotonic() - self.last < self.HOLD_S
+
+    def usa(self, server: str) -> None:
+        """Listen to that server's mic ("" = no more)."""
+        old, self.rec = self.rec, None
+        if old is not None:
+            old.kill()
+        if server:
+            rec, why = _record("crd_audio_input" if not server.startswith("file:") else server,
+                               "" if server.startswith("file:") else server)
+            if rec is None:
+                log(f"micrófono remoto: {why}")
+                return
+            self.rec = rec
+            threading.Thread(target=self._lee, args=(rec,), daemon=True, name="captura-remota").start()
+
+    def _lee(self, rec) -> None:
+        antes = False
+        while True:
+            raw = rec.stdout.read(HOP * 2)
+            if len(raw) < HOP * 2 or self.rec is not rec:
+                break
+            if np.abs(np.frombuffer(raw, np.int16).astype(np.int32)).max() > self.CERO:
+                self.last = time.monotonic()
+            v = self.vivo()
+            if v:
+                self.audio.put(raw)
+            if v != antes:
+                antes = v
+                self.avisa({"remoto": v})
+        if self.rec is rec:
+            self.rec = None
+        rec.wait()
+        if antes:
+            self.avisa({"remoto": False})
+
+
+def main() -> int:
+    source = sys.argv[1] if len(sys.argv) > 1 else ""
+    # The mic opens BEFORE the models load (3-12 s on a busy PC): what he says meanwhile is kept and heard right after.
+    rec, why = _record(source)
+    if rec is None:
+        out({"error": f"parec: {why}"})
+        return 1
+    audio: queue.Queue = queue.Queue()
+    lejos = Lejos(audio, out)
+>>>>>>> linux
+
+    def capture():
+        while True:
+            raw = rec.stdout.read(HOP * 2)
+            if not lejos.vivo() or len(raw) < HOP * 2:
+                audio.put(raw)
+            if len(raw) < HOP * 2:
+                return
+
+    threading.Thread(target=capture, daemon=True, name="captura").start()
+    try:
+        import stt_models
+
+        stt = stt_models.ear_model(idioma.main_language())
+        cloud_only = stt is None  # no local model for his languages: every sentence goes to the cloud
+        if not cloud_only:
+            stt(b"\0" * 32000)
+        vad = Vad()
+    except Exception as exc:  # noqa: BLE001
+        out({"error": f"{type(exc).__name__}: {exc}"})
+        return 1
+
+    ctl = {"pause": os.environ.get("AURA_EAR_ABIERTO") != "1", "end": False, "levels": LEVELS["normal"], "tts": False, "short_ok": False,
            "vocab": os.environ.get("AURA_STT_VOCAB", ""), "cloud": os.environ.get("AURA_STT_CLOUD", "conversation"),
            "engaged": False, "spectrum": False, "live_drafts": os.environ.get("AURA_EAR_LIVE", "1") != "0",
            "end_ms": _env_ms("AURA_EAR_END_MS", voice.END_MS), "think_ms": _env_ms("AURA_EAR_THINK_MS", voice.THINK_MS),
@@ -536,6 +688,8 @@ def main() -> int:
                 continue
             if "pause" in m:
                 ctl["pause"] = bool(m["pause"])
+            if isinstance(m.get("remoto"), str):
+                lejos.usa(m["remoto"])
             if m.get("end"):
                 ctl["end"] = True
             if m.get("sensitivity") in LEVELS:
@@ -564,6 +718,7 @@ def main() -> int:
                 if isinstance(m.get(k), (int, float)) and not isinstance(m.get(k), bool):
                     ctl[k] = int(min(5000, max(300, m[k])))
         rec.kill()
+        lejos.usa("")
 
     threading.Thread(target=commands, daemon=True).start()
 
@@ -573,6 +728,8 @@ def main() -> int:
     lock = threading.Lock()
     live = {"key": None}  # the (utterance, last voiced hop) a draft must match to be useful
     draft = {"key": None, "text": None, "budget": voice.END_MS, "why": "", "complete": False}
+    ctl["cloud_only"] = cloud_only
+    several = len(idioma.configured()) > 1  # Canary is told one language: the cloud hears the others
     cloud = CloudSTT(os.environ.get("GEMINI_API_KEY", ""), ctl)
     cloud.warm()
     gfuts: dict = {}  # draft key -> Gemini request sent when Canary's draft looked final (speculative)
@@ -580,6 +737,7 @@ def main() -> int:
     draft_words: dict = {}  # utterance id -> words in its last draft
 
     def policy() -> str:
+<<<<<<< nuestro
         """off: Canary only. always (cloud=always): Gemini for every utterance, as before 20/12. engaged: Aura is
         in a conversation, waiting for an answer or working: Gemini only when Canary's text is not good enough
         (voice.local_ok). idle: open mic with nobody talking to her: Gemini only for what Canary already hears as
@@ -589,6 +747,14 @@ def main() -> int:
         if ctl["cloud"] == "always":
             return "always"
         if ctl["engaged"] or ctl["short_ok"]:
+=======
+        """off: Canary only. engaged: Aura is in a conversation, waiting for an answer or working (or
+        cloud=always): Gemini for every utterance. idle: open mic with nobody talking to her: Gemini only
+        for what Canary already hears as addressed to her."""
+        if not cloud.ok or (ctl["cloud"] == "off" and not cloud_only):
+            return "off"
+        if cloud_only or several or ctl["cloud"] == "always" or ctl["engaged"] or ctl["short_ok"]:
+>>>>>>> linux
             return "engaged"
         return "idle"
 
@@ -613,6 +779,15 @@ def main() -> int:
             return  # speech went on (or the turn closed): this draft is stale
         if kind == "commit":  # the turn closed on a draft: Canary's text is known already
             finals.put((pcm, secs, extra["local"], extra.get("gfut"), False, 0, extra["pol"]))
+            return
+        if cloud_only:
+            if kind == "final":
+                extra = extra or {}
+                pol = extra.get("pol") or {}
+                if pol.get("idle_ok", True):  # real speech, not a cough: only that is worth a call
+                    finals.put((pcm, secs, None, extra.get("gfut"), bool(extra.get("part")), 0, pol))
+                else:
+                    out({"speech": False, "dropped": True, "empty": True})
             return
         t0 = time.monotonic()
         try:
@@ -656,6 +831,7 @@ def main() -> int:
             pcm, secs, local, gfut, part, ms, pol = finals.get()
             try:
                 mode = pol.get("mode", "off")
+<<<<<<< nuestro
                 echo = bool(pol.get("echo"))
                 rescued = False
                 if local is not None and not local.strip() and RESCUE_MIN_S <= secs <= RESCUE_MAX_S \
@@ -689,16 +865,29 @@ def main() -> int:
                 if gfut is not None and not want and mode != "always":
                     gfut = None  # a speculative request is not waited for when Canary's text is good
                 if gfut is None and want:
+=======
+                # idle: the cloud checks what the local model says is for her, and every SHORT sentence: a call is
+                # short, and the local model writes her name as «o», «hola», «ahora» («Hola, o.»,
+                # «Hola, hola.» for «Hola, Aura» were dropped). A short clip costs ~500 tokens.
+                # and a turn the local model gave NO words for while the voice detector heard speech (idle_ok):
+                # 20/12 he talked 3-19 s at a time and those turns vanished with no trace.
+                short = ctl.get("idle_short", 4) > 0 and len(voice._words(local or "")) <= ctl.get("idle_short", 4)
+                if gfut is None and (mode == "engaged" or (
+                        mode == "idle" and pol.get("idle_ok") and (short or voice.for_aura(local or "", ctl["vocab"])))):
+>>>>>>> linux
                     gfut = cloud.submit(pcm)
                 elif gfut is None and mode != "off":
                     with cloud.lock:
                         cloud.stats["skipped"] += 1
                     cloud.report()
-                g = gfut.wait(cloud.DEADLINE) if gfut is not None else None
-                if g is not None and voice.is_stt_hallucination(g, local or "", ctl["vocab"]):
+                g = gfut.wait(cloud.wait_for(local)) if gfut is not None else None
+                if g is not None and not cloud_only and voice.is_stt_hallucination(g, local or "", ctl["vocab"]):
                     # Canary heard nothing and Gemini answered a name / a file / one stray word: invented.
                     out({"error": f"stt: descarto texto inventado por Gemini (Canary no oyó nada): {g!r}"})
                     hall, g = g, ""
+                elif g is not None and voice.cloud_dropped_words(g, local or ""):
+                    out({"error": f"stt: la nube devolvió {g!r} para una frase que el modelo local oyó entera: uso la local"})
+                    hall, g = g, None
                 else:
                     hall = None
                 if g is not None:
@@ -706,12 +895,19 @@ def main() -> int:
                 elif local is not None:
                     text, src = local, "local"
                 else:
+                    why = (f"no puedo transcribir {idioma.name(idioma.main_language())}: la nube no responde y no hay "
+                           "modelo local para ese idioma" if cloud_only else
+                           "sin texto (Canary falló y Gemini no respondió)")
                     out({"text": "", "final": True, "complete": False, "failed": True, "secs": round(secs, 2),
-                         "error": "sin texto (Canary falló y Gemini no respondió)", "local": ""})
+                         "error": why, "local": ""})
                     continue
                 ev = {"text": text, "secs": round(secs, 2), "final": True,
                       "complete": (not part) and voice.is_complete(text), "ms": ms, "stt": src,
+<<<<<<< nuestro
                       "local": local or "", "echo": echo, "db": pol.get("db"), "mode": mode}
+=======
+                      "local": None if cloud_only else local or ""}  # None: there is no local model
+>>>>>>> linux
                 if gfut is not None:
                     ev["wait_ms"] = int((time.monotonic() - gfut.t0) * 1000)
                 if part:
@@ -730,12 +926,31 @@ def main() -> int:
             finally:
                 finals.task_done()
 
+    def stt_pieces(pcm: bytes) -> str:
+        """The model gave NOTHING. It does that with audio that does have words, above all several sentences with
+        pauses (9.4 s of clear orders came back empty and he was «ignored»): once more in pieces of
+        ~3 s cut at quiet spots, each brought to a normal level with a little silence around it."""
+        pad = np.zeros(RATE // 5, np.float32)
+        x = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32)
+        hops = len(x) // HOP
+        rms = np.sqrt(np.mean(x[: hops * HOP].reshape(hops, HOP) ** 2, axis=1))
+        parts, a, step = [], 0, 3 * RATE // HOP
+        while a < hops:
+            cut = hops if hops - a <= step * 3 // 2 else quietest_cut(rms[: a + step].tolist(), a + step // 2)
+            seg, loud = x[a * HOP: cut * HOP], float(np.percentile(rms[a:cut], 90))
+            if loud > 60 and len(seg) >= RATE // 3:  # below that there is no voice in it
+                seg = np.concatenate([pad, seg * min(8.0, 3000 / loud), pad])
+                parts.append(stt(np.clip(seg, -32767, 32767).astype(np.int16).tobytes()))
+            a = max(cut, a + 1)
+        return " ".join(p for p in parts if p.strip()).strip()
+
     def stt_long(pcm: bytes) -> str:
         """Canary on the whole utterance; past CHUNK_S in pieces cut at quiet spots (never inside a word
         if there is any pause), because the model sometimes gives nothing for long inputs."""
         n = len(pcm) // 2
         if n <= CHUNK_S * RATE:
-            return stt(pcm)
+            text = stt(pcm)
+            return text if text.strip() or n < RATE // 3 else stt_pieces(pcm)
         x = np.frombuffer(pcm[: n * 2], np.int16).astype(np.float32)
         hops = len(x) // HOP
         rms = np.sqrt(np.mean(x[: hops * HOP].reshape(hops, HOP) ** 2, axis=1)).tolist()
@@ -765,6 +980,7 @@ def main() -> int:
             ms = int((time.monotonic() - t0) * 1000)
             with lock:
                 livest["busy"] = False
+                livest["every"] = max(LIVE_EVERY_MS, 4 * ms)  # a preview never takes the CPU the real text needs
                 if livest["uid"] != uid_:
                     continue
                 if kind_ == "chunk":
@@ -815,6 +1031,18 @@ def main() -> int:
         return {"mode": mode, "idle_ok": secs_ >= 0.35 and p_sum / max(1, p_n) >= 0.5,
                 "echo": frac >= ECHO_FRAC, "echo_frac": round(frac, 2), "db": db, "barge": barge_tts}
 
+    rescues: list[float] = []
+
+    def rescue_ok() -> bool:
+        """Idle and the local model has no words for a real voice: the cloud listens too, at most 6 times a minute
+        (a TV on all evening must not become a bill)."""
+        now = time.monotonic()
+        rescues[:] = [t for t in rescues if now - t < 60]
+        if len(rescues) >= 6:
+            return False
+        rescues.append(now)
+        return True
+
     def reset_turn():
         nonlocal in_speech, run_on, pre, utt, rms_hist, draft_sent
         in_speech, run_on = False, 0
@@ -823,7 +1051,7 @@ def main() -> int:
         live["key"] = None
 
     while True:
-        raw = rec.stdout.read(HOP * 2)
+        raw = audio.get()
         if len(raw) < HOP * 2:  # the source ended (a test file): let pending texts come out first
             deadline = time.monotonic() + 15
             while (jobs.unfinished_tasks or finals.unfinished_tasks) and time.monotonic() < deadline:
@@ -956,7 +1184,7 @@ def main() -> int:
         min_ms = SHORT_SPEECH_MS if ctl["short_ok"] else MIN_SPEECH_MS
         key = (uid, last_voiced)
         # Live draft while he talks (not in a pause: the pause draft below covers that).
-        if ctl["live_drafts"] and run_off == 0 and len(utt) >= livest["next"] and not livest["busy"]:
+        if ctl["live_drafts"] and not cloud_only and run_off == 0 and len(utt) >= livest["next"] and not livest["busy"]:
             with lock:
                 frozen = min(livest["frozen"], len(utt))
                 if (len(utt) - frozen) * HOP_MS > LIVE_CHUNK_MS:
@@ -966,7 +1194,7 @@ def main() -> int:
                 else:
                     job = (uid, livest["gen"], "tail", b"".join(utt[frozen:]), None)
                 livest["busy"] = True
-                livest["next"] = len(utt) + LIVE_EVERY_MS // HOP_MS
+                livest["next"] = len(utt) + livest.get("every", LIVE_EVERY_MS) // HOP_MS
             live_q.put(job)
         # Speculative draft during the pause.
         if run_off * HOP_MS >= DRAFT_MS and draft_sent != key and speech_hops * HOP_MS >= min_ms:
@@ -975,16 +1203,29 @@ def main() -> int:
             drafts.put(("draft", key, pcm, len(pcm) / 2 / RATE, None))
         with lock:
             d = dict(draft) if draft["key"] == key else None
+        g = gfuts.get(key)
         if d:
             budget, why = d["budget"], d["why"]
+        elif g is not None and g.done.is_set() and (g.text or "").strip():  # the cloud was faster than the local model
+            budget, why = voice.turn_budget(g.text, ctl["short_ok"], False, ctl["end_ms"], ctl["think_ms"],
+                                            ctl["max_pause_ms"])
+            why += ", texto de la nube"
         else:  # its draft is not back yet
             budget, why = min(ctl["think_ms"], ctl["max_pause_ms"]), "sin borrador aún"
         # One speculative cloud request per utterance, just before a finished-looking turn closes (if the
         # user goes on after it, that thought costs a 2nd call: rare this late in the pause).
+<<<<<<< nuestro
         if d and d["complete"] and uid not in spec_uids and run_off * HOP_MS >= max(DRAFT_MS, budget - SPEC_LEAD_MS) \
                 and policy() == "always":
+=======
+        # The local draft is late on a busy PC (0.7-1.3 s): then the request does not wait for it, and the cloud's
+        # text closes the turn («sin borrador aún» made him wait the full 2 s, 273 times).
+        if key not in gfuts and spec_uids.count(uid) < 2 and policy() == "engaged" and speech_hops * HOP_MS >= min_ms \
+                and ((d and d["complete"] and run_off * HOP_MS >= max(DRAFT_MS, budget - SPEC_LEAD_MS))
+                     or (d is None and run_off * HOP_MS >= SPEC_NO_DRAFT_MS)):
+>>>>>>> linux
             spec_uids.append(uid)
-            del spec_uids[:-8]
+            del spec_uids[:-16]
             gfuts.clear()
             gfuts[key] = cloud.submit(b"".join(utt[: max(1, len(utt) - max(0, run_off - TAIL_HOPS))]))
 
@@ -1022,11 +1263,24 @@ def main() -> int:
             gfuts.clear()
             mode = policy()
             # Idle: only real speech (>= 0.35 s, mean Silero p >= 0.5) may go to the cloud, and only if
+<<<<<<< nuestro
             # Canary hears it as addressed to Aura (decided in the finalizer). Echo: never.
             pol = utt_pol(mode, secs)
             if d is not None and d["text"] is not None and not d["text"].strip() and not pol["idle_ok"]:
                 # Canary found no words in it and it hardly sounds like speech (a cough, a laugh, a door).
                 out({"speech": False, "dropped": True, "empty": True})
+=======
+            # Canary hears it as addressed to Aura (decided in the finalizer).
+            pol = {"mode": mode, "idle_ok": secs >= 0.35 and p_sum / max(1, p_n) >= 0.5}
+            if d is not None and d["text"] is not None and not d["text"].strip() and mode != "engaged" \
+                    and not (mode == "idle" and pol["idle_ok"] and rescue_ok()):
+                # Canary found no words in it, whole or in pieces (a cough, a laugh, a door). When it did sound like a
+                # voice («voz»: seconds of it) the GUI may say that it did not understand: never a silent nothing.
+                out({"speech": False, "dropped": True, "empty": True,
+                     "voz": round(speech_hops * HOP_MS / 1000, 1) if pol["idle_ok"] else 0})
+                if pol["idle_ok"]:
+                    jobs.put(("save", None, pcm, secs, f"# sin palabras ({secs:.1f} s, solo local, en reposo)"))
+>>>>>>> linux
             elif d is not None and d["text"] is not None:
                 out({"speech": False})
                 out({"transcribing": True})

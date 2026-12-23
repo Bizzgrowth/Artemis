@@ -40,7 +40,7 @@ def run_dir() -> str:
 
 KINDS = (("librewolf", "librewolf"), ("brave", "brave"), ("msedge", "edge"), ("microsoft-edge", "edge"),
          ("vivaldi", "vivaldi"), ("opera", "opera"), ("chromium", "chromium"), ("chrome", "chrome"),
-         ("firefox", "firefox"), ("zen", "zen"))
+         ("firefox", "firefox"), ("zen", "zen"), ("safari", "safari"))
 
 
 def _proc(pid: int, what: str) -> str:
@@ -132,11 +132,36 @@ def ask(cmd, args, timeout=TIMEOUT):
         return {"ok": False, "error": "el navegador se cerró"}
     if not ev.wait(timeout):
         pending.pop(i, None)
+        if cmd != "ping":
+            threading.Thread(target=sigue_viva, daemon=True).start()
         return {"ok": False, "error": "el navegador no respondió"}
     return box[0]
 
 
+<<<<<<< nuestro
 def serve_client(conn: socket.socket, token: str | None = None) -> None:
+=======
+def sigue_viva() -> None:
+    """The extension did not answer: if it does not answer a plain hello either, this end is of no use (Firefox,
+    30 s mute). It leaves: the extension connects again, and meanwhile Aura reads the window without it."""
+    if not _dudando.acquire(blocking=False):
+        return
+    try:
+        if not any(ask("ping", {}, 5).get("ok") for _ in range(3)):  # patient: a loaded machine stops for seconds too
+            try:
+                os.unlink(state["path"])
+            except (OSError, KeyError):
+                pass
+            os._exit(0)
+    finally:
+        _dudando.release()
+
+
+_dudando = threading.Lock()
+
+
+def serve_client(conn: socket.socket) -> None:
+>>>>>>> linux
     try:
         conn.settimeout(5)  # reading the request only
         buf = b""
@@ -263,6 +288,7 @@ def main() -> None:
                 if path is None:
                     path = os.path.join(run_dir(), f"aura-browser-{name}-{os.getpid()}.sock")
                     s, ino = listen(path)
+                    state["path"] = path
                     threading.Thread(target=watch_aura, daemon=True, name="aura-watch").start()
                 continue
             i = m.get("id")

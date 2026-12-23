@@ -28,6 +28,9 @@ import time
 from pathlib import Path
 from urllib.parse import quote_plus
 
+import manos
+import prioridad
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -37,6 +40,7 @@ gi.require_version("Wnck", "3.0")
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gdk, GdkX11, Gio, GLib, Gtk, Wnck  # noqa: E402
 
+<<<<<<< nuestro
 # The pure-Python helpers are shared with the other systems (system_tools_comun); imported here so st.norm,
 # st.site_of, st.EXACT_MIN... keep working.
 from system_tools_comun import (  # noqa: E402,F401
@@ -44,6 +48,41 @@ from system_tools_comun import (  # noqa: E402,F401
     _index_of, _tok_hit, _yes, fail, is_url, norm, partial_ok, site_of, sounds_like, strip_browser)
 from system_tools_comun import (  # noqa: E402,F401
     RENDERER_A11Y, _is_secret, editor_window_text, has_a11y_flag, workspaces_from_open)
+=======
+BROWSERS = ("brave", "chrome", "chromium", "firefox", "vivaldi", "opera", "edge", "librewolf", "epiphany")
+MORE_BROWSERS: set[str] = set()  # programs of the other browsers in his menu (browser_map.instalados)
+TERMINALS = ("terminal", "konsole", "tilix", "kitty", "alacritty", "terminator", "xterm", "urxvt", "wezterm",
+             "foot", "guake", "tilda", "sakura", "lxterminal", "qterminal")
+# Common words people use for an app, in Spanish and English -> categories / names.
+ALIASES = {
+    "navegador": "WebBrowser", "browser": "WebBrowser", "internet": "WebBrowser",
+    "terminal": "TerminalEmulator", "consola": "TerminalEmulator",
+    "archivos": "FileManager", "carpetas": "FileManager", "explorador": "FileManager", "files": "FileManager",
+    "editor de texto": "TextEditor", "bloc de notas": "TextEditor", "notas": "TextEditor",
+    "calculadora": "Calculator", "correo": "Email", "email": "Email", "música": "Audio", "musica": "Audio",
+    "video": "Video", "vídeo": "Video", "configuración": "Settings", "ajustes": "Settings",
+}
+
+
+class Msg(str):
+    """A tool result text that also says whether it worked."""
+
+    ok: bool = True
+
+    def __new__(cls, text: str, ok: bool = True):
+        m = super().__new__(cls, text)
+        m.ok = ok
+        return m
+
+
+def fail(text: str) -> Msg:
+    return Msg(text, False)
+
+
+def norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9 ]+", " ", s).strip()
+>>>>>>> linux
 
 
 def proc_name(pid: int) -> str:
@@ -58,7 +97,7 @@ def proc_name(pid: int) -> str:
 
 def is_browser_proc(pid: int) -> bool:
     n = norm(proc_name(pid))
-    return any(b in n for b in BROWSERS)
+    return any(b in n for b in BROWSERS) or n in MORE_BROWSERS
 
 
 # ------------------------------------------------------------------ threads
@@ -242,9 +281,24 @@ def atspi(fn, *args, timeout: float = 10.0):
 # ------------------------------------------------------------------ input (xdotool, any thread)
 def xdo(*args: str, timeout: float = 10) -> bool:
     try:
-        return subprocess.run(["xdotool", *args], timeout=timeout, capture_output=True).returncode == 0
+        if args and args[0] in ("key", "type"):
+            manos.ceder()
+        with manos.mias():
+            return subprocess.run(["xdotool", *args], timeout=timeout, capture_output=True).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def pointer_turn() -> tuple[int, int] | None:
+    """Before using his mouse: wait until his hand is still, and where the pointer has to go back to."""
+    manos.ceder()
+    return pointer()
+
+
+def pointer_back(before: tuple[int, int] | None) -> None:
+    """The pointer where it was, unless he has already moved it himself."""
+    if before is not None and time.monotonic() - manos.raton_at > manos.QUIETO_S:
+        xdo("mousemove", str(before[0]), str(before[1]))
 
 
 def pointer() -> tuple[int, int] | None:
@@ -261,19 +315,39 @@ def pointer() -> tuple[int, int] | None:
 
 
 # ------------------------------------------------------------------ windows (main thread unless noted)
+_CERRADOS: list = []  # every window/app libwnck closed, kept for good (see _screen)
+_vigilada = False
+
+
 def _screen() -> Wnck.Screen:
+    """The screen, up to date. A closed window is never freed: tools hold Wnck.Window wrappers in worker threads,
+    and the last reference dropped there (or late, on this thread) finalised libwnck objects whose tables were
+    already gone: SIGSEGV in g_hash_table_remove, twice on 21/12. A few KB per closed window is the price."""
+    global _vigilada
     s = Wnck.Screen.get_default()
+    if not _vigilada:
+        _vigilada = True
+        for sig in ("window-closed", "application-closed", "class-group-closed"):
+            s.connect(sig, lambda _s, obj: _CERRADOS.append(obj))
     s.force_update()
     return s
 
 
 def windows() -> list[Wnck.Window]:
+    # dialogs too (a password prompt, a file chooser): the keyboard must reach them
     return [w for w in _screen().get_windows()
-            if w.get_window_type() == Wnck.WindowType.NORMAL and not w.is_skip_tasklist()]
+            if w.get_window_type() in (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG) and not w.is_skip_tasklist()]
+
+
+def todas() -> list[Wnck.Window]:
+    """windows() and also the dialogs and palettes the taskbar does not show (save as, confirm, preferences…)."""
+    return [w for w in _screen().get_windows() if w.get_window_type() in (
+        Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG, Wnck.WindowType.UTILITY) and w.get_pid() != os.getpid()]
 
 
 def by_xid(xid: int) -> Wnck.Window | None:
-    return next((w for w in windows() if w.get_xid() == xid), None)
+    return next((w for w in _screen().get_windows() if w.get_xid() == xid and w.get_window_type() in (
+        Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG, Wnck.WindowType.UTILITY)), None)
 
 
 def active_xid() -> int:
@@ -329,6 +403,11 @@ def find_windows_ex(query: str) -> tuple[list[Wnck.Window], float]:
             s = 0  # only words other windows share matched («de prueba»): not this window
         scored.append((s, c, w))
     best = max((s for s, _c, _w in scored), default=0)
+    # a dialog named by its own title («Guardar como») beats the app window that only shares some words
+    dlg = [w for w in todas() if w not in wins and norm(w.get_name()) and (
+        q == norm(w.get_name()) or (best <= 0 and f" {q} " in f" {norm(w.get_name())} "))]
+    if dlg:
+        return dlg, 1.0
     if best > 0:
         top = [(c, w) for s, c, w in scored if s == best]
         return [w for _c, w in top], min(c for c, _w in top)
@@ -377,7 +456,10 @@ def activate(w: Wnck.Window) -> None:
 
 
 def activate_verified(xid: int, timeout: float = 1.2) -> bool:
-    """Bring the window to the front and check that it really is the active one (any thread)."""
+    """Bring the window to the front and check that it really is the active one (any thread). If he is typing in
+    another one, his sentence is not cut: it waits for a pause."""
+    if manos.tecla_at and on_main(active_xid) != xid:
+        manos.ceder()
 
     def go():
         w = by_xid(xid)
@@ -475,6 +557,11 @@ def find_app_ex(query: str) -> tuple[Gio.AppInfo | None, bool]:
     return (app if score >= 2 else None), False
 
 
+def by_alias(query: str) -> bool:
+    """He asked for a kind of app («el navegador»), not for one by name."""
+    return any(norm(k) == norm(query) for k in ALIASES)
+
+
 def _find_app_scored(q: str):
     category = next((c for k, c in ALIASES.items() if norm(k) == q), None)
     if category:
@@ -545,7 +632,7 @@ def app_identity(app: Gio.AppInfo) -> dict:
         # an interpreter runs every script: recognise the app by its script, never by "python"
         script = next((t for t in toks[1:] if not t.startswith("-")), "")
         if script:
-            exes.add(norm(os.path.splitext(os.path.basename(script))[0]))
+            exes.add(norm(os.path.splitext(re.split(r"[\\/]", script)[-1])[0]))
     elif base in ("flatpak", "snap"):
         app_ref = next((t for t in reversed(toks) if "." in t and not t.startswith("-")), "")
         if app_ref:
@@ -593,7 +680,9 @@ def app_running(app: Gio.AppInfo) -> Wnck.Window | None:
 
 
 def Gdk_launch_context():
-    return Gdk.Display.get_default().get_app_launch_context()
+    ctx = Gdk.Display.get_default().get_app_launch_context()
+    ctx.connect("launched", lambda _c, _i, data: prioridad.suelta(data.unpack().get("pid", 0)))
+    return ctx
 
 
 def command_argv(commandline: str) -> list[str]:
@@ -655,24 +744,29 @@ def a11y_launch_argv(commandline: str) -> list[str] | None:
     if chromium_dir(exe) is None:
         return None
     # right after the binary: after a «--» (Exec=grok-bot -- %U) Chromium takes it as a file and ignores it
-    # (20/12 22:36: Grok Bot opened with an empty tree, she only had screenshots and typed into its chat)
+    # (Grok Bot opened with an empty tree, she only had screenshots and typed into its chat)
     return [exe, RENDERER_A11Y, *argv[1:]]
 
 
-def launch_app(app: Gio.AppInfo) -> None:
+def launch_app(app: Gio.AppInfo, pids: list | None = None) -> None:
     """GTK thread. Launch the way the menu does. A Chromium/Electron app also gets the renderer
-    accessibility flag, so leer can read the window; without it the accessibility tree is an empty frame."""
+    accessibility flag, so leer can read the window; without it the accessibility tree is an empty frame.
+    pids receives the process launched."""
+    ctx = Gdk_launch_context()
+    ctx.setenv("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1")  # Qt publishes its controls from the start
+    if pids is not None:
+        ctx.connect("launched", lambda _c, _i, data: pids.append(data.unpack().get("pid", 0)))
     cmd = app.get_commandline() if isinstance(app, Gio.DesktopAppInfo) else ""
     argv = a11y_launch_argv(cmd or "")
     if argv:
         line = "env ACCESSIBILITY_ENABLED=1 " + " ".join(shlex.quote(a) for a in argv)
         try:
             Gio.AppInfo.create_from_commandline(
-                line, app.get_name() or None, Gio.AppInfoCreateFlags.NONE).launch([], Gdk_launch_context())
+                line, app.get_name() or None, Gio.AppInfoCreateFlags.NONE).launch([], ctx)
             return
         except GLib.Error:
             pass
-    app.launch([], Gdk_launch_context())
+    app.launch([], ctx)
 
 
 def chromium_needs_a11y_flag(argv: list[str]) -> bool:
@@ -776,6 +870,13 @@ def abrir_app(a: dict) -> str:
     query = a.get("nombre", "")
     app, misheard = find_app_ex(query)
     heard = f" (entendí «{query}»)" if misheard else ""
+    whole = app is not None and not misheard and all(t in norm(app.get_name() or "") for t in norm(query).split()
+                                                     if t not in STOP)
+    img = None if whole or by_alias(query) else _appimage(query)
+    if img:
+        if not img[1]:
+            return fail(f"Encontré {img[0]}, pero no tiene permiso de ejecución: hay que dárselo (chmod +x) para abrirla.")
+        return _abrir_appimage(img[0])
     if app is None:
         sample = ", ".join(sorted({x.get_name() for x in installed_apps()})[:60])
         return fail(f"No encontré una app instalada que sea «{query}». Algunas instaladas: {sample}.")
@@ -797,22 +898,105 @@ def abrir_app(a: dict) -> str:
             ok = activate_verified(running[0]) and on_main(front_is_app)
             return Msg(f"{name} ya estaba abierta: " + (f"la puse delante (ventana «{running[1]}», xid "
                        f"{running[0]:#x})." if ok else f"no pude ponerla delante (ventana «{running[1]}»)."), ok)
-    before = set(on_main(lambda: [w.get_xid() for w in windows() if window_is_app(w, ident)]))
+    oculta = _en_marcha(ident)  # already running with no window: in the tray, or a service of its own
+    before = set(on_main(lambda: [w.get_xid() for w in todas()]))
+    pids: list = []
     try:
-        on_main(lambda: launch_app(app))
+        on_main(lambda: launch_app(app, pids))
     except GLib.Error as exc:
         return fail(f"No pude abrir {name}: {exc.message}")
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 6:
+    return _esperar_ventana(name, before, pids, lambda w: window_is_app(w, ident), oculta)
+
+
+def _en_marcha(ident: dict) -> bool:
+    """Is a process of this app running (window or not)?"""
+    if not ident["exes"] or ident["app_id"]:
+        return False
+    for p in Path("/proc").glob("[0-9]*"):
+        try:
+            if p.stat().st_uid == os.getuid() and norm(os.path.basename(os.readlink(p / "exe"))) in ident["exes"]:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+ABRIR_S = 9.0  # most apps show up in 1-3 s; while its process lives, a slow one is waited for this long
+
+
+def _esperar_ventana(name: str, before: set, pids: list, es_suya, oculta: bool = False) -> str:
+    """The truth about a launch: its window, a window that appeared with it, still starting, or gone."""
+    t0, other = time.monotonic(), None
+    while (gone := time.monotonic() - t0) < ABRIR_S:
         time.sleep(0.15)
-        new = on_main(lambda: [(w.get_xid(), w.get_name()) for w in windows()
-                               if window_is_app(w, ident) and w.get_xid() not in before])
-        if new:
+        kin = {p for q in pids for p in (q, *_descendant_pids(q))}
+
+        def look(kin=kin):
+            fresh = [w for w in todas() if w.get_xid() not in before]
+            act = active_xid()
+            rows = [(w.get_xid(), w.get_name(), es_suya(w) or w.get_pid() in kin, w.get_xid() == act) for w in fresh]
+            return sorted(rows, key=lambda r: not r[2])
+        new = on_main(look)
+        if new and new[0][2]:
             return Msg(f"Abrí {name}: su ventana es «{new[0][1]}» (xid {new[0][0]:#x}).")
-    return fail(f"Lancé {name}, pero en 6 s no apareció ninguna ventana suya (puede que tarde más o que haya "
+        # Wine, Java, wrappers: the window carries another class; one that came to the front right after is it
+        other = next((r for r in new if r[3]), None)
+        if other and gone > 1.5:
+            return Msg(f"Lancé {name} y apareció la ventana «{other[1]}» (xid {other[0]:#x}); comprueba que es la suya.")
+        if gone > 6 and not any(os.path.exists(f"/proc/{p}") for p in pids):
+            break
+    if any(os.path.exists(f"/proc/{p}") for p in pids):
+        return fail(f"{name} sigue arrancando: su proceso está vivo, pero en {ABRIR_S:.0f} s aún no hay ventana. No la lances "
+                    "otra vez: usa esperar (que=ventana).")
+    if oculta:
+        return fail(f"{name} ya estaba en marcha sin ventana (quizá en la bandeja del sistema) y al pedirla no mostró "
+                    "ninguna. Se abre desde su icono de la bandeja.")
+    return fail(f"Lancé {name}, pero en {gone:.0f} s no apareció ninguna ventana suya (puede que tarde más o que haya "
                 "fallado). No digas que está abierta sin comprobarlo.")
 
 
+<<<<<<< nuestro
+=======
+def _appimage(query: str) -> tuple[str, bool] | None:
+    """(path, may run) of a downloaded AppImage that is called like that and has no menu entry."""
+    toks = [t for t in norm(query).split() if t not in STOP]
+    home = Path.home()
+    dirs = [home / d for d in ("Applications", "AppImages", "Aplicaciones", "Apps", ".local/bin", "bin")] + [
+        Path(d) for k in (GLib.UserDirectory.DIRECTORY_DOWNLOAD, GLib.UserDirectory.DIRECTORY_DESKTOP)
+        if (d := GLib.get_user_special_dir(k))] + [Path("/opt")]
+    hits = []
+    for d in dirs:
+        try:
+            for f in d.iterdir():
+                words = norm(re.sub(r"([a-z])([A-Z])", r"\1 \2", f.stem) + " " + f.stem)
+                if f.suffix.lower() == ".appimage" and toks and all(t in words for t in toks):
+                    hits.append(f)
+        except OSError:
+            continue
+    if not hits:
+        return None
+    best = max(hits, key=lambda f: f.stat().st_mtime)
+    return str(best), os.access(best, os.X_OK)
+
+
+def _abrir_appimage(path: str) -> str:
+    name, stem = f"la AppImage {os.path.basename(path)}", norm(Path(path).stem)
+    before = set(on_main(lambda: [w.get_xid() for w in todas()]))
+    try:
+        p = subprocess.Popen([path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    except OSError as exc:
+        return fail(f"No pude abrir {name}: {exc.strerror}")
+    prioridad.suelta(p.pid)
+    threading.Thread(target=p.wait, daemon=True).start()
+    return _esperar_ventana(name, before, [p.pid], lambda w: norm(w.get_class_group_name() or "-") in stem)
+
+
+def _yes(v) -> bool:
+    return str(v or "").strip().lower() in ("1", "true", "si", "sí", "yes")
+
+
+>>>>>>> linux
 def apps_instaladas(a: dict) -> str:
     q = norm(a.get("filtro", ""))
     names = sorted({x.get_name() for x in installed_apps() if not q or q in norm(x.get_name() + " " + (
@@ -1025,7 +1209,7 @@ def _goto_tab(w: dict, tabs, active: int, i: int, press=None, title=None, front=
                 keys = ["ctrl+Next"] * fwd if fwd <= back else ["ctrl+Prior"] * back
             elif not tried.get("ax"):
                 # Straight to the tab through accessibility (its own "switch/click" action). Never walk there with
-                # ctrl+PgDn: with 114 tabs it activated every tab on the way (20/12).
+                # ctrl+PgDn: with 114 tabs it activated every tab on the way.
                 tried["ax"] = True
                 r = None
                 try:
@@ -1299,6 +1483,9 @@ def cerrar_pestana(a: dict) -> str:
     if on_main(active_xid) != w["xid"]:
         return fail("La ventana del navegador dejó de estar delante; no cerré nada.")
     ok = xdo("key", "--clearmodifiers", "--", "ctrl+w")
+    if ok:
+        import reabrir  # noqa: PLC0415
+        reabrir.apuntar({"k": "pestana", "quien": "ella", "titulo": tabs[i]["title"], "url": "", "nav": norm(browser).split(" ")[0]})
     return Msg(f"Cerré la pestaña «{tabs[i]['title'][:70]}» de {browser}." if ok else "No pude cerrar la pestaña.",
                ok)
 
@@ -1484,49 +1671,6 @@ def local_intent(text: str) -> str | None:
     if re.search(r"\b(qué|que|cuáles|cuales) pestañas\b", t, re.I):
         return pestanas({})
     return None
-
-
-def drivable(pid: int, limit: int = 600) -> bool:
-    """Whether the app with this pid exposes enough buttons and fields through
-    accessibility to be used in the background (without the mouse/keyboard)."""
-
-    def ax():
-        try:
-            desk = Atspi.get_desktop(0)
-            app = None
-            for i in range(desk.get_child_count()):
-                c = desk.get_child_at_index(i)
-                if c is not None and c.get_process_id() == pid:
-                    app = c
-                    break
-        except GLib.Error:
-            return False
-        if app is None:
-            return False
-        stack, seen, useful, t0 = [app], 0, 0, time.monotonic()
-        while stack and seen < limit and time.monotonic() - t0 < 1.5:
-            node = stack.pop()
-            seen += 1
-            try:
-                ifaces = node.get_interfaces()
-                if "EditableText" in ifaces or ("Action" in ifaces and node.get_role() in (
-                        Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON, Atspi.Role.MENU_ITEM, Atspi.Role.LINK,
-                        Atspi.Role.CHECK_BOX, Atspi.Role.RADIO_BUTTON, Atspi.Role.COMBO_BOX)):
-                    useful += 1
-                    if useful >= 4:
-                        return True
-                for j in range(min(node.get_child_count(), 200)):
-                    c = node.get_child_at_index(j)
-                    if c is not None:
-                        stack.append(c)
-            except GLib.Error:
-                continue
-        return False
-
-    try:
-        return bool(atspi(ax, timeout=4))
-    except TimeoutError:
-        return False
 
 
 def target_window(name: str, args: dict) -> Wnck.Window | None:

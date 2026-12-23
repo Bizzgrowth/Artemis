@@ -264,6 +264,83 @@ def redact(s: str) -> str:
     return s
 
 
+<<<<<<< nuestro
+=======
+def olvidar(value: str) -> None:
+    """A password he dictated: never stored from now on, and taken out of the last day's log (events, tasks)."""
+    value = (value or "").strip()
+    if len(value) < 5:  # «1234» would mask half the log
+        return
+    _secrets.add(value)
+    _S.olvidar(value)
+
+
+def _forget(con, value: str) -> None:
+    """Writer thread. The search index is fed by hand: it only follows inserts."""
+    mark, since = "‹secreto›", time.time() - 86400
+    js = json.dumps(value, ensure_ascii=False)[1:-1]
+    for i, text, data in con.execute(
+            "SELECT id, text, data FROM events WHERE ts > ? AND (instr(coalesce(text,''), ?) OR instr(coalesce(data,''), ?))",
+            (since, value, js)).fetchall():
+        if text and value in text:
+            con.execute("INSERT INTO events_fts(events_fts, rowid, text) VALUES ('delete', ?, ?)", (i, text))
+            text = text.replace(value, mark)
+            con.execute("INSERT INTO events_fts(rowid, text) VALUES (?, ?)", (i, text))
+        con.execute("UPDATE events SET text = ?, data = ? WHERE id = ?",
+                    (text, data.replace(js, mark) if data else data, i))
+    for col in ("text", "result", "last"):
+        con.execute(f"UPDATE tasks SET {col} = replace({col}, ?, ?) WHERE updated > ? AND instr(coalesce({col},''), ?)",
+                    (value, mark, since, value))
+    # data JSON of tasks, if any
+    con.execute("UPDATE tasks SET data = replace(data, ?, ?) WHERE updated > ? AND instr(coalesce(data,''), ?)",
+                (js, mark, since, js))
+
+
+PRIVADO = "(ventana privada: no se guarda)"
+
+
+def _privar(con, key: str, dichos: list[str]) -> None:
+    """Writer thread. A task that turned out to work in a private window: what was already written of it (his words, her
+    answers, the task itself) keeps when it happened, not what it said."""
+    since = time.time() - 6 * 3600
+    for i, text, data in con.execute(
+            "SELECT id, text, data FROM events WHERE ts > ? AND kind != 'tool' AND (task = ?"
+            + " OR instr(coalesce(text,''), ?) OR instr(coalesce(data,''), ?)" * len(dichos) + ")",
+            (since, key, *[v for d in dichos for v in (d, json.dumps(d, ensure_ascii=False)[1:-1])])).fetchall():
+        if text:
+            con.execute("INSERT INTO events_fts(events_fts, rowid, text) VALUES ('delete', ?, ?)", (i, text))
+            con.execute("INSERT INTO events_fts(rowid, text) VALUES (?, ?)", (i, PRIVADO))
+        con.execute("UPDATE events SET text = ?, data = ? WHERE id = ?", (PRIVADO if text else text, _sin_textos(data), i))
+    con.execute("UPDATE tasks SET text = ?, result = CASE WHEN result IS NULL THEN NULL ELSE ? END, last = NULL, data = NULL "
+                "WHERE key = ?", (PRIVADO, PRIVADO, key))
+
+
+def _sin_textos(data):
+    """Only numbers and yes/no of an event's data (it can be a dict or its JSON)."""
+    d = data
+    if isinstance(data, str):
+        try:
+            d = json.loads(data)
+        except ValueError:
+            return None
+    if not isinstance(d, dict):
+        return None
+    d = {k: v for k, v in d.items() if isinstance(v, (bool, int, float))}
+    return json.dumps(d) if isinstance(data, str) else d
+
+
+def clave_dicha(text: str) -> str | None:
+    """A password said aloud, by its shape alone, in any language: one word with letters, digits and a symbol
+    («Ab@123x»), that is not an address, a tag, a shortcut or a quantity."""
+    for w in (text or "").split():
+        v = w.strip("\"'«»“”(),;:.").rstrip("!?") if not re.search(r"[@#$&*!?^~]\w", w[1:]) else w.strip("\"'«»“”(),;:.")
+        if len(v) >= 6 and re.search(r"[^\W\d_]", v) and re.search(r"\d", v) and re.search(r"[@#$&*!?^~]", v[1:]) \
+                and "/" not in v and not re.fullmatch(r"[^@]+@[\w\-]+(\.[\w\-]+)+", v) and not re.fullmatch(r"\d[\d.,]*\W+\w*", v):
+            return v
+    return None
+
+
+>>>>>>> linux
 def _cut(s: str, limit: int, head: int, tail: int) -> tuple[str, int | None]:
     if len(s) <= limit:
         return s, None
@@ -336,6 +413,7 @@ def fts_query(text: str, prefix: bool = True, max_terms: int = 12) -> str:
 class _Store:
     def __init__(self, path: Path):
         self.path = Path(path)
+        self.privadas: dict[str, list[str]] = {}  # tasks that touched a private window -> how he asked for them
         self.q: "queue.SimpleQueue" = queue.SimpleQueue()
         self.lock = threading.Lock()
         self.cond = threading.Condition()
@@ -399,6 +477,9 @@ class _Store:
         key = self.tkey(task)
         if data is not None and isinstance(data, dict):
             data = dict(data)  # the caller may keep changing its dict
+        if self.privadas and kind != "tool" and (key in self.privadas or any(
+                d in (text or "") for ds in self.privadas.values() for d in ds)):
+            text, data = PRIVADO if text else text, _sin_textos(data)
         with self.lock:
             self.next_id += 1
             eid = self.next_id
@@ -408,9 +489,35 @@ class _Store:
             self._notify({"id": eid, "ts": ts, "kind": kind, "task": key, "text": text, "data": data})
         return eid
 
+<<<<<<< nuestro
+=======
+    def olvidar(self, value: str) -> None:
+        self.ensure()
+        with self.lock:
+            self.seq += 1
+            self.q.put(("olvidar", value))
+
+    def privada(self, task) -> None:
+        """This task works in a private window: nothing of what was or will be said in it stays."""
+        key = self.tkey(task)
+        if key is None or key in self.privadas:
+            return
+        row = self.live.get(key) or {}
+        dichos = [t for t in [(row.get("text") or "").strip()] if len(t) >= 6]
+        self.privadas[key] = dichos
+        for k in ("text", "last", "result"):
+            if row.get(k):
+                row[k] = PRIVADO
+        while len(self.privadas) > 30:
+            self.privadas.pop(next(iter(self.privadas)))
+        self._put(("privada", key, dichos))
+
+>>>>>>> linux
     def task_state(self, task, state: str, **fields) -> int:
         self.ensure()
         key = self.tkey(task)
+        if key in self.privadas:
+            fields = {k: PRIVADO if k in ("text", "last", "result") and v else v for k, v in fields.items() if k != "data"}
         ts = time.time()
         with self.lock:
             row = self.live.get(key) or {"task": key, "since": ts, "created": ts}
@@ -503,7 +610,16 @@ class _Store:
 
     def _apply(self, con: sqlite3.Connection, item) -> None:
         typ = item[0]
+<<<<<<< nuestro
         if typ == "ev":
+=======
+        if typ == "privada":
+            _privar(con, *item[1:])
+            return
+        if typ == "olvidar":
+            _forget(con, item[1])
+        elif typ == "ev":
+>>>>>>> linux
             _t, eid, ts, kind, key, text, data = item
             dj = None
             if text is not None:
@@ -621,6 +737,10 @@ def event(kind: str, data=None, text=None, task=None) -> int:
     return _S.event(kind, data, text, task)
 
 
+def es_privada(task) -> bool:
+    return _S.tkey(task) in _S.privadas
+
+
 def task_state(task, state: str, **fields) -> int:
     """Lifecycle of a task or sub-agent. fields (all optional): text, source, result, last, kind (e.g. "mejora")."""
     return _S.task_state(task, state, **fields)
@@ -635,9 +755,22 @@ def _target(args: dict) -> str:
     return ""
 
 
+PRIVADOS = ("url", "texto", "url_o_busqueda", "titulo", "pestana", "ventana", "filtro")  # arguments that name a page
+
+
+def sin_privado(args: dict | None, res: dict | None) -> tuple[dict, dict]:
+    """What any log may keep of a call. In a private browser window: that it happened, never which page or text."""
+    if not (res or {}).get("privado"):
+        return args or {}, res or {}
+    return ({k: v for k, v in (args or {}).items() if k not in PRIVADOS},
+            {"text": "(ventana privada: no se guarda qué página ni qué texto)", "ok": bool(res.get("ok", True))})
+
+
 def tool(task, name: str, args: dict | None, res: dict | None, ms: float | None = None) -> int:
     """A tool call and its result (text cut, args cleaned)."""
-    res = res or {}
+    if (res or {}).get("privado"):
+        _S.privada(task)
+    args, res = sin_privado(args, res)
     ok = bool(res.get("ok", True))
     target = _target(args or {})
     body = str(res.get("text", ""))

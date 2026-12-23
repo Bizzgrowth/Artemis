@@ -45,7 +45,19 @@ class _SinRedirigir(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener()
+class _Redirigir(urllib.request.HTTPRedirectHandler):
+    """urllib repeats every header on a redirect: the token must not reach another host (or plain http)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        a, b = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new is not None and (a.scheme, a.netloc.lower()) != (b.scheme, b.netloc.lower()):
+            for h in [h for h in new.headers if h.lower() in ("authorization", "cookie", "x-figma-token", "mcp-session-id")]:
+                del new.headers[h]
+        return new
+
+
+_OPENER = urllib.request.build_opener(_Redirigir())
 _OPENER_SIN = urllib.request.build_opener(_SinRedirigir)
 
 

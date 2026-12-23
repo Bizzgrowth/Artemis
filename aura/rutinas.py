@@ -62,6 +62,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+<<<<<<< nuestro
 import rutas  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -69,6 +70,11 @@ if WINDOWS:
     import socket
 
     import proc_win
+=======
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import prioridad  # noqa: E402
+import textos  # noqa: E402
+>>>>>>> linux
 
 try:
     import store as _store
@@ -1108,6 +1114,7 @@ class Manager:
         self.call(add)
         return rid
 
+<<<<<<< nuestro
     SHELL_REC = ".anfitrion.json"  # desktop_windows.SHELL_REC: the record a shell host writes for its command
 
     def adopt_shells(self) -> int:
@@ -1152,6 +1159,43 @@ class Manager:
             return bool((self.rt.get(r["id"]) or {}).get("launching"))
         running = sum(1 for r in self.items.values() if r["type"] == "job" and r.get("kind") != FONDO
                       and (r["state"] == "running" or r["state"] == "queued" and launching(r)))
+=======
+    def adopt(self, p: subprocess.Popen, cmd: str, log: str, rc_path: str, cwd: str, started: float,
+              timeout: float = MAX_TIMEOUT, task: str | None = None) -> str:
+        """A command already running (desktop.comando) goes on in the background as a job, as it is: nothing is
+        started again. It survives a restart of Aura and tells how it ended, like any routine."""
+        rid = self.new_id("c")
+        rec = {"id": rid, "type": "job", "kind": "fondo", "name": _short(" ".join(cmd.split()), 50), "cmd": cmd,
+               "argv": ["bash", "-lc", cmd], "cwd": cwd, "timeout": min(float(timeout), MAX_TIMEOUT), "notify": "end",
+               "pattern": None, "env": {}, "category": "command_modify", "idle": DEFAULT_IDLE, "idle_kill": None,
+               "task": task, "state": "running", "created": started, "started": started, "last_out": time.time(),
+               "keep_children": True, "proto": False, "bytes": 0, "offset": 0, "matches": 0, "log": log,
+               "rc_path": rc_path, "pid": p.pid, "start_ticks": _starttime(p.pid)}
+
+        try:  # the folder the reactor listens to, with its id: every new line is read as it comes
+            os.rename(log, self.jobs_dir / f"{rid}.log")
+            rec["log"] = str(self.jobs_dir / f"{rid}.log")
+        except OSError:
+            pass
+
+        def add():
+            self.items[rid] = rec
+            rt = self.rt[rid] = {"ring": deque(maxlen=RING), "partial": b"", "popen": p, "act": None}
+            self._set_state(rec, "running", f"«{rec['name']}» sigue en segundo plano")
+            self._job_read(rec)
+            self._arm_job_timers(rec)
+            try:
+                rt["pidfd"] = os.pidfd_open(p.pid)
+                self.sel.register(rt["pidfd"], selectors.EVENT_READ, lambda: self._on_exit(rid))
+            except OSError:  # it ended this very moment, or a very old kernel
+                rt["poll"] = True
+                self._poll_exit(rid)
+        self.call(add)
+        return rid
+
+    def _pump(self) -> None:
+        running = sum(1 for r in self.items.values() if r["type"] == "job" and r["state"] == "running" and r["kind"] != "fondo")
+>>>>>>> linux
         for rec in sorted((r for r in self.items.values() if r["type"] == "job" and r["state"] == "queued"),
                           key=lambda r: r["created"]):
             if launching(rec):
@@ -1206,6 +1250,7 @@ class Manager:
         try:
             p = subprocess.Popen(wrapped, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, cwd=cwd,
                                  env=self._env(rec.get("env")), start_new_session=True, close_fds=True)
+            prioridad.suelta(p.pid)
         except OSError as exc:
             os.close(fd)
             self._finish(rec, None, error=f"no se pudo lanzar: {exc}")
@@ -1544,39 +1589,39 @@ class Manager:
         name = _short(rec["name"])
         last = next((ln for ln in reversed(rt["ring"]) if not ln.startswith("[…")), "")
         if error:
-            state, text = "failed", f"La rutina «{name}» ({rid}) no pudo empezar: {error}."
+            state, text = "failed", textos.t("rt_no_start", name=name, id=rid, why=error)
         elif rec.get("cancel_req"):
-            state, text = "cancelled", f"Cancelé la rutina «{name}» ({rid}) tras {_dur(elapsed)}."
+            state, text = "cancelled", textos.t("rt_cancelled", name=name, id=rid, time=_dur(elapsed))
         elif rec.get("idle_killed"):
             state = "timed_out"
-            text = f"Paré la rutina «{name}» ({rid}): {_dur(elapsed)} y sin actividad (colgada)."
+            text = textos.t("rt_hung", name=name, id=rid, time=_dur(elapsed))
         elif rec.get("timeout_hit") or (rc in (124, 137, -9) and elapsed >= rec["timeout"] - 2):
             state = "timed_out"
-            text = f"La rutina «{name}» ({rid}) superó su tiempo máximo ({_dur(rec['timeout'])}) y la paré."
+            text = textos.t("rt_timeout", name=name, id=rid, time=_dur(rec["timeout"]))
         elif rc == 0:
             state = "done"
             if rec["kind"] == "download" and rec.get("result_path"):
-                text = (f"La descarga «{name}» ({rid}) terminó: {rec['result_path']}"
-                        f"{' (' + _human(rec['result_bytes']) + ')' if rec.get('result_bytes') else ''}.")
+                what = rec["result_path"] + (f" ({_human(rec['result_bytes'])})" if rec.get("result_bytes") else "")
+                text = textos.t("rt_download_ok", name=name, id=rid, what=what)
             elif rec["kind"] == "install":
-                text = f"La instalación de «{name}» ({rid}) terminó bien" + \
+                text = textos.t("rt_install_ok", name=name, id=rid) + \
                        (f": {rec['result_path']}." if rec.get("result_path") else ".")
             else:
-                text = f"La rutina «{name}» ({rid}) terminó bien en {_dur(elapsed)}." + \
-                       (f" Última línea: {_short(last, 120)}" if last else "")
+                text = textos.t("rt_ok", name=name, id=rid, time=_dur(elapsed)) + \
+                       (textos.t("rt_last_line", line=_short(last, 120)) if last else "")
         elif rc is None and elapsed >= rec["timeout"] - 2:  # killed by `timeout` while Aura was away
             state = "timed_out"
-            text = f"La rutina «{name}» ({rid}) superó su tiempo máximo ({_dur(rec['timeout'])}) y se paró."
+            text = textos.t("rt_timeout_away", name=name, id=rid, time=_dur(rec["timeout"]))
         elif rc is None:  # no exit code and no rc file: the wrapper was killed (signal) or Aura missed it
             state = "failed"
-            text = (f"La rutina «{name}» ({rid}) terminó mientras yo estaba cerrada; no sé su código." if orphan
-                    else f"La rutina «{name}» ({rid}) terminó sin código de salida (¿la mataron?).") + \
-                (f" Última línea: {_short(last, 120)}" if last else "")
+            text = textos.t("rt_orphan" if orphan else "rt_no_code", name=name, id=rid) + \
+                (textos.t("rt_last_line", line=_short(last, 120)) if last else "")
         else:
             state = "failed"
             why = rec.get("error") or last
             if rec.get("category") == "install_system" and rc in (126, 127) and "pkexec" in rec.get("cmd", ""):
                 why = "no se autorizó (ventana de contraseña cancelada o sin permiso)"
+<<<<<<< nuestro
             elif WINDOWS and rec.get("category") == "install_system" and rc in (1223, 1602):
                 why = "no se autorizó (Windows pidió permiso de administrador y se canceló)"
             text = f"La rutina «{name}» ({rid}) falló (código {rc}) tras {_dur(elapsed)}" + \
@@ -1584,6 +1629,17 @@ class Manager:
             if rec["kind"] == "download":
                 text = f"La descarga «{name}» ({rid}) falló: {_short(why or f'código {rc}', 160)}"
         if not rec.get("keep_children") and rec.get("pid") and not WINDOWS:  # Windows: the exec worker did it
+=======
+            text = textos.t("rt_failed", name=name, id=rid, rc=rc, time=_dur(elapsed)) + \
+                   (f": {_short(why, 160)}" if why else ".")
+            if rec["kind"] == "download":
+                text = textos.t("rt_download_failed", name=name, id=rid, why=_short(why or f"código {rc}", 160))
+        if rec["kind"] == "fondo":
+            for a, b in (("La rutina", "El comando"), ("la rutina", "el comando"), ("y la paré", "y lo paré"),
+                         ("colgada", "colgado"), ("¿la mataron?", "¿lo mataron?")):
+                text = text.replace(a, b)
+        if not rec.get("keep_children") and rec.get("pid"):
+>>>>>>> linux
             sid = rec["pid"]
             left = [p for p in session_pids(sid) if p != sid]
             if left:
@@ -2940,6 +2996,21 @@ def watch(kind, spec=None, **kw) -> str:
     return get().watch(kind, spec, **kw)
 
 
+def adopt(*a, **kw) -> str:
+    return get().adopt(*a, **kw)
+
+
+def en_marcha() -> list[dict]:
+    """Jobs running now ({id, name, secs, last}); nothing is started just to answer."""
+    m = _MGR
+    if m is None:
+        return []
+    now = time.time()
+    return [{"id": r["id"], "name": r["name"], "secs": now - (r.get("started") or now),
+             "last": next(iter(reversed((m.rt.get(r["id"]) or {}).get("ring") or [])), "")}
+            for r in list(m.items.values()) if r.get("type") == "job" and r.get("state") == "running"]
+
+
 def cancel(rid: str) -> str:
     return get().cancel(rid)
 
@@ -3006,7 +3077,7 @@ def category(name: str, args: dict | None = None) -> str:
     return CATEGORY.get(name, "command_modify")
 
 
-# MOTOR's table (PLAN.md, "Árbol de decisiones") uses Spanish names.
+# MOTOR's table uses Spanish names.
 MOTOR_NAMES = {"download": "descarga", "install_user": "instalar_usuario", "install_system": "instalar_sistema",
                "command_readonly": "comando_lectura", "command_modify": "comando", "routine_create": "rutina_crear",
                "routine_stop": "rutina_parar"}
@@ -3236,7 +3307,7 @@ TOOLS = {
                P(accion="iniciar|vigilar|lista|estado|cancelar", comando="?", cuando="?en 5m|cada 1h|a las 9|si falla",
                  que_vigilar="?proceso:X|archivo:R|log:R~regex|url:U|descargas|ventana:T|rutina:id|bateria<N",
                  nombre="?id", tiempo_max="?")),
-    "descargar": (t_descargar, "Descarga en 2º plano (reanuda, avisa al acabar). No ejecuta nada.",
+    "descargar": (t_descargar, "Descarga en 2º plano (reanuda, avisa al acabar).",
                   P(url="", carpeta="?", sha256="?")),
     "instalar": (t_instalar, "Instala con mínimo privilegio (usuario antes que sistema): plan, luego ejecutar.",
                  P(accion="plan|ejecutar", nombre="?", metodo="?winget|pip|npm" if WINDOWS else "?apt|flatpak|pip|npm",

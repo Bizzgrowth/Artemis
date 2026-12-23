@@ -217,9 +217,16 @@ class Embedder:
             try:
                 self.proc.stdin.write('{"quit": true}\n')
                 self.proc.stdin.flush()
-                self.proc.wait(2)
             except Exception:  # noqa: BLE001
                 self.proc.kill()
+                return
+
+            def reap(p=self.proc) -> None:  # called while the window closes: it never waits (0.8 s frozen each time)
+                try:
+                    p.wait(2)
+                except Exception:  # noqa: BLE001
+                    p.kill()
+            threading.Thread(target=reap, daemon=True, name="aura-embed-fin").start()
 
 
 def download_model() -> None:
@@ -1355,7 +1362,10 @@ RX_PERSON = re.compile(r"\b(?:mi|nuestr[oa])\s+(esposa|esposo|novia|novio|socia|
                        r"padre|mamá|papá|hija|hijo|amiga|amigo|ceo|cto|cliente|asistente)\s+(?:se llama|es)\s+"
                        r"([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)")
 RX_NAMED = re.compile(r"\b([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)\s+es\s+(?:mi|nuestr[oa])\s+(\w+)")
-RX_CORRECTION = re.compile(r"^(?:aura[,.]?\s+)?(?:no[,.!]+\s|no\s+(?:es|era|eso|esa|ese|así|te|lo|la|me)\b|eso no\b|"
+RX_CORRECTION = re.compile(r"^(?:aura[,.]?\s+)?"
+                           # «no, ya está bien…» accepts what she did («no está bien» does not)
+                           r"(?!(?:no[,.!]*\s+)*no(?:[,.!]+\s+(?:ya\s+)?|\s+ya\s+)est[aá]\s+bien\b)"
+                           r"(?:no[,.!]+\s|no\s+(?:es|era|eso|esa|ese|así|te|lo|la|me)\b|eso no\b|"
                            r"así no\b|te equivocaste|te has equivocado|está mal|estás mal|mal hecho|incorrecto|"
                            r"que no\b|no,? no\b|te dije\b|no te ped[ií])", re.I)
 
@@ -1367,6 +1377,89 @@ RX_AGENT_PREF = re.compile(r"(?i)\b(?:prefiero|prefer[ií]a|mejor (?:usa|con|que
 SKIP_INTENTS = ("not_for_aura", "speech_ctl", "repeat", "confirm_yes", "confirm_no", None)
 
 
+def _same_said(a: str, b: str) -> bool:
+    """The same words again, or all of them already in the other."""
+    x, y = set(store.norm(a).split()), set(store.norm(b).split())
+    return bool(x) and x <= y
+
+
+def _sure(data: dict) -> bool:
+    """The router knew it was about that task (not a guess)."""
+    return data.get("source") != "fallback" and float(data.get("conf") if data.get("conf") is not None else 1) >= 0.7
+
+
+def es_correccion(ev: dict) -> bool:
+    """A stored `correction` event: did he say that something was wrong? The router files there every change to a
+    running task, also the next step («dale en vamos», «crea tu mundo»). Local, ~30 ms; no model call."""
+    data = ev.get("data") or {}
+    data = json.loads(data) if isinstance(data, str) else data
+    if data.get("auto"):
+        return True  # complaint() already judged it
+    if data.get("intent", "modify") != "modify" or not _sure(data):
+        return False
+    said = str(ev.get("text") or data.get("text") or "")
+    if RX_CORRECTION.match(said):
+        return True
+    req = store.query("SELECT text FROM tasks WHERE key = ?", (ev.get("task") or "",))
+    last = store.query("SELECT text FROM events WHERE kind = 'say' AND id < ? ORDER BY id DESC LIMIT 1", (ev["id"],))
+    try:
+        import intent
+        return intent.es_queja(intent.relacion(said, ((last[0]["text"] if last else "") or "")[:300],
+                                               ((req[0]["text"] if req else "") or "")[:300], wait=1.0))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def correcciones_falsas(aplicar: bool = False) -> list[dict]:
+    """The automatic corrections stored against a task that was not the one he was correcting, and the repeats of one
+    already kept. Proven from the events of that moment (never by guessing): when he said it, the router sent it to
+    ANOTHER task, or another task was running and this one had ended. aplicar=True makes them inactive (never deleted;
+    ids kept in kv «correcciones_apartadas», back with restaurar_correcciones()). Without it, it only lists them."""
+    out: list[dict] = []
+    kept: list[tuple[str, str]] = []
+    mems = store.query("SELECT id, ts, text, source FROM memories WHERE active = 1 AND kind = 'correction' "
+                       "AND source IS NOT NULL ORDER BY id")
+    for m in mems:
+        src = str(m["source"])
+        said = m["text"].rsplit("el usuario dijo «", 1)[-1].split("»; al final:")[0].rstrip("»…")
+        if src.startswith("mejora:") or ":" not in src:
+            continue  # not written by the observer from a task of his
+        why = ""
+        t0, t1 = m["ts"] - 8, m["ts"] + 8
+        routed = store.query("SELECT task, text, json_extract(data, '$.intent') AS i FROM events WHERE kind = 'route' AND "
+                             "ts BETWEEN ? AND ? AND task IS NOT NULL", (t0, t1))
+        other = [r for r in routed if r["i"] == "modify" and _same_said(said, r["text"] or "")]
+        if other and all(r["task"] != src for r in other):
+            why = f"corregía {other[-1]['task']}, no {src}"
+        elif not other:
+            st = store.query("SELECT state, ended FROM tasks WHERE key = ?", (src,))
+            live = store.query("SELECT key FROM tasks WHERE key != ? AND started < ? AND (ended IS NULL OR ended > ?) AND "
+                               "session = (SELECT session FROM tasks WHERE key = ?) AND coalesce(source, '') != 'claude' "
+                               "AND started > ? - 3600", (src, m["ts"], m["ts"], src, m["ts"]))
+            if st and st[0]["ended"] and st[0]["ended"] < m["ts"] and live:
+                why = f"{src} ya había terminado y estaba en marcha {live[0]['key']}"
+        if not why and any(s == src and _same_said(said, k) for s, k in kept):
+            why = "repetida"
+        if why:
+            out.append({"id": m["id"], "why": why, "text": m["text"]})
+        else:
+            kept.append((src, said))
+    if aplicar and out:
+        ids = [o["id"] for o in out]
+        store.call(lambda con: con.executemany("UPDATE memories SET active = 0 WHERE id = ?", [(i,) for i in ids])).result(5)
+        store.kv_set("correcciones_apartadas", sorted(set((store.kv_get("correcciones_apartadas") or []) + ids)))
+        store.event("memory", {"op": "correcciones_falsas", "ids": ids}, f"{len(ids)} correcciones falsas apartadas")
+    return out
+
+
+def restaurar_correcciones() -> int:
+    ids = store.kv_get("correcciones_apartadas") or []
+    if ids:
+        store.call(lambda con: con.executemany("UPDATE memories SET active = 1 WHERE id = ?", [(i,) for i in ids])).result(5)
+        store.kv_set("correcciones_apartadas", [])
+    return len(ids)
+
+
 class Observer:
     """Listens to store events (in a background thread) and keeps the memories that matter."""
 
@@ -1376,7 +1469,11 @@ class Observer:
         self.handle = None
         self.texts: dict[str, str] = {}  # task key -> request text
         self.fails: dict[str, list[dict]] = {}  # task key -> failed tool calls
-        self.last_ended: dict | None = None  # the newest ended task: what a correction refers to
+        self.last_ended: dict | None = None  # the newest ended task: what a correction said when idle refers to
+        self.running: dict[str, float] = {}  # task key -> since when (not ended yet)
+        self.claude: set[str] = set()  # tasks that are messages from Claude Code
+        self.did: dict[str, list[str]] = {}  # task key -> what its acting tools did, oldest first
+        self.fixes: dict[str, list[dict]] = {}  # task key -> his corrections, kept until the task ends
         self.last_text: tuple[str, float] = ("", 0.0)
         self.steps: dict[str, list[dict]] = {}  # task key -> its tool calls in order (places, recipes)
         self.llm: dict[str, int] = {}  # task key -> model calls (what a recipe saves next time)
@@ -1404,7 +1501,10 @@ class Observer:
         if kind == "utterance" and data.get("for_aura") is True:  # already known to be for her
             self.utterance(str(data.get("text") or ev.get("text") or ""), data)
         elif kind == "route" and data.get("intent") not in SKIP_INTENTS:  # the router decided it is for her
-            self.utterance(str(data.get("text") or ev.get("text") or ""), data)
+            said = str(data.get("text") or ev.get("text") or "")
+            self.utterance(said, data)
+            if data.get("intent") in ("new_task", "undo") and data.get("source") != "fallback":
+                self.complaint(said.strip())
         elif kind == "tool" and task:
             self.tool(task, data, ev.get("text") or "")
         elif kind == "task_state" and task:
@@ -1413,8 +1513,9 @@ class Observer:
             self.llm[task] = self.llm.get(task, 0) + 1
         elif kind == "correction" and not data.get("auto"):
             said = str(data.get("text") or ev.get("text") or "")
-            if said:
-                self.correction(said, data.get("task"))
+            key = task or (store.task_key(data["task"]) if data.get("task") else None)
+            if said and _sure(data) and key and data.get("intent", "modify") == "modify":
+                self.correction(said, key)
 
     def utterance(self, text: str, data: dict) -> None:
         text = text.strip()
@@ -1443,6 +1544,7 @@ class Observer:
                 LOG("preferido:", mejoras.set_preferred(m.group(1), "dicho por el usuario"))
             except Exception as exc:  # noqa: BLE001
                 LOG("preferido:", exc)
+<<<<<<< nuestro
         if RX_CORRECTION.match(text) and self.last_ended and time.time() - self.last_ended["t"] < 180:
             self.correction(text, None)
 
@@ -1467,6 +1569,57 @@ class Observer:
         if len(self.steps) > 40:  # tasks that never ended (a crash): drop the oldest
             self.steps.pop(next(iter(self.steps)), None)
         if not ok:
+=======
+
+    def complaint(self, said: str) -> None:
+        """Idle: a line that corrects refers to the task that has just ended. Only when nothing else could be
+        meant: no task running, the last one ended moments ago and by itself, and the meaning does not deny it."""
+        prev = self.last_ended
+        if not prev or not RX_CORRECTION.match(said) or self.running or time.time() - prev["t"] > 90 \
+                or prev["state"] == "cancelled" or not prev["text"]:
+            return
+        try:
+            import intent
+            r = intent.relacion(said, prev["result"], prev["text"])
+        except Exception:  # noqa: BLE001
+            r = None
+        if r is not None and not intent.es_queja(r):
+            return
+        did = prev.get("did") or prev["result"]
+        if self.learn(prev["task"], prev["text"], did, [said], ""):  # said with nothing running: its only record
+            store.event("correction", {"auto": True, "task": prev["task"], "request": prev["text"], "did": did}, said,
+                        task=prev["task"])
+
+    def correction(self, said: str, task: str) -> None:
+        """He corrects a RUNNING task: it is about that one, never about the last that ended (three
+        «incógnito» were learnt against «cierra esa ventana»). Written once, when that task ends."""
+        if task not in self.running:  # it has just ended, or it is not known: not sure, nothing is learnt
+            return
+        rows = self.fixes.setdefault(task, [])
+        if any(_same_said(said, r["said"]) for r in rows):
+            return
+        rows.append({"said": said, "did": (self.did.get(task) or [""])[-1]})
+
+    def learn(self, task: str, req: str, did: str, said: list[str], end: str) -> bool:
+        """One memory per task and lesson. Nothing had been done: he only completed his request, no lesson. It writes
+        no `correction` event: what he said to a running task has its own already (12 corrections became 37)."""
+        if not req or not did:
+            return False
+        mem = (f"Corrección: a «{_clip(req, 80)}» respondí/hice «{_clip(did, 100)}» y el usuario dijo "
+               f"«{_clip('»; «'.join(said), 180)}»" + (f"; al final: {_clip(end, 100)}" if end else ""))
+        for r in store.query("SELECT text FROM memories WHERE active = 1 AND kind = 'correction' AND source = ?", (task,)):
+            if all(_same_said(x, r["text"]) for x in said):
+                return False
+        remember(mem, "correction", source=task)
+        return True
+
+    def tool(self, task: str, data: dict, text: str) -> None:
+        name, target = data.get("name"), str(data.get("target") or "")
+        if data.get("ok") is not False and name not in ("ventanas", "elementos", "leer", "pestanas", "snapshot", "esperar"):
+            self.did.setdefault(task, []).append(_clip(f"{name}({_clip(target, 50)}): {text.split(':', 1)[-1].strip()}", 100))
+            del self.did[task][:-6]
+        if data.get("ok") is False:
+>>>>>>> linux
             self.fails.setdefault(task, []).append({"name": name, "target": target, "text": text})
             return
         fails = self.fails.get(task)
@@ -1484,18 +1637,39 @@ class Observer:
         state = data.get("state")
         if text and ":" in text and task not in self.texts:
             self.texts[task] = text.split(":", 1)[1].strip()
+<<<<<<< nuestro
         if data.get("source") and task not in self.sources:
             self.sources[task] = str(data["source"])
+=======
+        his = task.split(":", 1)[0].isdigit() and task not in self.claude  # not a mejora, nor a message from Claude
+>>>>>>> linux
         if state not in store.ENDED:
+            if data.get("source") == "claude":
+                self.claude.add(task)
+            elif his:
+                self.running.setdefault(task, time.time())
             return
+        self.running.pop(task, None)
+        self.claude.discard(task)
+        did, fixes = self.did.pop(task, []), self.fixes.pop(task, [])
         req = self.texts.pop(task, "")
         fails = self.fails.pop(task, [])
         steps = self.steps.pop(task, [])
         calls = self.llm.pop(task, 0)
         source = self.sources.pop(task, "")
         result = str(data.get("result") or "")
+<<<<<<< nuestro
         self.last_ended = {"task": task, "text": req, "result": result, "t": time.time(), "state": state}
         if task.startswith(("mejora:", "encargo:")) or not req:
+=======
+        if his:
+            self.last_ended = {"task": task, "text": req, "result": result, "t": time.time(), "state": state,
+                               "did": did[-1] if did else ""}
+        if fixes and state != "cancelled" and any(f["did"] for f in fixes):
+            self.learn(task, req, next(f["did"] for f in fixes if f["did"]), [f["said"] for f in fixes],
+                       result if state == "done" else "")
+        if task.startswith("mejora:") or not req:
+>>>>>>> linux
             return
         if source != "claude":
             self.learn(task, req, state, steps, result, calls)
