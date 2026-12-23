@@ -99,11 +99,7 @@ RATE = 16_000
 HOP = 512  # 32 ms: Silero's frame at 16 kHz
 HOP_MS = HOP * 1000 // RATE
 CTX = 64
-<<<<<<< nuestro
 VAD_PATH = str(rutas.model("silero-vad", "silero_vad.onnx"))
-=======
-VAD_PATH = os.path.expanduser("~/.local/share/aura/models/silero-vad/silero_vad.onnx")
->>>>>>> linux
 
 START_HOPS = 4          # 128 ms of speech opens an utterance
 DRAFT_MS = 288          # silence before the speculative draft decode
@@ -493,24 +489,9 @@ class CloudSTT:
             threading.Thread(target=run, daemon=True).start()
 
 
-<<<<<<< nuestro
-def main() -> int:
-    source = sys.argv[1] if len(sys.argv) > 1 else ""
-    try:
-        import stt_models
-
-        lang = os.environ.get("AURA_SPEECH_LANGUAGE", "es")
-        stt = stt_models.ear_model(lang)
-        stt(b"\0" * 32000)
-        vad = Vad()
-    except Exception as exc:  # noqa: BLE001
-        out({"error": f"{type(exc).__name__}: {exc}"})
-        return 1
-
-=======
-def _record(source: str, server: str = ""):
-    """(the process that gives 16 kHz mono PCM, "") or (None, why). server: another sound server (remoto.py)."""
->>>>>>> linux
+def _record(source: str, server: str = "", diag: bool = False):
+    """(the process that gives 16 kHz mono PCM, "") or (None, why). server: another sound server (remoto.py,
+    Linux only). diag: its stderr is kept for capture_diag (Windows says there whether the echo canceller runs)."""
     if source.startswith("file:"):  # tests: a recording played in real time
         cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-re", "-i", source[5:], "-ar", str(RATE), "-ac", "1",
                "-f", "s16le", "-"]
@@ -530,11 +511,85 @@ def _record(source: str, server: str = ""):
         if server:  # if that mic goes away it must END: moved to the default source it would hear the PC itself
             cmd += [f"--server={server}", "--property=node.dont-reconnect=true"]
     try:
-<<<<<<< nuestro
-        rec = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE if diag else subprocess.DEVNULL), ""
     except OSError as exc:
-        out({"error": f"micrófono: {exc}"})
+        return None, str(exc)
+
+
+class Lejos:
+    """The microphone of whoever is connected from another computer (remoto.py), next to the one of the house. That one
+    gives exact zeros while its owner has it closed: it is listened to from its first real sound until HOLD_S after the
+    last one, and only one of the two mics reaches the ear at a time. Linux only for now (PipeWire/PulseAudio server of
+    the remote session); on Windows a request is logged and ignored."""
+    HOLD_S = 20.0
+    CERO = 8  # int16: what counts as "nobody opened it" (codec noise around zero)
+
+    def __init__(self, audio: queue.Queue, avisa=lambda _m: None):
+        self.audio, self.avisa = audio, avisa
+        self.rec = None
+        self.last = -1e9
+
+    def vivo(self) -> bool:
+        return self.rec is not None and time.monotonic() - self.last < self.HOLD_S
+
+    def usa(self, server: str) -> None:
+        """Listen to that server's mic ("" = no more)."""
+        old, self.rec = self.rec, None
+        if old is not None:
+            old.kill()
+        if server and sys.platform == "win32" and not server.startswith("file:"):
+            log("micrófono remoto: aún no disponible en Windows")
+            return
+        if server:
+            rec, why = _record("crd_audio_input" if not server.startswith("file:") else server,
+                               "" if server.startswith("file:") else server)
+            if rec is None:
+                log(f"micrófono remoto: {why}")
+                return
+            self.rec = rec
+            threading.Thread(target=self._lee, args=(rec,), daemon=True, name="captura-remota").start()
+
+    def _lee(self, rec) -> None:
+        antes = False
+        while True:
+            raw = rec.stdout.read(HOP * 2)
+            if len(raw) < HOP * 2 or self.rec is not rec:
+                break
+            if np.abs(np.frombuffer(raw, np.int16).astype(np.int32)).max() > self.CERO:
+                self.last = time.monotonic()
+            v = self.vivo()
+            if v:
+                self.audio.put(raw)
+            if v != antes:
+                antes = v
+                self.avisa({"remoto": v})
+        if self.rec is rec:
+            self.rec = None
+        rec.wait()
+        if antes:
+            self.avisa({"remoto": False})
+
+
+def main() -> int:
+    source = sys.argv[1] if len(sys.argv) > 1 else ""
+    # The mic opens BEFORE the models load (3-12 s on a busy PC): what he says meanwhile is kept and heard right after.
+    rec, why = _record(source, diag=True)
+    if rec is None:
+        out({"error": f"micrófono: {why}"})
         return 1
+    audio: queue.Queue = queue.Queue()
+    lejos = Lejos(audio, out)
+
+    def capture():
+        while True:
+            raw = rec.stdout.read(HOP * 2)
+            if not lejos.vivo() or len(raw) < HOP * 2:
+                audio.put(raw)
+            if len(raw) < HOP * 2:
+                return
+
+    threading.Thread(target=capture, daemon=True, name="captura").start()
     hpf = HighPass() if os.environ.get("AURA_MIC_HPF") == "1" else None
     chain = None  # Windows: DeepFilterNet3 + gate after the system's echo canceller (Linux: PipeWire does it)
     want_chain = os.environ.get("AURA_EAR_CADENA") or ("0" if source.startswith("file:") else
@@ -583,86 +638,11 @@ def _record(source: str, server: str = ""):
                 out({"aec": True})
 
     threading.Thread(target=capture_diag, daemon=True, name="ear-capture-diag").start()
-=======
-        return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), ""
-    except OSError as exc:
-        return None, str(exc)
 
-
-class Lejos:
-    """The microphone of whoever is connected from another computer (remoto.py), next to the one of the house. That one
-    gives exact zeros while its owner has it closed: it is listened to from its first real sound until HOLD_S after the
-    last one, and only one of the two mics reaches the ear at a time."""
-    HOLD_S = 20.0
-    CERO = 8  # int16: what counts as "nobody opened it" (codec noise around zero)
-
-    def __init__(self, audio: queue.Queue, avisa=lambda _m: None):
-        self.audio, self.avisa = audio, avisa
-        self.rec = None
-        self.last = -1e9
-
-    def vivo(self) -> bool:
-        return self.rec is not None and time.monotonic() - self.last < self.HOLD_S
-
-    def usa(self, server: str) -> None:
-        """Listen to that server's mic ("" = no more)."""
-        old, self.rec = self.rec, None
-        if old is not None:
-            old.kill()
-        if server:
-            rec, why = _record("crd_audio_input" if not server.startswith("file:") else server,
-                               "" if server.startswith("file:") else server)
-            if rec is None:
-                log(f"micrófono remoto: {why}")
-                return
-            self.rec = rec
-            threading.Thread(target=self._lee, args=(rec,), daemon=True, name="captura-remota").start()
-
-    def _lee(self, rec) -> None:
-        antes = False
-        while True:
-            raw = rec.stdout.read(HOP * 2)
-            if len(raw) < HOP * 2 or self.rec is not rec:
-                break
-            if np.abs(np.frombuffer(raw, np.int16).astype(np.int32)).max() > self.CERO:
-                self.last = time.monotonic()
-            v = self.vivo()
-            if v:
-                self.audio.put(raw)
-            if v != antes:
-                antes = v
-                self.avisa({"remoto": v})
-        if self.rec is rec:
-            self.rec = None
-        rec.wait()
-        if antes:
-            self.avisa({"remoto": False})
-
-
-def main() -> int:
-    source = sys.argv[1] if len(sys.argv) > 1 else ""
-    # The mic opens BEFORE the models load (3-12 s on a busy PC): what he says meanwhile is kept and heard right after.
-    rec, why = _record(source)
-    if rec is None:
-        out({"error": f"parec: {why}"})
-        return 1
-    audio: queue.Queue = queue.Queue()
-    lejos = Lejos(audio, out)
->>>>>>> linux
-
-    def capture():
-        while True:
-            raw = rec.stdout.read(HOP * 2)
-            if not lejos.vivo() or len(raw) < HOP * 2:
-                audio.put(raw)
-            if len(raw) < HOP * 2:
-                return
-
-    threading.Thread(target=capture, daemon=True, name="captura").start()
     try:
         import stt_models
 
-        stt = stt_models.ear_model(idioma.main_language())
+        stt = stt_models.ear_model(os.environ.get("AURA_SPEECH_LANGUAGE") or idioma.main_language())
         cloud_only = stt is None  # no local model for his languages: every sentence goes to the cloud
         if not cloud_only:
             stt(b"\0" * 32000)
@@ -737,26 +717,23 @@ def main() -> int:
     draft_words: dict = {}  # utterance id -> words in its last draft
 
     def policy() -> str:
-<<<<<<< nuestro
         """off: Canary only. always (cloud=always): Gemini for every utterance, as before 20/12. engaged: Aura is
         in a conversation, waiting for an answer or working: Gemini only when Canary's text is not good enough
         (voice.local_ok). idle: open mic with nobody talking to her: Gemini only for what Canary already hears as
-        addressed to her and is not sure of. Never for a turn that sounded while she was speaking (her echo)."""
-        if not cloud.ok or ctl["cloud"] == "off":
+        addressed to her and is not sure of. Never for a turn that sounded while she was speaking (her echo).
+        No local model for his language (cloud_only) or several languages (Canary is told one): engaged, and every
+        utterance goes to the cloud (every_turn)."""
+        if not cloud.ok or (ctl["cloud"] == "off" and not cloud_only):
             return "off"
         if ctl["cloud"] == "always":
             return "always"
-        if ctl["engaged"] or ctl["short_ok"]:
-=======
-        """off: Canary only. engaged: Aura is in a conversation, waiting for an answer or working (or
-        cloud=always): Gemini for every utterance. idle: open mic with nobody talking to her: Gemini only
-        for what Canary already hears as addressed to her."""
-        if not cloud.ok or (ctl["cloud"] == "off" and not cloud_only):
-            return "off"
-        if cloud_only or several or ctl["cloud"] == "always" or ctl["engaged"] or ctl["short_ok"]:
->>>>>>> linux
+        if cloud_only or several or ctl["engaged"] or ctl["short_ok"]:
             return "engaged"
         return "idle"
+
+    def every_turn(mode: str) -> bool:
+        """Every utterance of this mode goes to the cloud (not only those Canary is unsure of)."""
+        return mode == "always" or (mode == "engaged" and (cloud_only or several))
 
     def drafter():
         while True:
@@ -775,6 +752,9 @@ def main() -> int:
                 jobs.task_done()
 
     def handle(kind, key, pcm, secs, extra):
+        if kind == "save":  # a dropped turn that did sound like a voice: kept to be listened to and measured
+            save_utterance(pcm, extra, {"text": "", "secs": round(secs, 2), "dropped": True})
+            return
         if kind == "draft" and live["key"] != key:
             return  # speech went on (or the turn closed): this draft is stale
         if kind == "commit":  # the turn closed on a draft: Canary's text is known already
@@ -831,7 +811,6 @@ def main() -> int:
             pcm, secs, local, gfut, part, ms, pol = finals.get()
             try:
                 mode = pol.get("mode", "off")
-<<<<<<< nuestro
                 echo = bool(pol.get("echo"))
                 rescued = False
                 if local is not None and not local.strip() and RESCUE_MIN_S <= secs <= RESCUE_MAX_S \
@@ -845,7 +824,7 @@ def main() -> int:
                     if again.strip():
                         local, rescued = again, True
                 good = voice.local_ok(local or "")
-                if mode == "always":
+                if every_turn(mode):  # cloud=always, no local model, or several languages
                     want = True
                 elif mode == "off" or good or (echo and not (pol.get("barge") and not (local or "").strip())):
                     # A good local text needs no cloud. Her own voice never goes to it: only a turn over her voice
@@ -862,19 +841,9 @@ def main() -> int:
                     want = True
                 if want and echo and secs > CLOUD_MAX_S:
                     want = False
-                if gfut is not None and not want and mode != "always":
+                if gfut is not None and not want and not every_turn(mode):
                     gfut = None  # a speculative request is not waited for when Canary's text is good
                 if gfut is None and want:
-=======
-                # idle: the cloud checks what the local model says is for her, and every SHORT sentence: a call is
-                # short, and the local model writes her name as «o», «hola», «ahora» («Hola, o.»,
-                # «Hola, hola.» for «Hola, Aura» were dropped). A short clip costs ~500 tokens.
-                # and a turn the local model gave NO words for while the voice detector heard speech (idle_ok):
-                # 20/12 he talked 3-19 s at a time and those turns vanished with no trace.
-                short = ctl.get("idle_short", 4) > 0 and len(voice._words(local or "")) <= ctl.get("idle_short", 4)
-                if gfut is None and (mode == "engaged" or (
-                        mode == "idle" and pol.get("idle_ok") and (short or voice.for_aura(local or "", ctl["vocab"])))):
->>>>>>> linux
                     gfut = cloud.submit(pcm)
                 elif gfut is None and mode != "off":
                     with cloud.lock:
@@ -903,11 +872,8 @@ def main() -> int:
                     continue
                 ev = {"text": text, "secs": round(secs, 2), "final": True,
                       "complete": (not part) and voice.is_complete(text), "ms": ms, "stt": src,
-<<<<<<< nuestro
-                      "local": local or "", "echo": echo, "db": pol.get("db"), "mode": mode}
-=======
-                      "local": None if cloud_only else local or ""}  # None: there is no local model
->>>>>>> linux
+                      "local": None if cloud_only else local or "",  # None: there is no local model
+                      "echo": echo, "db": pol.get("db"), "mode": mode}
                 if gfut is not None:
                     ev["wait_ms"] = int((time.monotonic() - gfut.t0) * 1000)
                 if part:
@@ -1214,16 +1180,13 @@ def main() -> int:
             budget, why = min(ctl["think_ms"], ctl["max_pause_ms"]), "sin borrador aún"
         # One speculative cloud request per utterance, just before a finished-looking turn closes (if the
         # user goes on after it, that thought costs a 2nd call: rare this late in the pause).
-<<<<<<< nuestro
-        if d and d["complete"] and uid not in spec_uids and run_off * HOP_MS >= max(DRAFT_MS, budget - SPEC_LEAD_MS) \
-                and policy() == "always":
-=======
-        # The local draft is late on a busy PC (0.7-1.3 s): then the request does not wait for it, and the cloud's
-        # text closes the turn («sin borrador aún» made him wait the full 2 s, 273 times).
-        if key not in gfuts and spec_uids.count(uid) < 2 and policy() == "engaged" and speech_hops * HOP_MS >= min_ms \
+        # Only when every utterance goes to the cloud anyway (every_turn): in a conversation the cloud is asked only
+        # when Canary's text is not good enough (cost first). The local draft is late on a busy PC (0.7-1.3 s): then
+        # the request does not wait for it, and the cloud's text closes the turn («sin borrador aún» made him wait
+        # the full 2 s, 273 times).
+        if key not in gfuts and spec_uids.count(uid) < 2 and every_turn(policy()) and speech_hops * HOP_MS >= min_ms \
                 and ((d and d["complete"] and run_off * HOP_MS >= max(DRAFT_MS, budget - SPEC_LEAD_MS))
                      or (d is None and run_off * HOP_MS >= SPEC_NO_DRAFT_MS)):
->>>>>>> linux
             spec_uids.append(uid)
             del spec_uids[:-16]
             gfuts.clear()
@@ -1263,24 +1226,17 @@ def main() -> int:
             gfuts.clear()
             mode = policy()
             # Idle: only real speech (>= 0.35 s, mean Silero p >= 0.5) may go to the cloud, and only if
-<<<<<<< nuestro
             # Canary hears it as addressed to Aura (decided in the finalizer). Echo: never.
             pol = utt_pol(mode, secs)
-            if d is not None and d["text"] is not None and not d["text"].strip() and not pol["idle_ok"]:
-                # Canary found no words in it and it hardly sounds like speech (a cough, a laugh, a door).
-                out({"speech": False, "dropped": True, "empty": True})
-=======
-            # Canary hears it as addressed to Aura (decided in the finalizer).
-            pol = {"mode": mode, "idle_ok": secs >= 0.35 and p_sum / max(1, p_n) >= 0.5}
-            if d is not None and d["text"] is not None and not d["text"].strip() and mode != "engaged" \
-                    and not (mode == "idle" and pol["idle_ok"] and rescue_ok()):
-                # Canary found no words in it, whole or in pieces (a cough, a laugh, a door). When it did sound like a
-                # voice («voz»: seconds of it) the GUI may say that it did not understand: never a silent nothing.
+            if d is not None and d["text"] is not None and not d["text"].strip() \
+                    and (not pol["idle_ok"] or (mode == "idle" and not rescue_ok())):
+                # Canary found no words in it and it hardly sounds like speech (a cough, a laugh, a door), or idle with
+                # the rescue budget spent (a TV on all evening must not become a bill). When it did sound like a voice
+                # («voz»: seconds of it) the GUI may say that it did not understand: never a silent nothing.
                 out({"speech": False, "dropped": True, "empty": True,
                      "voz": round(speech_hops * HOP_MS / 1000, 1) if pol["idle_ok"] else 0})
                 if pol["idle_ok"]:
                     jobs.put(("save", None, pcm, secs, f"# sin palabras ({secs:.1f} s, solo local, en reposo)"))
->>>>>>> linux
             elif d is not None and d["text"] is not None:
                 out({"speech": False})
                 out({"transcribing": True})

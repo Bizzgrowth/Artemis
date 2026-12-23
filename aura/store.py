@@ -264,8 +264,6 @@ def redact(s: str) -> str:
     return s
 
 
-<<<<<<< nuestro
-=======
 def olvidar(value: str) -> None:
     """A password he dictated: never stored from now on, and taken out of the last day's log (events, tasks)."""
     value = (value or "").strip()
@@ -340,7 +338,6 @@ def clave_dicha(text: str) -> str | None:
     return None
 
 
->>>>>>> linux
 def _cut(s: str, limit: int, head: int, tail: int) -> tuple[str, int | None]:
     if len(s) <= limit:
         return s, None
@@ -489,8 +486,6 @@ class _Store:
             self._notify({"id": eid, "ts": ts, "kind": kind, "task": key, "text": text, "data": data})
         return eid
 
-<<<<<<< nuestro
-=======
     def olvidar(self, value: str) -> None:
         self.ensure()
         with self.lock:
@@ -512,7 +507,6 @@ class _Store:
             self.privadas.pop(next(iter(self.privadas)))
         self._put(("privada", key, dichos))
 
->>>>>>> linux
     def task_state(self, task, state: str, **fields) -> int:
         self.ensure()
         key = self.tkey(task)
@@ -610,16 +604,12 @@ class _Store:
 
     def _apply(self, con: sqlite3.Connection, item) -> None:
         typ = item[0]
-<<<<<<< nuestro
-        if typ == "ev":
-=======
         if typ == "privada":
             _privar(con, *item[1:])
             return
         if typ == "olvidar":
             _forget(con, item[1])
         elif typ == "ev":
->>>>>>> linux
             _t, eid, ts, kind, key, text, data = item
             dj = None
             if text is not None:

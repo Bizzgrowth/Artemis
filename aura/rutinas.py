@@ -62,19 +62,16 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-<<<<<<< nuestro
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import prioridad  # noqa: E402  (Linux cgroups; does nothing elsewhere)
 import rutas  # noqa: E402
+import textos  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
 if WINDOWS:
     import socket
 
     import proc_win
-=======
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import prioridad  # noqa: E402
-import textos  # noqa: E402
->>>>>>> linux
 
 try:
     import store as _store
@@ -1114,7 +1111,6 @@ class Manager:
         self.call(add)
         return rid
 
-<<<<<<< nuestro
     SHELL_REC = ".anfitrion.json"  # desktop_windows.SHELL_REC: the record a shell host writes for its command
 
     def adopt_shells(self) -> int:
@@ -1152,14 +1148,6 @@ class Manager:
             self.save_now = True
         return n
 
-    def _pump(self) -> None:
-        """Queued jobs start while fewer than MAX_RUNNING run. The engine's commands (kind fondo) never wait: the
-        user is waiting for them (they only become background work after fondo_s) and they do not count."""
-        def launching(r):  # Windows: being started (_spawn_win): not again, and it counts as running
-            return bool((self.rt.get(r["id"]) or {}).get("launching"))
-        running = sum(1 for r in self.items.values() if r["type"] == "job" and r.get("kind") != FONDO
-                      and (r["state"] == "running" or r["state"] == "queued" and launching(r)))
-=======
     def adopt(self, p: subprocess.Popen, cmd: str, log: str, rc_path: str, cwd: str, started: float,
               timeout: float = MAX_TIMEOUT, task: str | None = None) -> str:
         """A command already running (desktop.comando) goes on in the background as a job, as it is: nothing is
@@ -1187,15 +1175,19 @@ class Manager:
             try:
                 rt["pidfd"] = os.pidfd_open(p.pid)
                 self.sel.register(rt["pidfd"], selectors.EVENT_READ, lambda: self._on_exit(rid))
-            except OSError:  # it ended this very moment, or a very old kernel
+            except (OSError, AttributeError):  # it ended this very moment, a very old kernel, or not Linux
                 rt["poll"] = True
                 self._poll_exit(rid)
         self.call(add)
         return rid
 
     def _pump(self) -> None:
-        running = sum(1 for r in self.items.values() if r["type"] == "job" and r["state"] == "running" and r["kind"] != "fondo")
->>>>>>> linux
+        """Queued jobs start while fewer than MAX_RUNNING run. The engine's commands (kind fondo) never wait: the
+        user is waiting for them (they only become background work after fondo_s) and they do not count."""
+        def launching(r):  # Windows: being started (_spawn_win): not again, and it counts as running
+            return bool((self.rt.get(r["id"]) or {}).get("launching"))
+        running = sum(1 for r in self.items.values() if r["type"] == "job" and r.get("kind") != FONDO
+                      and (r["state"] == "running" or r["state"] == "queued" and launching(r)))
         for rec in sorted((r for r in self.items.values() if r["type"] == "job" and r["state"] == "queued"),
                           key=lambda r: r["created"]):
             if launching(rec):
@@ -1621,25 +1613,17 @@ class Manager:
             why = rec.get("error") or last
             if rec.get("category") == "install_system" and rc in (126, 127) and "pkexec" in rec.get("cmd", ""):
                 why = "no se autorizó (ventana de contraseña cancelada o sin permiso)"
-<<<<<<< nuestro
             elif WINDOWS and rec.get("category") == "install_system" and rc in (1223, 1602):
                 why = "no se autorizó (Windows pidió permiso de administrador y se canceló)"
-            text = f"La rutina «{name}» ({rid}) falló (código {rc}) tras {_dur(elapsed)}" + \
-                   (f": {_short(why, 160)}" if why else ".")
-            if rec["kind"] == "download":
-                text = f"La descarga «{name}» ({rid}) falló: {_short(why or f'código {rc}', 160)}"
-        if not rec.get("keep_children") and rec.get("pid") and not WINDOWS:  # Windows: the exec worker did it
-=======
             text = textos.t("rt_failed", name=name, id=rid, rc=rc, time=_dur(elapsed)) + \
                    (f": {_short(why, 160)}" if why else ".")
             if rec["kind"] == "download":
                 text = textos.t("rt_download_failed", name=name, id=rid, why=_short(why or f"código {rc}", 160))
-        if rec["kind"] == "fondo":
+        if rec["kind"] == FONDO:
             for a, b in (("La rutina", "El comando"), ("la rutina", "el comando"), ("y la paré", "y lo paré"),
                          ("colgada", "colgado"), ("¿la mataron?", "¿lo mataron?")):
                 text = text.replace(a, b)
-        if not rec.get("keep_children") and rec.get("pid"):
->>>>>>> linux
+        if not rec.get("keep_children") and rec.get("pid") and not WINDOWS:  # Windows: the exec worker did it
             sid = rec["pid"]
             left = [p for p in session_pids(sid) if p != sid]
             if left:

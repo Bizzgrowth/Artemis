@@ -597,22 +597,6 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
             return "automodificacion"
     if name == "novedades":
         return "lectura"
-<<<<<<< nuestro
-=======
-    if name == "boveda":  # his saved accounts and cards (boveda.py): the entry decides
-        try:
-            import boveda
-            return boveda.categoria(a)
-        except Exception:  # noqa: BLE001
-            return "credenciales"
-    if name == "conector":  # online services by API (conectores/): the service's action decides
-        try:
-            import conectores
-            cat = conectores.categoria(a)
-            return cat if cat in CATEGORIES else "desconocida"
-        except Exception:  # noqa: BLE001
-            return "desconocida"
->>>>>>> linux
     if name == "medios":  # yt-dlp / gallery-dl (medios.py): info reads, descargar downloads
         try:
             import medios
@@ -716,12 +700,8 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
 # A task from Claude Code (canal.py, source "claude") runs while the user may sleep: text only, nothing that acts,
 # makes sound, costs money or needs the user (no approvals). Only what only looks.
 CLAUDE_OK = {"lectura", "comando_lectura"}
-<<<<<<< nuestro
 CLAUDE_DENY = {"boveda", "ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos",
                "conector"}  # the user's accounts (mail, files) are not for the programmer's channel
-=======
-CLAUDE_DENY = {"boveda", "conector", "ver_pantalla", "notificar", "senalar", "dibujar", "borrar_dibujos"}
->>>>>>> linux
 
 
 def claude_allowed(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: str = "") -> bool:

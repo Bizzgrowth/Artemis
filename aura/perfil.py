@@ -9,13 +9,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-<<<<<<< nuestro
 import rutas  # noqa: E402
 
 DIR = rutas.CONFIG
-=======
-DIR = Path.home() / ".config" / "aura"
->>>>>>> linux
 HOME_DIR = Path(__file__).resolve().parent.parent  # where she is installed (this file's checkout), never assumed
 PATH = DIR / "perfil.json"
 _cache: tuple[float, dict] = (-1.0, {})

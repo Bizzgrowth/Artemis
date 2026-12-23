@@ -1499,7 +1499,9 @@ class Observer:
     def handle_event(self, ev: dict) -> None:
         kind, data, task = ev["kind"], ev.get("data") or {}, ev.get("task")
         if kind == "utterance" and data.get("for_aura") is True:  # already known to be for her
-            self.utterance(str(data.get("text") or ev.get("text") or ""), data)
+            said = str(data.get("text") or ev.get("text") or "")
+            self.utterance(said, data)
+            self.complaint(said.strip())  # idle and moments after a task: about that one (its route may never come)
         elif kind == "route" and data.get("intent") not in SKIP_INTENTS:  # the router decided it is for her
             said = str(data.get("text") or ev.get("text") or "")
             self.utterance(said, data)
@@ -1544,32 +1546,6 @@ class Observer:
                 LOG("preferido:", mejoras.set_preferred(m.group(1), "dicho por el usuario"))
             except Exception as exc:  # noqa: BLE001
                 LOG("preferido:", exc)
-<<<<<<< nuestro
-        if RX_CORRECTION.match(text) and self.last_ended and time.time() - self.last_ended["t"] < 180:
-            self.correction(text, None)
-
-    def correction(self, said: str, task) -> None:
-        prev = self.last_ended or {}
-        req = prev.get("text") or ""
-        did = prev.get("result") or ""
-        mem = f"Corrección: a «{_clip(req, 80)}» respondí/hice «{_clip(did, 100)}» y el usuario dijo «{_clip(said, 140)}»"
-        remember(mem, "correction", source=prev.get("task"))
-        disable_recipe_of(prev.get("task"))  # what she did there was wrong: not a recipe
-        if req:
-            self.fix = {"task": prev.get("task"), "req": req, "did": did, "said": said, "t": time.time()}
-        store.event("correction", {"auto": True, "task": prev.get("task"), "request": req, "did": did}, said,
-                    task=prev.get("task"))
-
-    def tool(self, task: str, data: dict, text: str) -> None:
-        name, target = data.get("name"), str(data.get("target") or "")
-        ok = data.get("ok") is not False
-        steps = self.steps.setdefault(task, [])
-        if len(steps) < 60:
-            steps.append({"name": name, "args": dict(data.get("args") or {}), "ok": ok, "text": text[:600]})
-        if len(self.steps) > 40:  # tasks that never ended (a crash): drop the oldest
-            self.steps.pop(next(iter(self.steps)), None)
-        if not ok:
-=======
 
     def complaint(self, said: str) -> None:
         """Idle: a line that corrects refers to the task that has just ended. Only when nothing else could be
@@ -1586,9 +1562,13 @@ class Observer:
         if r is not None and not intent.es_queja(r):
             return
         did = prev.get("did") or prev["result"]
-        if self.learn(prev["task"], prev["text"], did, [said], ""):  # said with nothing running: its only record
+        if self.learn_fix(prev["task"], prev["text"], did, [said], ""):  # said with nothing running: its only record
             store.event("correction", {"auto": True, "task": prev["task"], "request": prev["text"], "did": did}, said,
                         task=prev["task"])
+        disable_recipe_of(prev["task"])  # what she did there was wrong: not a recipe
+        # the next task that works makes it a lesson: «hice <what she answered> y el usuario corrigió…»
+        self.fix = {"task": prev["task"], "req": prev["text"], "did": prev["result"] or did, "said": said,
+                    "t": time.time()}
 
     def correction(self, said: str, task: str) -> None:
         """He corrects a RUNNING task: it is about that one, never about the last that ended (three
@@ -1600,7 +1580,7 @@ class Observer:
             return
         rows.append({"said": said, "did": (self.did.get(task) or [""])[-1]})
 
-    def learn(self, task: str, req: str, did: str, said: list[str], end: str) -> bool:
+    def learn_fix(self, task: str, req: str, did: str, said: list[str], end: str) -> bool:
         """One memory per task and lesson. Nothing had been done: he only completed his request, no lesson. It writes
         no `correction` event: what he said to a running task has its own already (12 corrections became 37)."""
         if not req or not did:
@@ -1615,11 +1595,16 @@ class Observer:
 
     def tool(self, task: str, data: dict, text: str) -> None:
         name, target = data.get("name"), str(data.get("target") or "")
-        if data.get("ok") is not False and name not in ("ventanas", "elementos", "leer", "pestanas", "snapshot", "esperar"):
+        ok = data.get("ok") is not False
+        steps = self.steps.setdefault(task, [])
+        if len(steps) < 60:
+            steps.append({"name": name, "args": dict(data.get("args") or {}), "ok": ok, "text": text[:600]})
+        if len(self.steps) > 40:  # tasks that never ended (a crash): drop the oldest
+            self.steps.pop(next(iter(self.steps)), None)
+        if ok and name not in ("ventanas", "elementos", "leer", "pestanas", "snapshot", "esperar"):
             self.did.setdefault(task, []).append(_clip(f"{name}({_clip(target, 50)}): {text.split(':', 1)[-1].strip()}", 100))
             del self.did[task][:-6]
-        if data.get("ok") is False:
->>>>>>> linux
+        if not ok:
             self.fails.setdefault(task, []).append({"name": name, "target": target, "text": text})
             return
         fails = self.fails.get(task)
@@ -1637,12 +1622,9 @@ class Observer:
         state = data.get("state")
         if text and ":" in text and task not in self.texts:
             self.texts[task] = text.split(":", 1)[1].strip()
-<<<<<<< nuestro
         if data.get("source") and task not in self.sources:
             self.sources[task] = str(data["source"])
-=======
         his = task.split(":", 1)[0].isdigit() and task not in self.claude  # not a mejora, nor a message from Claude
->>>>>>> linux
         if state not in store.ENDED:
             if data.get("source") == "claude":
                 self.claude.add(task)
@@ -1658,18 +1640,13 @@ class Observer:
         calls = self.llm.pop(task, 0)
         source = self.sources.pop(task, "")
         result = str(data.get("result") or "")
-<<<<<<< nuestro
-        self.last_ended = {"task": task, "text": req, "result": result, "t": time.time(), "state": state}
-        if task.startswith(("mejora:", "encargo:")) or not req:
-=======
         if his:
             self.last_ended = {"task": task, "text": req, "result": result, "t": time.time(), "state": state,
                                "did": did[-1] if did else ""}
         if fixes and state != "cancelled" and any(f["did"] for f in fixes):
-            self.learn(task, req, next(f["did"] for f in fixes if f["did"]), [f["said"] for f in fixes],
-                       result if state == "done" else "")
-        if task.startswith("mejora:") or not req:
->>>>>>> linux
+            self.learn_fix(task, req, next(f["did"] for f in fixes if f["did"]), [f["said"] for f in fixes],
+                           result if state == "done" else "")
+        if task.startswith(("mejora:", "encargo:")) or not req:
             return
         if source != "claude":
             self.learn(task, req, state, steps, result, calls)
