@@ -5029,6 +5029,12 @@ def mejora_tool(a: dict) -> dict:
         return R(cancel(imp, "mejora"))
     if acc.startswith("revert") or acc.startswith("deshac"):
         return R(revert(imp, force=_yes(a.get("forzar"))))
+    if acc.startswith(("mostr", "ensen", "abri", "ver")):  # the window with her agents, for him to watch them
+        fn = HOOKS.get("mostrar")
+        if fn is None:
+            return R("Aquí no tengo la ventana de agentes; te digo su estado: " + status(imp, "mejora").get("text", ""))
+        fn()
+        return R("Abrí la ventana de mis agentes: ahí ves a cada uno, qué hace, qué piensa y qué le digo, y puedes escribirle.")
     if acc.startswith("list"):
         rows = list(5)
         if not rows:
@@ -5093,7 +5099,7 @@ def P(**props):
 # Kept short: sent (and paid) on every model call.
 TOOLS = {
     "mejora": (mejora_tool, "Tu código: lo cambia un agente, se comprueba y se pone solo si pasa (si falla, reintenta).",
-               P(accion="iniciar|decir|estado|lista|cancelar|revertir|reintentar", pedido="?", id="?", proveedor="?")),
+               P(accion="iniciar|decir|estado|lista|mostrar|cancelar|revertir|reintentar", pedido="?", id="?", proveedor="?")),
     # Small: estado/cancelar take the id ("e4") in pedido; tipo (free text) is accepted but the router guesses it;
     # preferir + proveedor persists the user's choice ("prefiero Claude"), proveedor alone is for this job only.
     "encargo": (encargo_tool, "Otro trabajo para un agente.",

@@ -995,6 +995,8 @@ class App:
         if mejoras is not None:
             mejoras.HOOKS["on_event"] = lambda imp, kind, data: bucle.post(partial(self._mejora_event, imp, kind, data))
             mejoras.HOOKS["setting"] = lambda k, v: bucle.post(partial(self._set_setting, k, v))  # e.g. "delegar"
+            if QT:  # «enséñame tus agentes»: the window with each agent, what it does, thinks and says
+                mejoras.HOOKS["mostrar"] = lambda: bucle.post(self.open_agentes)
             try:  # ui.json "mejora_reintentos": retries of a failed mejora before she tells (default 2)
                 mejoras.SETTINGS["mejora_retries"] = int(self.settings.get("mejora_reintentos", 2))
             except (TypeError, ValueError):
@@ -2101,6 +2103,13 @@ class App:
         from conectores import ajustes_gtk
         self.pop.hide()
         return ajustes_gtk.abrir(str(ICON_DIR / "aura.svg"), sid)
+
+    def open_agentes(self) -> bool:
+        """Her agents' window (ui_qt/agentes.py): names, what each does and says, and he can write to them."""
+        if QT:
+            from ui_qt import agentes
+            agentes.abrir(self)
+        return False
 
     def open_settings(self) -> None:
         if QT:

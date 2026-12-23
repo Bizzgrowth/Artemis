@@ -57,8 +57,8 @@
 **Linux**
 
 ```sh
-git clone https://github.com/Bizzgrowth/Aura.git
-cd Aura
+git clone https://github.com/Bizzgrowth/Artemis.git
+cd Artemis
 aura/install.sh --comprobar  # qué falta; no cambia nada
 aura/install.sh --sistema    # lo instala todo (pide tu contraseña para los paquetes del sistema)
 $EDITOR .env                 # tus claves: al menos DEEPSEEK_API_KEY y GEMINI_API_KEY
@@ -68,8 +68,8 @@ aura/restart_aura.sh         # o ábrela desde el menú: «Artemis»
 **Windows**
 
 ```powershell
-git clone https://github.com/Bizzgrowth/Aura.git
-cd Aura
+git clone -b windows https://github.com/Bizzgrowth/Artemis.git
+cd Artemis
 powershell -ExecutionPolicy Bypass -File aura\install.ps1   # entorno, modelos locales, navegador y menú Inicio
 notepad .env                                                  # tus claves: al menos DEEPSEEK_API_KEY y GEMINI_API_KEY
 ```

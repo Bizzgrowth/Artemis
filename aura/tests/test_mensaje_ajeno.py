@@ -37,8 +37,9 @@ check("with her name at the start, the order is still caught",
       dc.copia_su_frase("Artemis, dile a Claude: revisa por qué fallan los tests de pagos, corrige lo que falle y súbelo a "
                         "la rama dev cuando pasen", "", ["Artemis, " + LARGO]) != "")
 check("a short command he dictated is typed", dc.copia_su_frase("git status", "", ["git status"]) == "")
-check("literal=si: he asked for his words as they are",
-      dc.no_copies(SU, SU, "si") is None and dc.no_copies(SU, SU) is not None and not dc.no_copies(SU, SU)["ok"])
+src0 = (Path(dc.__file__).parent / "engine.py").read_text(encoding="utf-8")
+check("the engine stops it once (a second identical call goes: he did dictate it)",
+      "copia_su_frase(str(dice), task.text)" in src0 and 'repeats["__literal"] = 1' in src0)
 check("in any language", dc.copia_su_frase("Write to Claude in the Norte terminal that it should move the tasks to in "
                                            "progress", "", ["write to Claude in the Norte terminal that it should move "
                                                             "the tasks to in progress"]) != "")
@@ -46,11 +47,14 @@ check("in any language", dc.copia_su_frase("Write to Claude in the Norte termina
 # approvals
 check("looking at an agent's terminal asks nothing",
       tasks.needs_confirm("agente_terminal", {"agente": "claude", "modo": "ver"}, "manual") is None)
-check("writing to an agent is «agente»",
-      tasks.needs_confirm("agente_terminal", {"agente": "claude", "modo": "decir", "mensaje": "x"}, "manual") == "agente")
-check("typing to the AI of a terminal is the same kind of step (one yes covers both)",
-      tasks.needs_confirm("terminal_escribir", {"texto": "mueve las tareas", "ventana": "Norte"}, "manual",
-                          label="ia: Norte") == "agente")
+check("one more message to an agent is «escribir», not launching one",
+      tasks.classify("agente_terminal", {"agente": "claude", "modo": "decir", "mensaje": "mueve las tareas"}) == "escribir")
+import canal  # noqa: E402
+import sesiones_claude  # noqa: E402
+sesiones_claude.carpeta = lambda t: "C:/x/norte" if t == "Norte" else None  # a title he gave it, no glyph
+check("typing to the AI of a terminal titled by him is a message («escribir»), as agente_terminal decir",
+      canal.es_agente("Norte") and tasks.classify("terminal_escribir", {"texto": "mueve las tareas", "ventana": "Norte"},
+                                                  label="Norte") == "escribir")
 check("a plain terminal is still judged by its command",
       tasks.needs_confirm("terminal_escribir", {"texto": "rm -rf build", "ventana": "PowerShell"}, "manual")
       not in (None, "agente"))
@@ -67,6 +71,8 @@ check("money, passwords and deleting forever are never covered by an earlier yes
       not tasks.can_always("dinero") and not tasks.can_always("credenciales") and not tasks.can_always("borrado_permanente"))
 d = engine.Engine._describe(None, "agente_terminal", {"agente": "claude", "modo": "decir", "mensaje": "mueve las tareas"}, "")
 check("the question says what it is: writing to Claude, not opening an agent", d.startswith("Escribirle a claude"), d)
+import desktop  # noqa: E402
+check("this system lists its terminals (a message goes to the one he opened)", callable(getattr(desktop, "terminales", None)))
 
 print("FALLOS:", fails)
 sys.exit(1 if fails else 0)

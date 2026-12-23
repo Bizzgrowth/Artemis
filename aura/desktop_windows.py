@@ -5153,6 +5153,11 @@ def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict 
              + texto2[:280], True, via="canal")
 
 
+def terminales() -> list[tuple[int, str]]:
+    """(xid, title) of every terminal window open (Windows Terminal: the title of the tab in front)."""
+    return [(w.get_xid(), w.get_name() or "") for w in st.windows() if st.is_terminal(w)]
+
+
 def terminal_escribir(a: dict) -> dict:
     """Type a line the user asked for in a terminal he named (Windows Terminal, PowerShell, cmd...). Messages to
     the programming agent go through canal."""
@@ -5163,9 +5168,6 @@ def terminal_escribir(a: dict) -> dict:
         early = _canal_en_vez_de_teclear(text, dicho, "", task)
         if early is not None:
             return early
-        copia = comun.no_copies(text, dicho, a.get("literal"))  # his order to her is not the message
-        if copia is not None:
-            return copia
     if not (a.get("ventana") or a.get("xid")):
         return R("Dime en qué terminal (ventana = parte de su título, o xid). Para empezar un agente usa "
                  "agente_terminal, que abre una terminal nueva.", False)
@@ -5187,6 +5189,9 @@ def terminal_escribir(a: dict) -> dict:
     if ok and str(a.get("enter", "si")).lower() not in ("no", "false", "0"):
         time.sleep(0.15)
         ok = st.key_combo("Return")
+    import canal
+    if ok and canal.es_agente(info.get("title") or "") and not text.lstrip().startswith(("!", "/")):
+        return R(canal.ENTREGADO)  # the AI there has it: it is not read back nor typed again while it thinks
     return R(f"Escribí en la terminal {info['desc']}. Usa leer para ver la respuesta." if ok else
              "No pude escribir en la terminal.", ok)
 

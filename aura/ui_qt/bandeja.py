@@ -52,7 +52,8 @@ class Bandeja:
             labels.update(own)
         self.actions: dict[str, QAction] = {}
         for text, fn in (("Abrir Artemis", lambda: app.pop.toggle()), ("Hablar (Ctrl+Espacio)", lambda: app.talk()),
-                         ("Detener", lambda: app.stop_all()), (None, None), ("MODOS", None), (None, None),
+                         ("Detener", lambda: app.stop_all()), ("Agentes", lambda: app.open_agentes()),
+                         (None, None), ("MODOS", None), (None, None),
                          ("Ajustes", lambda: app.open_settings()), ("Salir", lambda: app.quit())):
             if text is None:
                 self.menu.addSeparator()

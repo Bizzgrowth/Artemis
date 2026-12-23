@@ -1154,10 +1154,8 @@ class Engine:
             args = {**args, "_task": task.id}
         elif name == "conector":  # «para» stops an action that waits (gmail codigo waits for the mail)
             args = {**args, "_cancel": task.cancel.is_set}
-        elif name == "terminal_escribir":  # so a message to the programmer is rerouted, not typed
+        elif name in ("terminal_escribir", "agente_terminal"):  # so a message to the programmer is rerouted, not typed
             args = {**args, "_task": task.id, "_dicho": task.text}
-        elif name == "agente_terminal":  # his order to her is never the message (desktop_comun.no_copies)
-            args = {**args, "_dicho": task.text}
         elif name == "comando":  # streamed: live progress on screen, and «para» kills it
             job = args.get("_job")
             args = {k: v for k, v in args.items() if k != "_job"}
@@ -1290,21 +1288,12 @@ class Engine:
     @staticmethod
     def _label(name: str, args: dict) -> str:
         """The name of the element a call acts on («Enviar», «Escribe un mensaje»), for the confirm policy."""
-        if name == "ventana" and str(args.get("accion") or "").strip().lower() == "cerrar":
+        if name == "terminal_escribir" or name == "ventana" and str(args.get("accion") or "").strip().lower() == "cerrar":
             res = getattr(desktop, "_resolve", None)  # the window's real title («● informe.txt - gedit»)
             try:
                 info, _err = res(args) if res is not None else (None, "")
                 if info:
                     return str(info.get("title") or "")
-            except Exception:  # noqa: BLE001
-                pass
-        if name == "terminal_escribir" and args.get("ventana"):  # an AI agent there: a message to it, not a command
-            try:
-                import sesiones_claude
-                info, _err = desktop._resolve(dict(args), named_only=True)
-                title = str((info or {}).get("title") or "")
-                if title and sesiones_claude.carpeta(title):
-                    return f"ia: {title}"
             except Exception:  # noqa: BLE001
                 pass
         if args.get("id") in (None, "") or name not in ("pulsar", "escribir", "clic", "desplazar", "teclas"):
@@ -1338,8 +1327,6 @@ class Engine:
             import boveda
             return boveda.describir(args)
         if name == "terminal_escribir":
-            if label.startswith("ia: "):
-                return f"Escribirle a la IA de «{label[4:40]}»: {str(args.get('texto', ''))[:60]}"
             return f"Escribir en la terminal: {str(args.get('texto', ''))[:70]}"
         if name == "agente_terminal":
             modo = str(args.get("modo") or "nueva").strip().lower()
@@ -2542,6 +2529,18 @@ class Engine:
             task.wrap_up = f"repetías {name} sin avanzar"
             ev("error", {"where": "loop_guard", "tool": name}, task.wrap_up, task=task.id)
             return True
+        dice = args.get("texto") if name == "terminal_escribir" else args.get("mensaje") if name == "agente_terminal" else ""
+        if dice and not repeats.get("__literal"):
+            import canal
+            import desktop_comun
+            # a piece of his order word for word (canal), or his whole sentence (opening included) from this turn or one
+            # of the last minutes: the order can come from a turn before the one that named her (desktop_comun)
+            if canal.copia_literal(str(dice), task.text) or desktop_comun.copia_su_frase(str(dice), task.text):  # once: if he did dictate it, the same call goes through
+                repeats["__literal"] = 1
+                task.messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content":
+                    "No lo escribí: son sus palabras tal cual, lo que te dijo a ti. Dilo tú a quien lo va a leer (en segunda "
+                    "persona, qué hacer, nombres bien escritos). Solo si te dictó ese texto exacto, repite la misma llamada."})
+                return False
         self._emit(task, "tool", (call.get("id"), name, args))
         cls = self._tool_class(name, args)
         label = self._label(name, args)

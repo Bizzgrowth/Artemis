@@ -77,18 +77,6 @@ def copia_su_frase(texto: str, dicho: str = "", recientes=None) -> str:
     return ""
 
 
-def no_copies(texto: str, dicho: str = "", literal=None) -> dict | None:
-    """The refusal when texto is his sentence to her (copia_su_frase), unless he asked for it word for word."""
-    if yes(literal):
-        return None
-    f = copia_su_frase(texto, dicho)
-    if not f:
-        return None
-    return R(f"No lo escribí: es su frase tal cual, con lo que te pedía a ti («{f[:90]}»). Escribe solo el mensaje "
-             "para quien lo recibe, redactado para él (lo que debe hacer, en segunda persona). Si él pidió su frase "
-             "literal, repite con literal=si.", False)
-
-
 # ------------------------------------------------------------------ what an action left on screen (read back)
 def cambio_visible(antes: list | None, despues: list | None) -> str:
     """What a press changed in its window's fields and labels, as ' («Pantalla» dice ahora «12+2»)', or ''.
@@ -207,7 +195,7 @@ TOOL_CLASS_BASE: dict[str, str] = {
     "ver_pantalla": "net",
 }
 READ_ACTIONS = {"ventana": ("monitores", "escritorios"), "pestanas": ("listar", ""), "barra_tareas": ("listar", ""),
-                "media": ("estado", "status", ""), "archivos": (), "mejora": ("estado", "lista", "")}
+                "media": ("estado", "status", ""), "archivos": (), "mejora": ("estado", "lista", "mostrar", "")}
 LATE_ORDER = ("canal", "aura_interfaz", "navegador")
 
 FAIL_RE = re.compile(r"^(No |Falló|Falta)|\b(no pude|no encontré|no existe|pero no|no cerré|no abrí)\b", re.I)
@@ -271,6 +259,9 @@ def instalar(g: dict, funcs: dict, extra: dict, norm, comando, ver_pantalla, ove
         if name == "navegador" and "aura_browser" in sys.modules:  # with the extension it needs no keyboard
             return sys.modules["aura_browser"].clase(args)
         if name == "agente_terminal" and norm(args.get("modo") or "") in ("ver", "decir", "responder"):
+            import terminal_ia  # noqa: PLC0415
+            if norm(args["modo"]) == "decir" and not args.get("id") and not terminal_ia.abiertas():
+                return "hands"  # typed in the terminal he opened (self_tools._en_la_suya)
             return "read"  # it talks to that terminal from inside: no keyboard, no focus
         acts = READ_ACTIONS.get(name)
         if acts is not None:

@@ -564,6 +564,14 @@ def classify_command(cmd: str, safe_cmd=None, windows: bool | None = None) -> st
     return "comando"
 
 
+def _a_un_agente(titulo: str, texto: str, safe_cmd=None) -> bool:
+    """A message for the AI of that terminal, not a command: asks as writing does. «!…» runs in the shell, and a text
+    that carries a risky command is still judged as that command."""
+    import canal
+    return canal.es_agente(titulo) and not texto.lstrip().startswith("!") \
+        and classify_command(texto, safe_cmd) in ("comando", "comando_lectura")
+
+
 def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: str = "") -> str:
     """The one category of this call. label: the name of the element or window it acts on («Enviar»,
     «Escribe un mensaje», «● informe.txt - gedit»)."""
@@ -572,17 +580,21 @@ def classify(name: str, args: dict | None, label: str = "", safe_cmd=None, cls: 
     lab = _fold(label)
     if name in READ_TOOLS:
         return "lectura"
-    if name == "terminal_escribir" and lab.startswith("ia:"):
-        return "agente"  # a message to the AI (Claude Code…) running in that terminal, as agente_terminal decir
+    if name == "terminal_escribir" and _a_un_agente(label, str(a.get("texto") or ""), safe_cmd):
+        return "escribir"
     if name in ("comando", "terminal_escribir"):
         cat = classify_command(str(a.get("comando") or a.get("texto") or ""), safe_cmd)
         if name == "comando" and _fold(str(a.get("admin") or "")) in ("si", "true", "1", "yes") \
                 and cat in ("comando", "comando_lectura"):
             cat = "ajustes_sistema"  # as administrator: a system change, whatever the command
         return cat
-    if name == "agente_terminal":  # reading what an agent's terminal shows changes nothing
-        return "lectura" if act.startswith(("ver", "list", "leer", "estado")) or \
-            _fold(str(a.get("modo") or "")).startswith(("ver", "list", "leer", "estado")) else "agente"
+    if name == "agente_terminal":
+        modo = _fold(str(a.get("modo") or ""))
+        if modo.startswith(("ver", "list", "leer", "estado")):
+            return "lectura"
+        if modo.startswith("decir") and _a_un_agente("claude code", str(a.get("mensaje") or ""), safe_cmd):
+            return "escribir"  # one more message in a session already open: nothing is launched
+        return "agente"
     if name in SELF_TOOLS:
         return "automodificacion"
     if name == "mejora":
@@ -723,7 +735,9 @@ def rule_key(name: str, args: dict | None, cat: str, label: str = "") -> str:
     """What «Siempre» remembers: the category, the tool and the exact kind of thing (the command's program, the
     button's name, the app), never the free text."""
     a = args or {}
-    if name in ("comando", "terminal_escribir"):
+    if cat == "escribir" and name in ("terminal_escribir", "agente_terminal"):
+        detail = "ia"  # «Siempre» for messages to an AI, whatever they say
+    elif name in ("comando", "terminal_escribir"):
         words = str(a.get("comando") or a.get("texto") or "").split()
         detail = " ".join(words[:2] if words[:1] in (["git"], ["npm"], ["pip"], ["flatpak"]) else words[:1])
     elif name == "conector":  # «Siempre» for one action of one service (gmail.enviar), never all of them

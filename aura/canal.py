@@ -325,12 +325,39 @@ def preparar(texto: str, tipo: str) -> tuple[str, str]:
     return raw, tipo
 
 
+# How Claude Code titles its terminal: its status glyph and the session's summary («✳ Despliegue de rama»)
+_GLIFO = re.compile(r"^\s*[✢✳✶✻✽◐◑◒◓⠁-⣿]\s*\S")
+AGENTES = re.compile(r"\b(claude|codex|grok|gemini|antigravity|agy|aider)\b")  # names of programs
+
+
+def es_agente(titulo: str) -> bool:
+    """This terminal's title is that of a coding agent: what is typed there is a message, not a shell command."""
+    if _GLIFO.match(titulo or "") or _AGENT_TITLE.search(titulo or ""):
+        return True
+    try:  # a title he gave it himself («Linky y Vera»), without the glyph: its Claude Code session knows it (any account)
+        import sesiones_claude
+        return bool(titulo and sesiones_claude.carpeta(titulo))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+ENTREGADO = ("Se lo escribí a la IA de esa terminal y ya lo tiene: no lo repitas ni te quedes leyendo. Tardará, y su respuesta no "
+             "te llega sola (no prometas avisar): di que está enviado. Si él pregunta qué contestó: agente_terminal modo=ver.")
+
+
+def copia_literal(texto: str, dicho: str) -> bool:
+    """The message is a piece of his order word for word («que mueva las tareas de Ana a en curso»): what he said to
+    her, not what the other one must read. Four words or more; in any language."""
+    a, b = (re.findall(r"\w+", _norm(x)) for x in (texto, dicho))
+    return len(a) >= 4 and any(b[i:i + len(a)] == a for i in range(len(b) - len(a) + 1))
+
+
 def usuario_nombro_terminal(dicho: str, titulo: str) -> bool:
     """The user named this terminal (a distinctive word of its title, or 'en la/esa terminal')."""
     u = _norm(dicho)
     if not u:
         return False
-    if re.search(r"\b(en la terminal|en esa terminal|en esta terminal|en la ventana)\b", u):
+    if re.search(r"\b(en la terminal|en esa terminal|en esta terminal|en la ventana)\b", u) or AGENTES.search(u):
         return True
     words = [w for w in _norm(titulo).split() if len(w) >= 5 and w not in _GENERIC_TITLE]
     return any(w in u for w in words)

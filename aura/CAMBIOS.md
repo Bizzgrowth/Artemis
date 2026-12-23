@@ -5,6 +5,11 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.0 · 2026-12-23
+- [agentes] Ventana «Agentes» (menú del icono, o «enséñame tus agentes»): cada agente que mando a trabajar con el nombre que le di (m1 · Claude Code, e2 · Codex), su modelo, para qué está y cuánto lleva, y en vivo lo que piensa, qué usa, qué edita, qué me pregunta y qué le digo yo. Puedes escribirle tú al que está trabajando: le llega en la misma sesión.
+- [otras IAs] Lo de Linux 2.4.0: el mensaje para la IA de una terminal va en un paso a la que tienes abierta, cuenta como «escribir» (uno en manual, ninguno en normal ni auto) y no se repite mientras piensa. Reconozco la terminal de Claude también por su sesión, aunque el título se lo pusieras tú, y el seguro contra copiar tu frase mira también lo que dijiste en los últimos minutos.
+- [repo] Windows vive ahora en la rama «windows» del repositorio Artemis.
+
 ## 2.4.1 · 2026-12-23
 - [pantalla] Mis burbujas ya no salen cortadas al pasar de un monitor a otro con otra escala (el portátil al 150 % y otro al 100 %): Windows me encogía la ventana a dos tercios y lo que pasaba de ahí no se veía.
 
@@ -18,6 +23,11 @@ Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglo
 - [navegador] Mi extensión 1.5.3 junta la 1.5.2 de Linux (espera la respuesta de una consola web ocupada, escribe las frases de una vez) con la de Windows (dice qué apareció tras la acción).
 - [oído] En Windows el dictado en vivo usa Chrome o Edge en segundo plano, sin ventana, y se cierra conmigo.
 - [navegador] Al escribir un archivo en una página nunca tomo claves ni perfiles (.ssh, .config, .claude…), también con rutas de Windows.
+
+## 2.4.0 · 2026-12-23 · Linux
+- [otras IAs] «Escríbele a Claude que haga X» va en un solo paso a la terminal que ya tienes abierta, dicho con mis palabras y para quien lo lee. Si fuera a copiar tu frase tal cual, me paro y la redacto; lo que me dictas exacto sí va igual.
+- [permisos] Un mensaje para otra IA ya no cuenta como un comando de consola: antes pedía entre 2 y 4 permisos, ahora uno en manual y ninguno en normal ni auto. Mirar una terminal no pide nada. «!orden» y lo que lleve algo peligroso siguen preguntando.
+- [otras IAs] Un mensaje ya entregado no se repite mientras la otra IA piensa.
 
 ## 2.3.1 · 2026-12-23 · Linux
 - [idioma] Contesto en el idioma en que me hablan aunque la frase lleve el nombre de un programa: «draw a circle in Blender» me sonaba a inglés solo a medias y contestaba en español.

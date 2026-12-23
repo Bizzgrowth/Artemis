@@ -90,6 +90,24 @@ def _id_terminal(a: dict) -> str:
     return ts[-1]["id"] if ts else ""
 
 
+def _en_la_suya(a: dict) -> dict | None:
+    """None of hers is open: the message goes to the one he opened, when it can only be one. None: he has none."""
+    import canal
+    import desktop
+    import sesiones_claude
+    ts = [(x, t) for x, t in desktop.terminales() if canal.es_agente(t) or sesiones_claude.describir(t)]
+    if a.get("carpeta"):
+        cwd = os.path.realpath(_folder(a["carpeta"]))
+        ts = [(x, t) for x, t in ts if os.path.realpath(sesiones_claude.carpeta(t) or "/") == cwd] or ts
+    if not ts:
+        return None
+    if len(ts) > 1:
+        return R("Él tiene abiertas varias: " + "; ".join(f"«{t}»{sesiones_claude.describir(t)} (xid {x:#x})" for x, t in ts[:6])
+                 + ". Elige la que encaje con lo que dijo: terminal_escribir(xid=…, texto=…); si no se sabe, pregúntale cuál.", False)
+    return desktop.terminal_escribir({"xid": hex(ts[0][0]), "texto": " ".join(str(a["mensaje"]).split()),
+                                      "_dicho": a.get("_dicho") or "", "_task": a.get("_task")})
+
+
 def agente_terminal(a: dict) -> dict:
     import terminal_ia
     modo = str(a.get("modo") or "").strip().lower()
@@ -97,14 +115,12 @@ def agente_terminal(a: dict) -> dict:
         r = terminal_ia.ver(_id_terminal(a) if a.get("id") else "", _folder(a["carpeta"]) if a.get("carpeta") else "")
         r["text"] += "\n(Solo la leí, él no la ve: si dijo «vamos» o «muéstrame», ventana accion=enfocar.)"
         return r
-    dicho = str(a.pop("_dicho", "") or "")
-    if modo.startswith(("decir", "respond", "contest")) or (a.get("mensaje") and not modo.startswith("elegir")):
-        import desktop_comun  # noqa: PLC0415
-        copia = desktop_comun.no_copies(str(a.get("mensaje") or ""), dicho, a.get("literal"))
-        if copia is not None:
-            return copia
     if modo.startswith(("decir", "respond", "contest")):
         tid = _id_terminal(a)
+        if not tid and modo.startswith("decir") and a.get("mensaje"):
+            r = _en_la_suya(a)
+            if r is not None:
+                return r
         if not tid:
             return R("No tengo abierta ninguna terminal de un agente. Las que abrió él no las manejo por aquí (modo=ver las lee): "
                      "terminal_escribir si nombra esa terminal, o modo=continuar en su carpeta cuando la cierre.", False)
