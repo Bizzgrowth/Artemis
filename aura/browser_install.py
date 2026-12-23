@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Register the Aura native-messaging host for every browser installed for this user (idempotent).
+"""Register the Artemis native-messaging host for every browser installed for this user (idempotent).
 
     python3 browser_install.py                 # detect and write for the browsers found
     python3 browser_install.py --list          # what it would do, writes nothing
@@ -63,7 +63,7 @@ def extension_ids() -> list[str]:
 
 
 def host_manifest(kind: str = "chromium") -> dict:
-    m = {"name": NAME, "description": "Aura browser bridge", "path": str(HERE / "browser_host.py"), "type": "stdio"}
+    m = {"name": NAME, "description": "Artemis browser bridge", "path": str(HERE / "browser_host.py"), "type": "stdio"}
     if kind == "firefox":
         m["allowed_extensions"] = [GECKO_ID]
     else:

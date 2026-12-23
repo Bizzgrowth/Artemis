@@ -1,7 +1,7 @@
-"""Aura's drawing layer: the marks she puts over the screen to show things.
+"""Artemis's drawing layer: the marks she puts over the screen to show things.
 
 One transparent window spans every monitor, stays above everything and lets the
-mouse through. On it Aura circles, boxes, highlights, numbers, points at and
+mouse through. On it Artemis circles, boxes, highlights, numbers, points at and
 annotates whatever she is talking about. desktop.py drives it from the
 `senalar`, `dibujar` and `borrar_dibujos` tools.
 
@@ -48,7 +48,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 import gtk_safe  # noqa: E402
 
-try:  # the same typeface as the rest of Aura
+try:  # the same typeface as the rest of Artemis
     import theme as _theme  # noqa: E402
 
     FONT = getattr(_theme, "SANS", "") or ""
@@ -595,7 +595,7 @@ def _make_note(board, m, cmd):
         raise ValueError("nota necesita texto")
     scr = board.screen
     body, bw, bh = _text(m.text, 13.5, wrap=268.0, lines=14)
-    head, _hw, hh = _text("Aura", 11.5, Pango.Weight.SEMIBOLD)
+    head, _hw, hh = _text("Artemis", 11.5, Pango.Weight.SEMIBOLD)
     w, h = max(150.0, min(268.0, bw) + 34), 13 + hh + 5 + bh + 14
     box, pt = scr.target(cmd)
     if box is not None:
@@ -855,7 +855,7 @@ def _paint_card(cr, m: Mark, now, alpha):
     _rounded(cr, 6, 12, 3, h - 24, 1.5)  # accent bar down the left side
     cr.set_source_rgba(*rgb, alpha)
     cr.fill()
-    dot_y = 13 + card["head_h"] / 2  # a dot with a soft halo, then "Aura"
+    dot_y = 13 + card["head_h"] / 2  # a dot with a soft halo, then "Artemis"
     for radius, a in ((3.5, 1.0), (6.0, 0.22)):
         cr.arc(20.5, dot_y, radius, 0, 2 * math.pi)
         cr.set_source_rgba(*rgb, a * alpha)
@@ -998,7 +998,7 @@ class _Canvas(Gtk.Window):
     def __init__(self, owner: "Overlay"):
         super().__init__(type=Gtk.WindowType.POPUP)
         self.owner = owner
-        self.set_title("Aura dibujo")
+        self.set_title("Artemis dibujo")
         self.set_app_paintable(True)
         self.set_decorated(False)
         self.set_keep_above(True)

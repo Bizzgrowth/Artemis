@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-UA = "Aura-Conectores/1.0"
+UA = "Artemis-Conectores/1.0"
 
 
 class ErrorConector(Exception):

@@ -142,9 +142,9 @@ def test_empty_page_is_not_an_answer():
     st.chromium_argv, st.renderer_a11y_off = (lambda pid: ["x"]), (lambda pid: True)
     empty = {"page": [], "chrome": cap, "docs": 1}
     try:
-        looks[:] = [dict(empty), dict(empty), {"page": ["[3] botón «Aura»"], "chrome": cap, "docs": 1}]
+        looks[:] = [dict(empty), dict(empty), {"page": ["[3] botón «Artemis»"], "chrome": cap, "docs": 1}]
         r = desktop.elementos({})
-        check("waits for the page to fill", r["ok"] and "«Aura»" in r["text"] and not seen)
+        check("waits for the page to fill", r["ok"] and "«Artemis»" in r["text"] and not seen)
         looks[:] = [dict(empty)]
         r = desktop.elementos({})
         check("still empty: its picture is read, and no false ok", not r["ok"] and seen and "Cerrar" not in r["text"])

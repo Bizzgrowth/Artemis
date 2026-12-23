@@ -142,7 +142,7 @@ check("a broken file is no request", reinicio.pendiente() is None)
 reinicio.al_arrancar()
 check("and leaves nothing to say", reinicio.aviso() == "")
 
-# the script: with stand-ins for pgrep/pkill/setsid, so it can never touch a real Aura
+# the script: with stand-ins for pgrep/pkill/setsid, so it can never touch a real Artemis
 stubs = TMP / "bin"
 stubs.mkdir()
 (stubs / "pgrep").write_text(f'#!/bin/bash\ncat "{TMP}/pid"\n')
@@ -154,7 +154,7 @@ for f in stubs.iterdir():
 env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "ESPERA": "2"}
 script = ["bash", str(HERE / "restart_aura.sh"), "--cuando-libre", "Ya tengo los conectores."]
 p = subprocess.run(script, env=env, capture_output=True, text=True, timeout=40)
-check("script: busy Aura is not killed, the request stays",
+check("script: busy Artemis is not killed, the request stays",
       p.returncode == 3 and not (TMP / "calls").exists() and reinicio.pendiente()["decir"] == "Ya tengo los conectores.",
       (p.returncode, p.stdout, p.stderr))
 q = subprocess.Popen(script, env={**env, "ESPERA": "20"}, stdout=subprocess.PIPE, text=True)
@@ -165,6 +165,6 @@ for _ in range(200):  # the request is written after the compile
 time.sleep(0.4)
 (TMP / "pid").write_text("222\n")
 out, _ = q.communicate(timeout=25)
-check("script: ends when the new Aura is up", q.returncode == 0 and "reiniciada" in out, (q.returncode, out))
+check("script: ends when the new Artemis is up", q.returncode == 0 and "reiniciada" in out, (q.returncode, out))
 print("FAILS:", fails)
 sys.exit(bool(fails))

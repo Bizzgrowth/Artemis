@@ -1,4 +1,4 @@
-"""Aura's tasks: several requests at once, one pair of hands.
+"""Artemis's tasks: several requests at once, one pair of hands.
 
 - Task: id, text, state, cancel/resume events, an inbox for corrections, its own LLM messages.
 - HandsLock: one task at a time drives the keyboard and mouse; read/net tools run in parallel.
@@ -345,9 +345,9 @@ def _abort(conn) -> None:
 
 # ------------------------------------------------------------------ modes: what needs a "¿lo hago?"
 # One place: every tool call is put in ONE category (classify), and the category's row says, per mode, whether
-# Aura asks first. Manual asks for everything that is not read-only; Normal for the sensitive; Auto only for
+# Artemis asks first. Manual asks for everything that is not read-only; Normal for the sensitive; Auto only for
 # money, credentials, permanent deletion of user data and system-level installs (there the system's own
-# password dialog, pkexec, is the approval: Aura never sees or stores the password).
+# password dialog, pkexec, is the approval: Artemis never sees or stores the password).
 MODES = ("manual", "normal", "auto")
 MODE_ES = {"manual": "manual", "normal": "normal", "auto": "automático"}
 
@@ -380,7 +380,7 @@ CATEGORIES: dict[str, tuple[str, bool, bool, bool, bool]] = {
     "agente":             ("lanzar Claude Code u otro agente",    True,  True,  False, True),
     "desconocida":        ("acción desconocida",                  True,  True,  False, True),
 }
-# Auto mode and system installs: the pkexec/polkit dialog asks for the password itself (Aura never types it).
+# Auto mode and system installs: the pkexec/polkit dialog asks for the password itself (Artemis never types it).
 PKEXEC_IS_APPROVAL = True
 
 

@@ -125,7 +125,7 @@ src = (HERE.parent / "aura_app.py").read_text()
 a, b = src.index('section("IDIOMA")'), src.index("def _quota_line")
 lit = r'(?:label|section|switch|combo|row)\(((?:\s*"(?:[^"\\]|\\.)*")+)'
 missing = [s for s in ("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m)) for m in re.findall(lit, src[a:b]))
-           if s and s not in textos._EN_UI and s != "Aura"]
+           if s and s not in textos._EN_UI and s != "Artemis"]
 check("untranslated settings", missing, [])
 
 # the language head, measured

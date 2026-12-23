@@ -47,13 +47,13 @@ def edited(ago):
 
 
 edited(60)
-store.event("startup", {}, "Aura arranca")
+store.event("startup", {}, "Artemis arranca")
 for _ in range(2):
     tool("0x5c00004", False, f"FALLO: {WIN}: no encontré elementos.")
 check("two failures with this code: proposed", reason() == "elementos falló 2 veces con «0x5c00004»", reason())
 tool("Sign in", True, "ok: No encontré la ventana. Ventanas abiertas:\n1. " + WIN)
 check("a window that is only listed settles nothing", reason() is not None)
-tool("grok-bot", True, f"ok: Elementos de {WIN}:\n[1] botón «Aura»")
+tool("grok-bot", True, f"ok: Elementos de {WIN}:\n[1] botón «Artemis»")
 check("the same window working under another name settles them", reason() is None, reason())
 for _ in range(2):
     tool("grok-bot", False, f"FALLO: {WIN}: no encontré elementos.")
@@ -62,12 +62,12 @@ time.sleep(0.05)
 edited(0)
 check("the code changed and she has not restarted: nothing", reason() is None, reason())
 time.sleep(0.05)
-store.event("startup", {}, "Aura arranca")
+store.event("startup", {}, "Artemis arranca")
 check("restarted with the new code: the old failures do not count", reason() is None, reason())
 for _ in range(2):
     tool("grok-bot", False, f"FALLO: {WIN}: no encontré elementos.")
 check("still broken with the new code: proposed", reason() is not None)
-tool("grok-bot", True, f"ok: Elementos de {WIN}:\n[1] botón «Aura»")
+tool("grok-bot", True, f"ok: Elementos de {WIN}:\n[1] botón «Artemis»")
 
 # his corrections (m13, 21/12: «me corrigió 37 veces» were 12 said to older versions, most of them next steps)
 import intent  # noqa: E402
@@ -90,7 +90,7 @@ def count():
 
 store.task_state("t1", "running", text="abre el correo en incógnito")
 store.tool("t1", "abrir_web", {"url_o_busqueda": "correo"}, {"text": "Abrí la pestaña", "ok": True})
-for x in ("Dale, le vamos a hacer login completo.", "Crea tu mundo Aura.", "Listo, eh, dale en vamos."):
+for x in ("Dale, le vamos a hacer login completo.", "Crea tu mundo Artemis.", "Listo, eh, dale en vamos."):
     modify(x)
 modify("No, eso no", source="fallback", conf=0.5)
 modify("no, y cierra la otra", intent="add_step")
@@ -105,7 +105,7 @@ check("when the task ends its corrections are not written again", count() == n, 
 time.sleep(0.05)
 edited(0)
 time.sleep(0.05)
-store.event("startup", {}, "Aura arranca")
+store.event("startup", {}, "Artemis arranca")
 check("what he corrected in an older version does not count", reason() is None, reason())
 
 intent.relacion = lambda *a, **k: None  # the local model is not ready: the words alone

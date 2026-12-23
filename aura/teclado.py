@@ -1,4 +1,4 @@
-"""The keyboard of Aura: key names in plain Spanish/English, typing that lands exactly, editing a field.
+"""The keyboard of Artemis: key names in plain Spanish/English, typing that lands exactly, editing a field.
 
 Facts decide, not app names: a character the keyboard layout lacks is pasted (xdotool would remap a spare key and can
 drop or swap it); a field that publishes EditableText is written through accessibility; whatever is written is read

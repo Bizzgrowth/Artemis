@@ -1,13 +1,13 @@
 #!/usr/bin/python3
-"""Native-messaging host for the Aura browser extension (stdlib only), one per running browser.
+"""Native-messaging host for the Artemis browser extension (stdlib only), one per running browser.
 
 The browser starts this process (stdin/stdout = native-messaging framing: 4-byte little-endian length + JSON).
 When the extension says hello, the host works out which browser started it (the name of its parent process:
 brave, chrome, chromium, edge, vivaldi, opera, firefox, librewolf) and listens on its own unix socket (mode 600):
     <dir>/aura-browser-<browser>-<hostpid>.sock      dir = $AURA_BROWSER_DIR, else $XDG_RUNTIME_DIR, else /tmp
-Aura sends one JSON line {"cmd", "args"} and gets one JSON line back; "host_ping" is answered here with
+Artemis sends one JSON line {"cmd", "args"} and gets one JSON line back; "host_ping" is answered here with
 {host, browser, pid (the browser's), pids (it and its ancestors), hello, since}. Several browsers (or profiles) can be
-connected at once: each has its own socket, Aura chooses (see aura_browser.py).
+connected at once: each has its own socket, Artemis chooses (see aura_browser.py).
 """
 import json
 import os
@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 
-TIMEOUT = 2.8  # default: a command the extension does not answer by then fails (Aura's limit is 3 s); a request may ask for more ("timeout", max 45 s) when it waits for the page
+TIMEOUT = 2.8  # default: a command the extension does not answer by then fails (Artemis's limit is 3 s); a request may ask for more ("timeout", max 45 s) when it waits for the page
 
 
 def run_dir() -> str:
@@ -109,7 +109,7 @@ def ask(cmd, args, timeout=TIMEOUT):
 
 def sigue_viva() -> None:
     """The extension did not answer: if it does not answer a plain hello either, this end is of no use (Firefox,
-    30 s mute). It leaves: the extension connects again, and meanwhile Aura reads the window without it."""
+    30 s mute). It leaves: the extension connects again, and meanwhile Artemis reads the window without it."""
     if not _dudando.acquire(blocking=False):
         return
     try:
@@ -138,7 +138,7 @@ def serve_client(conn: socket.socket) -> None:
         if not buf.strip():
             return
         req = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
-        state["last_client"] = time.time()  # Aura is there (she pings every ~3 s)
+        state["last_client"] = time.time()  # Artemis is there (she pings every ~3 s)
         cmd = str(req.get("cmd") or "")
         if cmd == "host_ping":  # answered here: the extension is connected (this process only exists for it)
             rep = {"ok": True, "data": {"host": os.getpid(), **{k: v for k, v in state.items() if k != "last_client"}}}
@@ -158,7 +158,7 @@ def serve_client(conn: socket.socket) -> None:
         conn.close()
 
 
-AURA_GONE = 12.0  # s without any request from Aura -> the extension shows "Aura no esta abierta"
+AURA_GONE = 12.0  # s without any request from Artemis -> the extension shows "Artemis no esta abierta"
 
 
 def watch_aura() -> None:

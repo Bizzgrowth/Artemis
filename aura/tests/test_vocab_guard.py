@@ -6,15 +6,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from aura_app import vocab_guard  # noqa: E402
 
-V = "Aura, Claude Code, Martín Cárdenas, Danna Ruiz, BizzGrowth, Brave"
+V = "Artemis, Claude Code, Martín Cárdenas, Danna Ruiz, BizzGrowth, Brave"
 cases = [
     ("Ok, cierra esa pestaña y devuélvete al vídeo de Danna que ya lo tenemos abierto.",
-     "Okay, ah, Aura, cierra esa vesta, esa pestaña y devuélvete al vídeo de Dani, que ya lo tenemos abierto.",
+     "Okay, ah, Artemis, cierra esa vesta, esa pestaña y devuélvete al vídeo de Dani, que ya lo tenemos abierto.",
      "vídeo de Dani que"),
     ("Escríbele a Danna Ruiz", "Escríbele a Danna Ruiz", "Danna Ruiz"),  # really said: kept
     ("abre Brave", "abre brave", "abre Brave"),
     ("play the video from Danna", "play the video from Danny", "from Danny"),
-    ("Hola Aura", "", "Hola Aura"),  # no local transcript: untouched
+    ("Hola Artemis", "", "Hola Artemis"),  # no local transcript: untouched
 ]
 fails = 0
 for cloud, local, want in cases:

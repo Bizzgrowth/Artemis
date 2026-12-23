@@ -3,7 +3,7 @@ back to a tiny server on 127.0.0.1 (random port, state checked, time limit), dev
 revoke (RFC 7009), and what MCP servers need: protected-resource metadata (RFC 9728), authorization-server
 metadata (RFC 8414 / OpenID discovery) and dynamic client registration (RFC 7591).
 
-The browser opens the provider's own consent page; Aura never sees the password. Tokens are returned to the
+The browser opens the provider's own consent page; Artemis never sees the password. Tokens are returned to the
 caller (nucleo), which keeps them only in the system's keychain (boveda)."""
 
 from __future__ import annotations
@@ -22,20 +22,20 @@ import webbrowser
 
 from .red import ErrorConector, explica, pedir
 
-PAGINA_OK = ("<!doctype html><html lang=es><meta charset=utf-8><title>Aura</title>"
+PAGINA_OK = ("<!doctype html><html lang=es><meta charset=utf-8><title>Artemis</title>"
              "<body style='font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8ea;display:grid;"
              "place-items:center;height:100vh;margin:0'><div style='text-align:center'>"
              "<div style='font-size:42px'>✓</div><h2 style='font-weight:600'>Conectado, ya puedes cerrar esta pestaña"
-             "</h2><p style='opacity:.7'>{servicio} quedó conectado a Aura.</p></div></body></html>")
-PAGINA_MAL = ("<!doctype html><html lang=es><meta charset=utf-8><title>Aura</title>"
+             "</h2><p style='opacity:.7'>{servicio} quedó conectado a Artemis.</p></div></body></html>")
+PAGINA_MAL = ("<!doctype html><html lang=es><meta charset=utf-8><title>Artemis</title>"
               "<body style='font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8ea;display:grid;"
               "place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2>No se conectó</h2>"
               "<p style='opacity:.7'>{motivo}</p><p style='opacity:.7'>Puedes cerrar esta pestaña y volver a "
-              "intentarlo desde Aura.</p></div></body></html>")
-PAGINA_DUDA = ("<!doctype html><html lang=es><meta charset=utf-8><title>Aura</title>"
+              "intentarlo desde Artemis.</p></div></body></html>")
+PAGINA_DUDA = ("<!doctype html><html lang=es><meta charset=utf-8><title>Artemis</title>"
                "<body style='font-family:system-ui,sans-serif;background:#0f1115;color:#e8e8ea;display:grid;"
                "place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2>Permiso recibido</h2>"
-               "<p style='opacity:.7'>Vuelve a Aura: ella te dirá si {servicio} quedó conectado.</p></div></body>"
+               "<p style='opacity:.7'>Vuelve a Artemis: ella te dirá si {servicio} quedó conectado.</p></div></body>"
                "</html>")
 
 
@@ -249,7 +249,7 @@ def autorizar(meta: dict, client_id: str, scopes: list[str] | str, *, servicio: 
     finally:
         if ok:
             loop.responder(True)
-        loop.esperar_pagina(3.0)  # the browser shows the truth before Aura says it
+        loop.esperar_pagina(3.0)  # the browser shows the truth before Artemis says it
         hilo.join(2.0)
 
 
@@ -427,12 +427,12 @@ def descubrir_mcp(servidor: str, www_authenticate: str = "") -> tuple[dict, dict
     return prm, meta
 
 
-def registrar(meta: dict, redirect_uri: str, nombre: str = "Aura (BizzGrowth)", scope: str = "") -> dict:
+def registrar(meta: dict, redirect_uri: str, nombre: str = "Artemis (BizzGrowth)", scope: str = "") -> dict:
     """RFC 7591 dynamic client registration as a public client (no secret). Returns the registration
     (client_id, maybe client_secret for servers that hand one out per install)."""
     url = meta.get("registration_endpoint")
     if not url:
-        raise ErrorConector("Este servidor no permite que Aura se registre sola (sin registro dinámico): "
+        raise ErrorConector("Este servidor no permite que Artemis se registre sola (sin registro dinámico): "
                             "hace falta un cliente registrado por BizzGrowth o una clave personal.")
     body = {"client_name": nombre, "redirect_uris": [redirect_uri], "grant_types": ["authorization_code",
                                                                                      "refresh_token"],
@@ -443,5 +443,5 @@ def registrar(meta: dict, redirect_uri: str, nombre: str = "Aura (BizzGrowth)", 
     r = pedir("POST", url, json_body=body)
     j = r.json()
     if not r.ok or not j.get("client_id"):
-        raise ErrorConector(explica(r, "El servidor no aceptó registrar a Aura"))
+        raise ErrorConector(explica(r, "El servidor no aceptó registrar a Artemis"))
     return j

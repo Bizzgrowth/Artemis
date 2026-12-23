@@ -103,11 +103,11 @@ def test_replay_20_12_real_utterances():
     for t in ("Ya.", "bien"):
         d = _rule(t, since_said=5.0)
         assert d.intent == "chitchat" and not d.reply, (t, str(d))
-    d = _rule("Aura, bien, ¿qué tenemos aquí en la bandeja?")
+    d = _rule("Artemis, bien, ¿qué tenemos aquí en la bandeja?")
     assert d.intent == "new_task", str(d)  # a question about the screen, not about her work
     d = _rule("Ya preparé el agua. Rápido, pon agua a llenar el tanque.")
     assert d.intent == "not_for_aura", str(d)
-    d = _rule("Aura, abre mi navegador")
+    d = _rule("Artemis, abre mi navegador")
     assert d.intent == "new_task", str(d)
     d = _rule("Sacá la ropa que te vas a tostar.")
     assert d.intent == "not_for_aura", str(d)
@@ -149,14 +149,14 @@ def test_mid_conversation_the_head_never_drops_him_alone():
         assert d is None or d.intent != "not_for_aura", (t, d)
     d = router.rules("Pedro, ¿trajiste el pan?", {})  # idle: the cheap filter still works
     assert d is not None and d.intent == "not_for_aura", d
-    assert "Aura dijo hace 7 s" in router.build_user("Sí, ábrela", ctx)
+    assert "Artemis dijo hace 7 s" in router.build_user("Sí, ábrela", ctx)
 
 
 def test_people_of_the_house_come_from_settings_not_code():
     import perfil
     root = Path(intent.__file__).parent
     names = {w.lower() for n in perfil.nombres() for w in n.split() if len(w) >= 4} or {"nadie-configurado"}
-    for f in root.glob("*.py"):  # Aura's code only: tests may use real names as sample data
+    for f in root.glob("*.py"):  # Artemis's code only: tests may use real names as sample data
         low = f.read_text(errors="ignore").lower()
         for name in names:  # names live in perfil.json / personas.json, never hardcoded as "the" user
             assert name not in low, (f.name, name)
@@ -176,7 +176,7 @@ def test_people_of_the_house_come_from_settings_not_code():
 
 def test_ear_helpers_are_language_agnostic():
     _warm()
-    for t in ("para", "stop", "Aura, basta ya", "pare"):
+    for t in ("para", "stop", "Artemis, basta ya", "pare"):
         assert voice.is_stop(t), t
     assert not voice.is_stop("¿para qué sirve esto?")
     assert not voice.is_stop("alto contraste en la pantalla")

@@ -1,7 +1,7 @@
 """Helper process for rutinas.py: downloads and user-level installs from a URL, run as a job.
 
 Stdlib only; started as `/usr/bin/python3 -I rutinas_worker.py <cmd> ...` inside its own process group, so a
-download survives an Aura restart. It talks to rutinas.py through its stdout (the job log): lines that start
+download survives an Artemis restart. It talks to rutinas.py through its stdout (the job log): lines that start
 with "@@" are JSON events ({"progress": 25, ...}, {"done": path, ...}, {"error": text}); anything else is
 plain log text. It never executes what it downloads (an AppImage is only marked executable).
 
@@ -107,7 +107,7 @@ def download(url: str, dest_dir: Path, name: str | None = None, checksum: str | 
     print(f"Descargando {url} -> {dest_dir}" + (f" (reanudo desde {human(have)})" if have else ""), flush=True)
     while True:
         attempt += 1
-        headers = {"User-Agent": "Aura/1.0 (+linux)", "Accept-Encoding": "identity"}
+        headers = {"User-Agent": "Artemis/1.0 (+linux)", "Accept-Encoding": "identity"}
         if have:
             headers["Range"] = f"bytes={have}-"
         req = urllib.request.Request(url, headers=headers)

@@ -1,4 +1,4 @@
-"""Fixed lines Aura says and the visible texts, as data. `t(key, **kw)` is the line in the language of the
+"""Fixed lines Artemis says and the visible texts, as data. `t(key, **kw)` is the line in the language of the
 conversation (fallback: that language -> English; "es" is the source). `ui(text)` translates a text of the windows,
 keyed by its Spanish source, to the user's main language. In memory only: no disk access per call."""
 
@@ -261,9 +261,9 @@ _EN_UI = {
     "VOZ (escucha y habla)": "VOICE (listens and speaks)", "IDIOMA": "LANGUAGE",
     "Idiomas que hablas": "Languages you speak",
     "Códigos separados por comas (es, en, fr). El primero es el de la interfaz. Vacío = el del sistema. "
-    "El oído cambia al reiniciar Aura.":
+    "El oído cambia al reiniciar Artemis.":
         "Codes separated by commas (es, en, fr). The first one is the interface's. Empty = the system's. "
-        "Hearing changes when Aura restarts.",
+        "Hearing changes when Artemis restarts.",
     "Mostrar la gota": "Show the drop", "Mostrar la gota también cuando está libre": "Show the drop when idle too",
     "Si está apagado, solo aparece mientras trabaja.": "When off, it only appears while working.",
     "Pararla con la tecla Escape": "Stop her with the Escape key",
@@ -271,11 +271,11 @@ _EN_UI = {
         "Pressing Escape twice stops everything she is doing, whatever window you are in. In a terminal, three times.",
     "Leer las respuestas en voz alta": "Read answers aloud", "Micrófono abierto": "Open microphone",
     "Escucha siempre; tu voz se transcribe aquí": "Always listening; your voice is transcribed here",
-    "Solo si empiezo con «Aura»": "Only if I start with “Aura”",
+    "Solo si empiezo con «Artemis»": "Only if I start with “Artemis”",
     "Opcional, si el ruido o tus conversaciones lanzan tareas.": "Optional, if noise or chatter starts tasks.",
     "Tus cuentas y tarjetas": "Your accounts and cards",
-    "Cifradas en el llavero de tu sistema. Aura las usa sin ver los valores; las tarjetas, siempre con tu permiso.":
-        "Encrypted in your system keyring. Aura uses them without seeing the values; cards, always with your permission.",
+    "Cifradas en el llavero de tu sistema. Artemis las usa sin ver los valores; las tarjetas, siempre con tu permiso.":
+        "Encrypted in your system keyring. Artemis uses them without seeing the values; cards, always with your permission.",
     "Abrir bóveda": "Open vault", "Tus servicios en línea": "Your online services",
     "Gmail, Calendar, Drive, GitHub, Notion y más, sin abrir el navegador.":
         "Gmail, Calendar, Drive, GitHub, Notion and more, without opening the browser.",
@@ -285,21 +285,21 @@ _EN_UI = {
         "Manual: asks before every change. Normal: only sensitive things (send, delete, pay, terminal, install, "
         "settings, self-change). Automatic: only money, passwords/accounts and permanent deletion.",
     "Tiempo para aprobar, en segundos (sin respuesta = no)": "Time to approve, in seconds (no answer = no)",
-    "Seguir hablando sin decir «Aura» (tras su respuesta), en segundos":
-        "Keep talking without saying “Aura” (after her answer), seconds",
+    "Seguir hablando sin decir «Artemis» (tras su respuesta), en segundos":
+        "Keep talking without saying “Artemis” (after her answer), seconds",
     "Si ella te preguntó algo, esperar tu respuesta, en segundos": "If she asked something, wait for you, seconds",
     "Después de ese tiempo, entender si sigues hablando con ella, en segundos":
         "After that, work out whether you are still talking to her, seconds",
-    "Una frase sin «Aura» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los vídeos no. "
-    "0 = apagado.": "A sentence without “Aura” only counts if it continues what you were doing. Not chatter, TV or "
+    "Una frase sin «Artemis» solo cuenta si continúa lo que estaban haciendo. La charla, la tele y los vídeos no. "
+    "0 = apagado.": "A sentence without “Artemis” only counts if it continues what you were doing. Not chatter, TV or "
                     "videos. 0 = off.",
     "Revisar en la nube las frases cortas (palabras)": "Double-check short sentences in the cloud (words)",
-    "El transcriptor local a veces oye «Aura» como «o» u «hola». Las frases de hasta estas palabras se confirman con "
+    "El transcriptor local a veces oye «Artemis» como «o» u «hola». Las frases de hasta estas palabras se confirman con "
     "el bueno (en la nube) para no perderte. 0 = nunca.":
-        "The local transcriber sometimes mishears “Aura”. Sentences up to this many words are confirmed by the "
+        "The local transcriber sometimes mishears “Artemis”. Sentences up to this many words are confirmed by the "
         "better one (cloud) so nothing is lost. 0 = never.",
-    "Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Aura» no se descarta a ciegas":
-        "Session: if you spoke to her less than these seconds ago, words without “Aura” are not dropped blindly",
+    "Sesión: si le hablaste hace menos de estos segundos, lo que digas sin «Artemis» no se descarta a ciegas":
+        "Session: if you spoke to her less than these seconds ago, words without “Artemis” are not dropped blindly",
     "El modelo decide si era para ella (la charla de la casa sigue en silencio). 0 = apagado.":
         "The model decides whether it was for her (household chatter stays silent). 0 = off.",
     "Mejoras de su código por su cuenta: solo tras estos minutos sin hablarle":
@@ -310,8 +310,8 @@ _EN_UI = {
     "Una sola vez por tarea; en pantalla ves el tiempo y su última línea. 0 = nunca.":
         "Once per task; the screen shows the time and its last line. 0 = never.",
     "Solo despierta con su nombre": "Only wake up with her name",
-    "Sin «Aura» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. Apagado: también "
-    "toma órdenes sueltas sin su nombre.": "Without “Aura” she only listens while working or in the follow-up seconds "
+    "Sin «Artemis» solo te escucha mientras trabaja o en los segundos de seguimiento tras responderte. Apagado: también "
+    "toma órdenes sueltas sin su nombre.": "Without “Artemis” she only listens while working or in the follow-up seconds "
                                           "after answering. Off: she also takes loose orders without her name.",
     "Pasos seguidos por tarea": "Steps in a row per task",
     "Cuántos pasos encadena sola antes de parar y decirte qué falta.":
@@ -325,29 +325,29 @@ _EN_UI = {
         "Uses your real mouse and keyboard. Esc twice stops it; moving the mouse pauses it.",
     "Detener: Esc dos veces, siempre activo.": "Stop: Esc twice, always on.",
     "Cambiar modelo o clave (.env)": "Change model or key (.env)",
-    "Tras cambiar .env, sal de Aura y ábrela de nuevo.": "After changing .env, quit Aura and open it again.",
+    "Tras cambiar .env, sal de Artemis y ábrela de nuevo.": "After changing .env, quit Artemis and open it again.",
     "Ninguna: pregunta según el modo.": "None: she asks according to the mode.", "Quitar": "Remove",
     "Mostrar mis respuestas pasando bajo la onda": "Show my answers passing under the wave",
     "En lugar del cuadro junto al puntero.": "Instead of the box next to the pointer.",
     "Cuando no tengo voz": "When I have no voice", "Siempre": "Always", "Nunca": "Never",
     "Velocidad del texto (píxeles por segundo)": "Text speed (pixels per second)", "Tamaño de la letra": "Font size",
     "Esperándote": "Waiting for you",
-    "Modelo": "Model", "El oído: Canary en este equipo, y la nube solo para lo que le dices a Aura.":
-        "Hearing: Canary on this computer, and the cloud only for what you say to Aura.",
-    "Para detenerla: di «Aura, para» o pulsa el botón de parar de su menú.":
-        "To stop her: say \"Aura, stop\" or press the stop button in her menu.",
+    "Modelo": "Model", "El oído: Canary en este equipo, y la nube solo para lo que le dices a Artemis.":
+        "Hearing: Canary on this computer, and the cloud only for what you say to Artemis.",
+    "Para detenerla: di «Artemis, para» o pulsa el botón de parar de su menú.":
+        "To stop her: say \"Artemis, stop\" or press the stop button in her menu.",
     "Proveedor": "Provider", "Voz de las respuestas": "Voice of the answers", "Timbre": "Timbre",
     "Si se acaba el cupo de la voz, volver a probar cada (minutos)": "If the voice quota runs out, retry every (minutes)",
     "Una frase de prueba: con facturación o una clave nueva recupera la voz sola. 0 = esperar a medianoche de Google.":
         "One test sentence: with billing or a new key the voice comes back by itself. 0 = wait for Google's midnight.",
     "Escucharme en tiempo real": "Hear myself live",
     "Ajustes": "Settings",
-    "Pídele algo a Aura": "Ask Aura for something",
+    "Pídele algo a Artemis": "Ask Artemis for something",
     "Copiar": "Copy",
     "Conectando": "Connecting",
     "Listo": "Ready",
     "Habla cuando quieras, sin tocar nada": "Speak whenever you like, hands free",
-    "Prueba de micrófono: Aura no responde mientras tanto. Usa audífonos.": "Microphone test: Aura does not answer meanwhile. Use headphones.",
+    "Prueba de micrófono: Artemis no responde mientras tanto. Usa audífonos.": "Microphone test: Artemis does not answer meanwhile. Use headphones.",
     "Respuesta": "Answer",
     "Ahora": "Now",
     "Detener": "Stop",

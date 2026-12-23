@@ -9,7 +9,7 @@ async function tick() {
   try {
     const s = await B.runtime.sendMessage({ auraStatus: true });
     $("dot").className = s.aura ? "on" : "";
-    $("state").textContent = s.aura ? "Conectada a Aura" : "Aura no est\u00e1 abierta";
+    $("state").textContent = s.aura ? "Conectada a Artemis" : "Artemis no est\u00e1 abierta";
     $("br").textContent = NAMES[s.browser] || s.browser;
     $("last").textContent = s.lastCmd ? ago(s.now - s.lastCmd) + " (" + s.lastName + ")" : "ninguno todav\u00eda";
   } catch (e) { $("state").textContent = "Sin respuesta"; }

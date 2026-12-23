@@ -1,4 +1,4 @@
-"""Hear Aura and talk to her from another computer, through Chrome Remote Desktop (no port, no other account).
+"""Hear Artemis and talk to her from another computer, through Chrome Remote Desktop (no port, no other account).
 
 Chrome Remote Desktop runs its OWN PipeWire on this PC (/run/user/<uid>/crd_audio): what plays in it is heard by the
 person who is connected, and their microphone appears in it as the source `crd_audio_input`. It knows nothing of the
@@ -29,7 +29,7 @@ APP = Path("/opt/google/chrome-remote-desktop")
 LIB = "libpipewire-0.3.so.0"
 MIC, SINK = "crd_audio_input", "chrome_remote_desktop_session"
 CADA_S = 2.0
-NOMBRE = "--client-name=Aura (a distancia)"
+NOMBRE = "--client-name=Artemis (a distancia)"
 DEFAULTS = {"remoto.sonido": True, "remoto.micro": True}
 
 
@@ -143,13 +143,13 @@ class Remoto:
         a = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", *fmt, "--latency-msec=30", NOMBRE],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         b = subprocess.Popen(["pacat", "--raw", f"--server={servidor()}", "-d", SINK, *fmt, "--latency-msec=60",
-                              "--client-name=Aura"], stdin=a.stdout, stderr=subprocess.DEVNULL)
+                              "--client-name=Artemis"], stdin=a.stdout, stderr=subprocess.DEVNULL)
         a.stdout.close()  # b owns it: if one ends, the other ends too
         self._salida = [a, b]
 
 
 def _huerfanos() -> None:
-    """The copy of an Aura that was killed would go on, and everything would be heard twice."""
+    """The copy of an Artemis that was killed would go on, and everything would be heard twice."""
     for p in Path("/proc").iterdir():
         if p.name.isdigit():
             try:

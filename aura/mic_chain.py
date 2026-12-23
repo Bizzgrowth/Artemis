@@ -1,6 +1,6 @@
-"""Aura's mic chain, with knobs that act at once.
+"""Artemis's mic chain, with knobs that act at once.
 
-    USB mic -> echo-cancel (WebRTC: Aura's own voice out, light noise cleaning, automatic gain) = "aura_mic"
+    USB mic -> echo-cancel (WebRTC: Artemis's own voice out, light noise cleaning, automatic gain) = "aura_mic"
             -> neural noise suppressor (DeepFilterNet; RNNoise when it is missing)
             -> noise gate (LSP Gate: what is quieter than the threshold is cut: the TV, people farther away)
             = "aura_voz" -> the ear
@@ -128,8 +128,8 @@ context.modules = [
     {{ name = libpipewire-module-adapter }}
     {{ name = libpipewire-module-filter-chain
         args = {{
-            node.description = "Aura-voz-limpia"
-            media.name       = "Aura-voz-limpia"
+            node.description = "Artemis-voz-limpia"
+            media.name       = "Artemis-voz-limpia"
             filter.graph = {{
                 nodes = [
                     {chr(10).join(nodes)}
@@ -148,7 +148,7 @@ context.modules = [
             }}
             playback.props = {{
                 node.name = "{SOURCE}"
-                node.description = "Aura-voz-limpia"
+                node.description = "Artemis-voz-limpia"
                 media.class = Audio/Source
             }}
         }}
@@ -227,7 +227,7 @@ _KEY_CONTROLS = {
 
 
 def _kill_strays() -> None:
-    """An RNNoise filter left by a crashed Aura (same config file): only ours, by its exact command line."""
+    """An RNNoise filter left by a crashed Artemis (same config file): only ours, by its exact command line."""
     try:
         out = subprocess.run(["pgrep", "-f", f"pipewire -c {CONF}"], capture_output=True, text=True,
                              timeout=3).stdout.split()
@@ -251,7 +251,7 @@ def _node_id(name: str) -> int | None:
 
 
 def mic_master() -> str:
-    """The real mic under Aura's chain (its volume is the gain knob)."""
+    """The real mic under Artemis's chain (its volume is the gain knob)."""
     try:
         return subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True,
                               timeout=3).stdout.strip()

@@ -1,13 +1,13 @@
-"""Aura's semantic intent classifier: what an utterance MEANS, in any language, with no word lists.
+"""Artemis's semantic intent classifier: what an utterance MEANS, in any language, with no word lists.
 
 How it works
-- Every utterance is embedded by the local multilingual-e5-small int8 model Aura already runs (in the GUI process
+- Every utterance is embedded by the local multilingual-e5-small int8 model Artemis already runs (in the GUI process
   through memory.EMB / embed_worker.py; in a process that has onnxruntime, e.g. the ear in the venv, in-process).
 - A small softmax head (numpy, trained here) maps [embedding + context features] to an intent label. It is trained
   on `intent_examples.jsonl` (DATA: one JSON per line {"t": text, "l": label, "lang": es|en|pt, "ctx": {...}}; the
   first line may be {"meta": {"personas": [...]}}). Example embeddings and the trained head are cached on disk
   (~/.local/share/aura/intent/, override AURA_INTENT_DIR) and rebuilt when the examples file changes.
-- Context features go into the decision itself: confirmation pending, Aura just asked a question, busy, speaking,
+- Context features go into the decision itself: confirmation pending, Artemis just asked a question, busy, speaking,
   paused, seconds since her last answer, her name heard, a person of the house called (settings), text shape.
 - Probabilities are calibrated (temperature fitted on held-out examples). verdict() returns a Verdict when the
   result is confident enough and None otherwise: the caller then lets the LLM router decide.

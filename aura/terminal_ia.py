@@ -6,7 +6,7 @@ window is in front: a question asked at the start (trust this folder? accept thi
 answered, a message is known to have arrived, and «dile también…» goes to the same session later.
 
     en la terminal:  python3 terminal_ia.py --run <id> <agente> -- <orden>
-    Aura:            abiertas(), arranque(id, msg), responder(id, opcion), decir(id, texto), ver()
+    Artemis:            abiertas(), arranque(id, msg), responder(id, opcion), decir(id, texto), ver()
 
 One Unix socket per terminal, in a folder only the user can enter; nothing of the screen is written to disk. Works
 where Python has `pty` (Linux, macOS); elsewhere DISPONIBLE is False and the agent is started without it.
@@ -309,7 +309,7 @@ def _talla(fd: int) -> tuple[int, int]:
 
 
 def correr(tid: str, agente: str, orden: str) -> int:
-    """Run the agent in a pseudo-terminal: his keys go in, its output comes out, and Aura may look and type."""
+    """Run the agent in a pseudo-terminal: his keys go in, its output comes out, and Artemis may look and type."""
     filas, cols = _talla(0)
     pant, t0 = Pantalla(filas, cols), time.time()
     est = {"id": tid, "agente": agente, "cwd": os.getcwd(), "orden": orden, "desde": t0, "uso": t0, "cambios": 0,
@@ -409,7 +409,7 @@ def correr(tid: str, agente: str, orden: str) -> int:
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 
 
-# ------------------------------------------------------------------ Aura's side
+# ------------------------------------------------------------------ Artemis's side
 
 _dichos: dict[str, str] = {}  # terminal -> the message it was opened with
 

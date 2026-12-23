@@ -1,7 +1,7 @@
 [project]
 name = "aura"
 version = "2.1.0"
-description = "Aura, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
+description = "Artemis, la asistente de voz que maneja tu computadora por ti. Un producto de BizzGrowth."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.14"

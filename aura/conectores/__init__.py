@@ -1,4 +1,4 @@
-"""Conectores: Aura uses online services through their APIs (not the browser), each connected in 1–3 clicks.
+"""Conectores: Artemis uses online services through their APIs (not the browser), each connected in 1–3 clicks.
 
 One compact engine tool for every service (every token of a tool spec is paid on every call):
     conector()                                   -> which services are connected / can be connected
@@ -6,7 +6,7 @@ One compact engine tool for every service (every token of a tool spec is paid on
     conector(servicio=gmail, accion=buscar, args={"q": "is:unread"})
     conector(servicio=notion, accion=conectar)   -> opens the consent page (approval: «credenciales»)
 
-Risky actions (send, delete, pay, publish) are classified by categoria() for tasks.needs_confirm, so Aura's three
+Risky actions (send, delete, pay, publish) are classified by categoria() for tasks.needs_confirm, so Artemis's three
 modes decide whether she asks first. See CATALOGO.md for every service, its path and status.
 
 Registration (aura_app, like medios/cambios): `import conectores; conectores.register(engine.desktop)`."""

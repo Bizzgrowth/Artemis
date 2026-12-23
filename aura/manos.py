@@ -1,4 +1,4 @@
-"""His hands on the keyboard and the mouse, told apart from Aura's.
+"""His hands on the keyboard and the mouse, told apart from Artemis's.
 
 - Escape twice, quickly, stops her at once, whatever window he is in and without taking the key from any program.
 - Before a real click or real typing she waits for his hand to be still a moment (`ceder`), instead of fighting him.

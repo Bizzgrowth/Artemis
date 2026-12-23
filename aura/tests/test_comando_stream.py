@@ -70,7 +70,7 @@ check("a short command costs nothing extra", (time.monotonic() - t0) / 5 < 0.5, 
 left = [f for f in os.listdir(os.path.join(os.environ["AURA_RUTINAS_DIR"], "jobs"))]
 check("no leftovers", not left, str(left))
 check("not a hands tool", desktop.tool_class("comando", {"comando": "ffmpeg -i a b"}) != "hands")
-# a command never sees Aura's keys, never waits on a pager, and sudo asks with the system dialog
+# a command never sees Artemis's keys, never waits on a pager, and sudo asks with the system dialog
 import os as _os
 _os.environ["DEEPSEEK_API_KEY"] = "secreto-de-prueba"
 _env, _cmd = desktop._comando_env("sudo apt update && ls | sudo tee /tmp/x")

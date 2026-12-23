@@ -1,6 +1,6 @@
 """Guards for GTK / GLib code that several threads can reach (see tests/test_gtk_threads.py).
 
-GTK, GDK, Wnck and the default GLib main context belong to the main thread: Aura's workers (tts, ear readers,
+GTK, GDK, Wnck and the default GLib main context belong to the main thread: Artemis's workers (tts, ear readers,
 tools, memory, canal ...) hop onto it with GLib.idle_add. These helpers make that hard to get wrong:
 
     source_remove(sid)   remove a timeout/idle by id; 0/None, an id that already fired and an id removed twice are

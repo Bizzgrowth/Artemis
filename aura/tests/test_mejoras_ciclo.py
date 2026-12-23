@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""The life of a job Aura hands to another AI, with fake agents (no membership, no network, temp DB and project):
+"""The life of a job Artemis hands to another AI, with fake agents (no membership, no network, temp DB and project):
 the queue, private copies, repair, another agent when one cannot, talking both ways, merging, resuming after a restart."""
 import json
 import os

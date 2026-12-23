@@ -1,13 +1,13 @@
-<p align="center"><img src="docs/aura/icono.png" width="112" alt="Aura"></p>
-<h1 align="center">Aura</h1>
+<p align="center"><img src="docs/aura/icono.png" width="112" alt="Artemis"></p>
+<h1 align="center">Artemis</h1>
 <p align="center"><b>The voice assistant that runs your computer for you.</b><br>
 Talk to her as you would to a person; she does it in your programs, your browser and any website.</p>
 <p align="center"><a href="README.md">Español</a> · <a href="#install">Install</a> · <a href="aura/CAMBIOS.md">Changes (Spanish)</a></p>
-<p align="center"><img src="docs/aura/promo.webp" width="720" alt="Aura at work"></p>
+<p align="center"><img src="docs/aura/promo.webp" width="720" alt="Artemis at work"></p>
 
 ## What she does
 
-> "Aura, put Netflix in full screen."
+> "Artemis, put Netflix in full screen."
 > "Find the email from the bank and tell me how much I owe."
 > "Unzip the last thing I downloaded and open it in Visual Studio Code."
 > "Open Claude Code in the project and carry on where we left off."
@@ -36,7 +36,7 @@ aura/install.sh --sistema     # installs everything (asks for your password for 
 It downloads about 720 MB of voice and memory models once, and verifies each one. Then:
 
 1. Put your keys in `.env`: `DEEPSEEK_API_KEY` (the engine) and `GEMINI_API_KEY` (voice and transcription). The engine can also be Gemini, OpenAI, Anthropic or OpenRouter.
-2. Open **Aura** from the applications menu.
+2. Open **Artemis** from the applications menu.
 3. Install the browser extension: open `chrome://extensions`, turn on developer mode, choose "Load unpacked" and select `aura/browser_ext/dist/chromium`.
 
 | System | Status |

@@ -2,7 +2,7 @@
 
 - `quieta()`: this process and its workers in their own systemd group that never goes to swap (after a night
   with the machine full, 1 GB of the ear and the interface's own pages came back from disk while he was talking: the
-  first sentence late, the pointer still 0.8 s). What Aura opens for him must not inherit that: `suelta(pid)`.
+  first sentence late, the pointer still 0.8 s). What Artemis opens for him must not inherit that: `suelta(pid)`.
 - `sonido_sin_prioridad()`: PipeWire's threads run without realtime priority, so blocks of his voice are lost when the
   machine is loaded. PipeWire asks for it by itself, but polkit refuses it to a user whose main session is remote
   (Chrome Remote Desktop); being in the group «pipewire» gives it always.
@@ -62,7 +62,7 @@ def quieta(nombre: str = "aura") -> bool:
 
 
 def suelta(pid: int | None) -> bool:
-    """A program opened for him leaves Aura's group: it may use swap like any other. Instant, any thread."""
+    """A program opened for him leaves Artemis's group: it may use swap like any other. Instant, any thread."""
     if not pid or not _antes:
         return False
     try:

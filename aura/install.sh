@@ -1,12 +1,12 @@
 #!/bin/sh
-# Aura for Linux: everything she needs, in one command.
+# Artemis for Linux: everything she needs, in one command.
 #
 #   aura/install.sh               installs (your user only, no sudo) and says what the system still lacks
 #   aura/install.sh --sistema     also installs the missing system packages (asks for your password)
 #   aura/install.sh --comprobar   changes nothing: only says what is missing
 #
 # It builds the Python environment (.venv), downloads the voice models from their public source and checks their
-# SHA-256, adds Aura to the applications menu, and connects the browsers. Running it again only does what is missing.
+# SHA-256, adds Artemis to the applications menu, and connects the browsers. Running it again only does what is missing.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
@@ -60,7 +60,7 @@ if [ -n "$NEED" ]; then
 else
   say "    completo"
 fi
-[ "${XDG_SESSION_TYPE:-x11}" = "wayland" ] && say "    Aviso: tu sesión es Wayland. Aura maneja el escritorio por X11: entra eligiendo una sesión «Xorg»."
+[ "${XDG_SESSION_TYPE:-x11}" = "wayland" ] && say "    Aviso: tu sesión es Wayland. Artemis maneja el escritorio por X11: entra eligiendo una sesión «Xorg»."
 
 # ------------------------------------------------------------------ sound priority
 # Without it PipeWire loses blocks of voice when the machine is loaded (polkit refuses it to remote main sessions).
@@ -131,7 +131,7 @@ if [ "$MODE" != "--comprobar" ]; then
   cat >"$DATA/applications/aura.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Aura
+Name=Artemis
 GenericName=Asistente de voz
 GenericName[en]=Voice assistant
 Comment=Háblale y lo hace en tu computadora
@@ -146,7 +146,7 @@ EOF
   /usr/bin/python3 "$HERE/browser_build.py" >/dev/null 2>&1 || say "    No pude preparar la extensión del navegador: vuelve a ejecutar esto."
   /usr/bin/python3 "$HERE/browser_install.py" 2>&1 | sed 's/^/    /' || true
   say "==> Filtros del micrófono (supresor de ruido y puerta)"
-  /usr/bin/python3 "$HERE/mic_chain.py" instalar 2>&1 | sed 's/^/    /' || say "    No pude bajarlos: Aura oye igual, sin ellos."
+  /usr/bin/python3 "$HERE/mic_chain.py" instalar 2>&1 | sed 's/^/    /' || say "    No pude bajarlos: Artemis oye igual, sin ellos."
   [ -f .env ] || { (umask 077; cp .env.example .env); say "    Creé .env para tus claves."; }
 fi
 
@@ -157,4 +157,4 @@ if [ "$MISSING" = 1 ]; then
 fi
 [ "$MODE" = "--comprobar" ] && { say "No falta nada."; exit 0; }
 say "Siguiente paso: pon tus claves en $ROOT/.env (DEEPSEEK_API_KEY para pensar, GEMINI_API_KEY para la voz)"
-say "y abre «Aura» desde el menú. Llámala por su nombre y pídele algo."
+say "y abre «Artemis» desde el menú. Llámala por su nombre y pídele algo."

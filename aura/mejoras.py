@@ -1,6 +1,6 @@
-"""Aura hands coding work to the user's MEMBERSHIP agent CLIs (Claude Code, Grok CLI, Antigravity CLI `agy`), never
+"""Artemis hands coding work to the user's MEMBERSHIP agent CLIs (Claude Code, Grok CLI, Antigravity CLI `agy`), never
 to paid API keys: improvements of her own code (mejora) and any other coding / research job (encargo). Controlled:
-every step of the sub-agent is an event (store + on_event); Aura's own files are versioned in the database before it
+every step of the sub-agent is an event (store + on_event); Artemis's own files are versioned in the database before it
 starts, and a change that does not compile (or fails its tests) is undone.
 
     mejoras.providers()            agent CLIs, by priority: memberships first, local models last (no secrets)
@@ -67,7 +67,7 @@ SETTINGS: dict = {
     "model": None,  # None = the user's default model in Claude Code
     "lean": True,  # --safe-mode --strict-mcp-config
     "max_seven_day": 0.97,  # refuse above this weekly utilisation (a request from the user)
-    "auto_max_seven_day": 0.85,  # Aura on her own: leave the user's last 15 % alone
+    "auto_max_seven_day": 0.85,  # Artemis on her own: leave the user's last 15 % alone
     "max_five_hour": 0.95,
     "timeout_min": 45,
     "revert_on_test_fail": True,
@@ -75,7 +75,7 @@ SETTINGS: dict = {
     "order": ORDER,  # provider priority (ties); headroom decides first
     "unknown_headroom": 0.5,  # a membership whose usage is not visible (Grok) counts as half full
     "min_headroom": 0.03,  # below this a provider is skipped (user request)
-    "auto_min_headroom": 0.15,  # ... (Aura on her own)
+    "auto_min_headroom": 0.15,  # ... (Artemis on her own)
     "limit_backoff_h": 5,  # a provider that said "limit reached" is skipped this long (if it gave no reset time)
     "avoid_below_headroom": 0.10,  # a membership this close to its limit is used only if no other has margin
     "w_headroom": 0.25,  # weight of the membership margin against the model's fit for the job
@@ -86,7 +86,7 @@ SETTINGS: dict = {
     "max_jobs": 3,  # agents running at once; the rest wait their turn, none is refused
     "max_tries": 5,  # launches of one job: another agent, or the same one going on where it stopped
     "work_dir": "~/.local/share/aura/encargos",  # default folder of an encargo (one subfolder each)
-    "lock_ttl_min": 30,  # edit lock of Aura's code: expires unless refreshed (it is, every minute, while a job runs)
+    "lock_ttl_min": 30,  # edit lock of Artemis's code: expires unless refreshed (it is, every minute, while a job runs)
     "lock_wait_min": 24 * 60,  # finished changes wait this long to be put in place while another writer has the code
     "lock_poll_s": 3,
     "net_wait_min": 60,  # no internet: the job waits this long for it instead of failing
@@ -369,15 +369,15 @@ def _desktop_apps(pattern: str) -> list[str]:
 
 
 def _grok_app_info() -> dict:
-    """Grok Bot: the desktop app of the same xAI account. Aura can open it for the user; it is not headless."""
+    """Grok Bot: the desktop app of the same xAI account. Artemis can open it for the user; it is not headless."""
     names = _desktop_apps(r"\bgrok\b")
     return {"installed": bool(names), "kind": "app", "headless": False, "usable": False, "apps": names,
-            "note": "app de escritorio: Aura puede abrirla, no sirve para mejoras"}
+            "note": "app de escritorio: Artemis puede abrirla, no sirve para mejoras"}
 
 
 def providers(refresh: bool = False) -> dict:
-    """Agent CLIs that can work for Aura at no API cost, in priority order (memberships first, local models last),
-    plus Grok Bot (desktop app). Each: installed, kind (membership|local|app), headless (Aura can drive it for
+    """Agent CLIs that can work for Artemis at no API cost, in priority order (memberships first, local models last),
+    plus Grok Bot (desktop app). Each: installed, kind (membership|local|app), headless (Artemis can drive it for
     improvements), logged_in, usable (= may run an improvement now). Never returns secrets or personal data."""
     if refresh:
         _cache.pop("providers", None)
@@ -709,7 +709,7 @@ def _membership_source(src) -> bool:
 
 
 def budget_ok(auto: bool = False, rl: dict | None = None, provider: str | None = None) -> tuple[bool, str]:
-    """May an improvement start now? auto=True is Aura deciding alone (stricter). provider=None: any membership
+    """May an improvement start now? auto=True is Artemis deciding alone (stricter). provider=None: any membership
     (choose_provider); "claude"/"grok": that one."""
     if provider is None:
         pick = choose_provider(auto=auto, record=False)
@@ -1157,7 +1157,7 @@ def _files() -> list[Path]:
 
 
 def _in_scope(p: Path) -> bool:
-    """Would the start snapshot have included this path (Aura's code dir, PATTERNS, no __pycache__)?"""
+    """Would the start snapshot have included this path (Artemis's code dir, PATTERNS, no __pycache__)?"""
     try:
         p.resolve().relative_to(CODE.resolve())
     except (ValueError, OSError):
@@ -1248,38 +1248,38 @@ def _restore(imp: int, paths: list[str]) -> list[str]:
 
 # ------------------------------------------------------------------ runs (mejoras and encargos)
 
-PREAMBLE = """Eres un agente de programación ({agent}) y vas a mejorar a Aura, la asistente de escritorio por voz de
+PREAMBLE = """Eres un agente de programación ({agent}) y vas a mejorar a Artemis, la asistente de escritorio por voz de
 BizzGrowth (la programa el CTO de BizzGrowth). Linux Mint X11/Cinnamon. Directorio de trabajo: la raíz del proyecto.
-LEE PRIMERO AGENTS.md (mapa de Aura, procesos, pruebas y reglas) y luego aura/REQUISITOS.md y los archivos
+LEE PRIMERO AGENTS.md (mapa de Artemis, procesos, pruebas y reglas) y luego aura/REQUISITOS.md y los archivos
 implicados. Al terminar, añade una línea en aura/CAMBIOS.md (bajo la fecha de hoy) con lo que cambió.
 
 Reglas:
 - Arregla la causa, no el síntoma. Cambios pequeños y seguros. Mantén todo rápido y barato (el coste de API es la
   prioridad nº 1 del usuario).
-- NO reinicies ni pares Aura, no toques ventanas, teclado, ratón ni audio del usuario. No leas .env ni claves.
+- NO reinicies ni pares Artemis, no toques ventanas, teclado, ratón ni audio del usuario. No leas .env ni claves.
 - Nada de rutas absolutas en el código: la carpeta del proyecto se puede mover o renombrar.
-- Trabajas en una COPIA privada del proyecto (con git: `git diff aura-base` es lo que llevas). Cuando termines, Aura
+- Trabajas en una COPIA privada del proyecto (con git: `git diff aura-base` es lo que llevas). Cuando termines, Artemis
   comprueba tus cambios y los pone en su código de verdad: no toques la carpeta real ni el cerrojo.
 - Al terminar: `/usr/bin/python3 -m py_compile` de cada .py que cambies y las pruebas de aura/tests que lo cubran.
-- Los eventos de Aura están en SQLite: `python3 aura/store.py tail tool -n 40`, `store.py task <id>`,
+- Los eventos de Artemis están en SQLite: `python3 aura/store.py tail tool -n 40`, `store.py task <id>`,
   `store.py search <texto>`, `store.py sql "SELECT ..."` (solo lectura).
 - Si cumples un requisito, márcalo en aura/REQUISITOS.md.
-- Si te falta un dato que solo tiene Aura o el usuario: `python3 "$AURA_MEJORAS" preguntar "…"` (espera la respuesta
+- Si te falta un dato que solo tiene Artemis o el usuario: `python3 "$AURA_MEJORAS" preguntar "…"` (espera la respuesta
   hasta 100 s; si no llega, sigue con lo demás y míralo luego con `python3 "$AURA_MEJORAS" respuesta`). No preguntes lo
   que puedas averiguar o decidir tú.
 - Deja en `.git/aura-pruebas` las órdenes de las pruebas que cubren tu cambio (una por línea, desde la raíz, de menos de
-  5 min, sin ventanas, sonido ni red): Aura las repite antes de poner el cambio y otra vez al juntarlo con lo de otros.
+  5 min, sin ventanas, sonido ni red): Artemis las repite antes de poner el cambio y otra vez al juntarlo con lo de otros.
 - Termina con 2-3 frases en español: qué cambiaste y cómo lo comprobaste.
 
 """
-PREAMBLE_JOB = """Eres un agente de programación ({agent}). Aura, la asistente de escritorio por voz del usuario (Linux
+PREAMBLE_JOB = """Eres un agente de programación ({agent}). Artemis, la asistente de escritorio por voz del usuario (Linux
 Mint), te delega este encargo y te espera en segundo plano. Directorio de trabajo: {cwd}
 
 Reglas:
 - Trabaja solo dentro de ese directorio. No toques ventanas, teclado, ratón ni audio del usuario; no pares procesos
   que no hayas lanzado tú. No leas ni muestres claves (.env, credenciales).
 - Sé eficiente: el usuario paga con su membresía; nada de exploraciones largas innecesarias.
-- Si te falta un dato que solo tiene Aura o el usuario: `python3 "$AURA_MEJORAS" preguntar "…"` (espera la respuesta
+- Si te falta un dato que solo tiene Artemis o el usuario: `python3 "$AURA_MEJORAS" preguntar "…"` (espera la respuesta
   hasta 100 s; si no llega, sigue con lo demás y míralo luego con `python3 "$AURA_MEJORAS" respuesta`). No preguntes lo
   que puedas averiguar o decidir tú.
 {mode_rule}- Termina con un resumen en español de 3-6 frases: qué hiciste o encontraste, dónde está (rutas) y qué falta.
@@ -1302,7 +1302,7 @@ class Run:
         self.plan = self.chain[0]
         self.job = job
         self.cwd = Path(cwd or ROOT)
-        self.aura = _is_aura(self.cwd)  # Aura's own code: snapshots, compile check, auto-restore
+        self.aura = _is_aura(self.cwd)  # Artemis's own code: snapshots, compile check, auto-restore
         self.mode = mode
         self.kind = kind
         self.solo = False  # True: she started it on her own (may stay silent if he is talking)
@@ -1321,7 +1321,7 @@ class Run:
         self.steps: dict = {}  # agy: text per step
         self.session_id: str | None = None
         self.aborted: str | None = None  # init refused (paid key / not membership)
-        # attribution (Aura's code): only what THIS agent touched may be checked / restored
+        # attribution (Artemis's code): only what THIS agent touched may be checked / restored
         self.touched: set[str] = set()  # ROOT-relative paths it edited / wrote / named in a writing command
         self.pending: dict = {}  # tool call id -> [paths]: hashed when that call completes
         self.left: dict[str, str | None] = {}  # path -> sha the agent left it with (None = it deleted it)
@@ -1515,7 +1515,7 @@ def _begin(brief: str, reason: str, on_event, tests, *, job: str, cwd: Path, for
 def start(brief: str, reason: str = "", on_event=None, tests: list[str] | None = None, force: bool = False,
           auto: bool = False, provider: str | None = None, kind: str | None = None, model: str | None = None,
           effort: str | None = None, partes: builtins.list[str] | None = None) -> int:
-    """Improve Aura's own code in the background. Returns its id. Raises RuntimeError (Spanish) if refused.
+    """Improve Artemis's own code in the background. Returns its id. Raises RuntimeError (Spanish) if refused.
     provider/model/effort None: plan_delegation() picks (membership with margin, model fit for the job)."""
     return _begin(brief, reason, on_event, tests, job="mejora", cwd=ROOT, force=force, auto=auto, provider=provider,
                   kind=kind or ("bug_investigation" if re.search(r"(?m)^## Evidencia", brief or "") else None),
@@ -1626,12 +1626,12 @@ def _heredar(run: "Run", padre: dict) -> None:
             run.cwd = vieja
             donde = "\nLa copia sigue como quedó (`git diff aura-base`)."
         else:
-            donde = ("\nLa copia es nueva, con el código de Aura de ahora" + (", que ya lleva aquello."
+            donde = ("\nLa copia es nueva, con el código de Artemis de ahora" + (", que ya lleva aquello."
                      if padre["state"] == "done" else f"; lo que se hizo y no se puso está en {_parche_de(run)}."
                      if _parche_de(run).exists() else "."))
     run.donde = donde.strip()
     if padre.get("session_id") and padre.get("provider") == run.provider:
-        run.seguir, run.nota = padre["session_id"], f"[Aura] {run.brief}{run._reparto()}{donde}"
+        run.seguir, run.nota = padre["session_id"], f"[Artemis] {run.brief}{run._reparto()}{donde}"
     else:
         run.nota = run.donde
 
@@ -1717,7 +1717,7 @@ _AURA_RX: list = []
 
 
 def about_aura(text: str) -> bool:
-    """Is this request about Aura's own code? (her name, her modules or files, her voice / ear, her tools)"""
+    """Is this request about Artemis's own code? (her name, her modules or files, her voice / ear, her tools)"""
     if not _AURA_RX:
         stems = sorted({f.stem for f in Path(__file__).resolve().parent.glob("*.py")})  # her real modules
         distinct = [x for x in stems if "_" in x or x in ("mejoras", "rutinas", "popover", "companion", "hud", "tts",
@@ -1740,7 +1740,7 @@ def _model_args(run: Run, model_flag: str = "--model", effort_flag: str | None =
 
 def _cmd_claude(run: Run) -> list[str]:
     exe = _exe(CLAUDE_BIN, "~/.local/bin/claude") or CLAUDE_BIN
-    # its prompt goes through stdin, which stays open: Aura can tell it something while it works (hablar)
+    # its prompt goes through stdin, which stays open: Artemis can tell it something while it works (hablar)
     cmd = ["nice", "-n", "10", exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
     if run.seguir:
         cmd += ["--resume", run.seguir]
@@ -1893,7 +1893,7 @@ RX_WRITES = re.compile(r"sed\s+(-\w*i|--in-place)|>|\btee\b|\bmv\b|\bcp\b|\brm\b
 
 
 def _key(run: Run, path: str) -> str | None:
-    """ROOT-relative key of a path the agent named (only inside Aura's project; None otherwise)."""
+    """ROOT-relative key of a path the agent named (only inside Artemis's project; None otherwise)."""
     if not path:
         return None
     p = Path(path) if os.path.isabs(path) else run.cwd / path
@@ -1904,7 +1904,7 @@ def _key(run: Run, path: str) -> str | None:
 
 
 def _shell_targets(run: Run, cmd: str) -> list[str]:
-    """Files of Aura's project a shell command may write (sed -i, >, tee, mv, cp, rm, python...)."""
+    """Files of Artemis's project a shell command may write (sed -i, >, tee, mv, cp, rm, python...)."""
     if not cmd or not RX_WRITES.search(cmd):
         return []
     try:
@@ -2282,7 +2282,7 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".cache", "
 
 
 def _scan(base: Path, limit: int = 20000) -> dict[str, tuple]:
-    """{rel: (mtime_ns, size)} of a work folder (not Aura's code): what an encargo created or changed."""
+    """{rel: (mtime_ns, size)} of a work folder (not Artemis's code): what an encargo created or changed."""
     out: dict[str, tuple] = {}
     for dirpath, dirs, files in os.walk(base):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
@@ -2309,7 +2309,7 @@ def copias_dir() -> Path:
 
 
 def _git(cwd: Path, *a: str, data: bytes | None = None) -> tuple[int, bytes]:
-    env = {**clean_env(), "GIT_AUTHOR_NAME": "Aura", "GIT_AUTHOR_EMAIL": "aura@localhost", "GIT_COMMITTER_NAME": "Aura",
+    env = {**clean_env(), "GIT_AUTHOR_NAME": "Artemis", "GIT_AUTHOR_EMAIL": "aura@localhost", "GIT_COMMITTER_NAME": "Artemis",
            "GIT_COMMITTER_EMAIL": "aura@localhost", "GIT_CONFIG_GLOBAL": "/dev/null"}
     p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *a], cwd=cwd, env=env, input=data,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
@@ -2524,7 +2524,7 @@ def _teclear(run: Run, text: str) -> bool:
 
 
 def hablar(imp, text: str) -> tuple[bool, str]:
-    """Aura (or the user through her) says something to an agent: the answer to its question, a correction, more data."""
+    """Artemis (or the user through her) says something to an agent: the answer to its question, a correction, more data."""
     text = (text or "").strip()
     imp = _resolve(imp) if imp else next((r.id for r in reversed(_active())), None)
     run = RUNS.get(imp) if imp else None
@@ -2532,7 +2532,7 @@ def hablar(imp, text: str) -> tuple[bool, str]:
         return False, "Falta qué decirle."
     if run is None or run.state not in ACTIVE:
         return False, f"{'Ese trabajo' if imp else 'Ningún agente'} no está en marcha."
-    run.emit("said", f"Aura a {run.agent}: {text[:160]}", full=text)
+    run.emit("said", f"Artemis a {run.agent}: {text[:160]}", full=text)
     if run.preguntas:
         n, _q = run.preguntas.popitem()
         run.buzon.mkdir(parents=True, exist_ok=True)
@@ -2541,7 +2541,7 @@ def hablar(imp, text: str) -> tuple[bool, str]:
     run.partes = [*(run.partes or [run.reason]), " ".join(text.split())[:200]]
     _dato(run, partes=run.partes)
     text += f'\n(Es la parte {len(run.partes)}: al acabarla, `python3 "$AURA_MEJORAS" parte {len(run.partes)} "<qué quedó>"`.)'
-    if _teclear(run, f"[Aura] {text}"):
+    if _teclear(run, f"[Artemis] {text}"):
         return True, f"Se lo sumé a {run.agent} en la sesión que ya trabaja ({run.tag}); lo lee mientras trabaja."
     run.msgs.append(text)
     return True, f"Se lo digo a {run.agent}, en la misma sesión ({run.tag}), en cuanto acabe lo que tiene entre manos."
@@ -2674,7 +2674,7 @@ def _limit_hit(run: Run, rc: int) -> bool:
 
 
 def _mine_changed(run: Run) -> list[str]:
-    """Aura's files THIS agent touched (its edit tools / writing commands) whose content differs from before."""
+    """Artemis's files THIS agent touched (its edit tools / writing commands) whose content differs from before."""
     out = []
     for k in sorted(run.touched):
         f = ROOT / k
@@ -2806,7 +2806,7 @@ def _work(run: Run) -> None:
             ok = rc == 0 and (run.result or {}).get("subtype") == "success" and not (run.result or {}).get("is_error")
             more = tries < SETTINGS["max_tries"]
             if ok and run.msgs and more:  # told while it worked, and it could not read it then
-                run.nota = "[Aura te dijo mientras trabajabas] " + " / ".join(run.msgs) + ". Hazlo ahora."
+                run.nota = "[Artemis te dijo mientras trabajabas] " + " / ".join(run.msgs) + ". Hazlo ahora."
                 run.msgs, run.seguir = [], run.session_id
                 continue
             if ok:
@@ -2821,7 +2821,7 @@ def _work(run: Run) -> None:
                         what = "; ".join(f"{k}: {v}" for k, v in bad.items()) or "\n".join(
                             f"$ {t['cmd']} (código {t['rc']})\n{t['tail'][-700:]}" for t in malas)
                         run.emit("checking", f"{run.name.capitalize()}: {'no compila' if bad else 'fallan pruebas'}; se lo devuelvo a {run.agent}.")
-                        run.nota = f"[Aura comprobó tu trabajo y no pasa]\n{what}\nArréglalo y vuelve a comprobarlo."
+                        run.nota = f"[Artemis comprobó tu trabajo y no pasa]\n{what}\nArréglalo y vuelve a comprobarlo."
                         run.seguir = run.session_id
                         continue
                     if not bad and not (malas and SETTINGS.get("revert_on_test_fail", True)):
@@ -2830,7 +2830,7 @@ def _work(run: Run) -> None:
                         if (bad or malas) and not choque and fixed < 2 and more:  # good alone, bad with what others did
                             fixed += 1
                             run.emit("checking", f"{run.name.capitalize()}: junto a lo que cambió otro no pasa; se lo devuelvo a {run.agent}.")
-                            run.nota = ("[Aura juntó tu trabajo con lo que otros cambiaron mientras tanto y no pasa; tu copia ya lo "
+                            run.nota = ("[Artemis juntó tu trabajo con lo que otros cambiaron mientras tanto y no pasa; tu copia ya lo "
                                         "tiene todo]\n" + ("; ".join(f"{k}: {v}" for k, v in bad.items()) or "\n".join(
                                             f"$ {t['cmd']} (código {t['rc']})\n{t['tail'][-700:]}" for t in malas))
                                         + "\nArréglalo respetando los dos cambios y vuelve a comprobarlo.")
@@ -2841,7 +2841,7 @@ def _work(run: Run) -> None:
                         run.emit("checking", f"{run.name.capitalize()}: otro cambió lo mismo mientras tanto; se lo devuelvo a {run.agent} para que lo junte.")
                         run.nota, run.seguir = (
                             "El trabajo ya está hecho, pero sobre una versión anterior: otro cambió mientras tanto "
-                            f"{', '.join(choque)}. Tu copia tiene ahora el código de Aura al día y tu parche está en "
+                            f"{', '.join(choque)}. Tu copia tiene ahora el código de Artemis al día y tu parche está en "
                             ".git/mi.patch (`git apply --3way .git/mi.patch`): aplícalo respetando los dos cambios, y "
                             "compruébalo."), run.session_id
                         continue
@@ -2955,7 +2955,7 @@ def _entregar(run: Run, changed: builtins.list[str], tests: builtins.list[dict])
         release_lock(run.lock_owner)
 
 
-# ------------------------------------------------------------------ edit lock (one writer of Aura's code at a time)
+# ------------------------------------------------------------------ edit lock (one writer of Artemis's code at a time)
 
 def lock_path() -> Path:
     return CODE / ".aura-edit.lock"
@@ -2972,7 +2972,7 @@ def _pid_alive(pid) -> bool:
 
 
 def lock_info() -> dict | None:
-    """Who holds the edit lock of Aura's code: {"owner", "pid", "host", "since", "expires", "what"} or None
+    """Who holds the edit lock of Artemis's code: {"owner", "pid", "host", "since", "expires", "what"} or None
     (free, expired, or its process on this machine is gone)."""
     try:
         d = json.loads(lock_path().read_text())
@@ -3035,7 +3035,7 @@ def _holder_text(h: dict | None) -> str:
 
 
 def _wait_lock(run: Run) -> bool:
-    """Before a sub-agent may edit Aura's code: take the edit lock, waiting (queued) while another writer holds
+    """Before a sub-agent may edit Artemis's code: take the edit lock, waiting (queued) while another writer holds
     it. False if cancelled or it waited too long."""
     t0, told = _now(), False
     while True:
@@ -3247,7 +3247,7 @@ def status(imp=None, job: str | None = None) -> dict:
                         if run.preguntas else ""))
     else:
         word = {"done": "terminado", "failed": "fallido", "reverted": "deshecho", "cancelled": "cancelado",
-                "running": "interrumpido (Aura se reinició)", "starting": "interrumpido"}.get(r["state"], r["state"])
+                "running": "interrumpido (Artemis se reinició)", "starting": "interrumpido"}.get(r["state"], r["state"])
         if r.get("job") != "encargo":  # la mejora
             word = re.sub(r"\b(terminad|fallid|cancelad|interrumpid)o\b", r"\1a", word).replace("deshecho", "deshecha")
         ch = r.get("changed") or []
@@ -3369,7 +3369,7 @@ def revert(imp=None, force: bool = False) -> str:
     if not r:
         return "No encuentro esa mejora."
     if r.get("cwd") and not _is_aura(Path(r["cwd"])):
-        return f"{imp} no cambió el código de Aura: no hay copia que restaurar."
+        return f"{imp} no cambió el código de Artemis: no hay copia que restaurar."
     run = RUNS.get(imp)
     if run and run.state in ACTIVE:
         return f"La mejora m{imp} sigue en marcha: cancélala."
@@ -3393,7 +3393,7 @@ def revert(imp=None, force: bool = False) -> str:
     _update(imp, state="reverted")
     store.event("improvement", {"id": imp, "ev": "reverted", "restored": restored, "manual": True},
                 f"[reverted] mejora m{imp} revertida: {', '.join(restored)}", task=f"mejora:{imp}")
-    return f"Revertí la mejora m{imp}: {', '.join(restored) or 'nada que cambiar'}. Reinicia Aura para aplicarlo."
+    return f"Revertí la mejora m{imp}: {', '.join(restored) or 'nada que cambiar'}. Reinicia Artemis para aplicarlo."
 
 
 def list(n: int = 10, job: str | None = "mejora") -> list[dict]:  # noqa: A001  (the contract's name)
@@ -3454,7 +3454,7 @@ def evidence(hours: float = 24, limit: int = 12) -> str:
 
 
 def _code_running_since() -> float:
-    """When Aura first started with the code there is now; inf if it changed and she has not restarted. What failed or
+    """When Artemis first started with the code there is now; inf if it changed and she has not restarted. What failed or
     he corrected before that was other code: if it is still broken it happens again, and a paid job does not go to
     something already fixed (m12, 20/12: five failures of 22:36 that two versions had fixed since; m13: a day of
     corrections, all said to older code)."""
@@ -3534,8 +3534,8 @@ def should_improve(hours: float = 24, now: float | None = None) -> dict | None:
         return None
     cands.sort(key=lambda c: c[0])
     prio, sig, reason, evs = cands[0]
-    lines = [f"# Mejora de Aura: {reason}", "",
-             "## Evidencia: eventos exactos de la base de datos de Aura (~/.local/share/aura/aura.db)",
+    lines = [f"# Mejora de Artemis: {reason}", "",
+             "## Evidencia: eventos exactos de la base de datos de Artemis (~/.local/share/aura/aura.db)",
              *[_fmt_ev(e) for e in evs[-12:]]]
     tasks = []
     for e in evs:
@@ -3548,7 +3548,7 @@ def should_improve(hours: float = 24, now: float | None = None) -> dict | None:
     if other:
         lines += ["", "## Otros fallos recientes (contexto)", other]
     lines += ["", "## Qué hacer",
-              "Encuentra por qué pasa y arréglalo en el código de Aura (aura/). Si es un fallo de una herramienta "
+              "Encuentra por qué pasa y arréglalo en el código de Artemis (aura/). Si es un fallo de una herramienta "
               "con un destino concreto, haz que la herramienta lo resuelva de forma general (no solo ese caso).",
               f"Más detalle: `python3 aura/store.py task {tasks[-1]}`" if tasks else ""]
     return {"signature": sig, "reason": reason, "brief": "\n".join(lines), "events": [e["id"] for e in evs],
@@ -3569,7 +3569,7 @@ def start_proposal(p: dict, on_event=None, auto: bool = False) -> int:
 
 
 def can_autostart() -> tuple[bool, str]:
-    """For mode "auto": Aura may start an improvement alone only with clear membership margin."""
+    """For mode "auto": Artemis may start an improvement alone only with clear membership margin."""
     return budget_ok(auto=True)
 
 
@@ -3634,7 +3634,7 @@ def _retomar(imp: int) -> bool:
     if row["session_id"] and row["provider"] == chain[0]["provider"]:
         run.seguir = row["session_id"]  # the same conversation; if it is gone, a new one is told where the work is
     if row["state"] != "starting":
-        run.nota = ("Aura se reinició mientras se hacía este trabajo. Lo hecho hasta entonces está en esta carpeta"
+        run.nota = ("Artemis se reinició mientras se hacía este trabajo. Lo hecho hasta entonces está en esta carpeta"
                     + (" (`git diff aura-base`)" if run.copia else "") + ": revísalo y termina.")
     run.datos = {**d, "retomada": int(d.get("retomada") or 0) + 1}
     _update(imp, data=run.datos, state="starting", pid=None)
@@ -3657,7 +3657,7 @@ def _limpiar_copias() -> None:
 
 
 def recover() -> list[str]:
-    """At startup: improvements left running by a previous Aura (it was restarted or crashed). Stops a leftover
+    """At startup: improvements left running by a previous Artemis (it was restarted or crashed). Stops a leftover
     sub-agent, undoes its changes if they do not compile, marks it interrupted. Also records the crashes and
     tracebacks of the previous runs (self_tools.crash_scan over the rotated gui.log.N). Returns what it did."""
     out = []
@@ -3683,7 +3683,7 @@ def recover() -> list[str]:
             out.append(f"{r['job']} {imp}: lo retomo donde iba")
             continue
         if r["job"] != "mejora" and not (r.get("cwd") and _is_aura(Path(r["cwd"]))):
-            _update(imp, state="failed", ended=_now(), error="interrumpido (Aura se reinició)")
+            _update(imp, state="failed", ended=_now(), error="interrumpido (Artemis se reinició)")
             store.task_state(f"{r['job']}:{imp}", "failed", result="interrumpido")
             out.append(f"e{imp}: interrumpido")
             continue
@@ -3702,7 +3702,7 @@ def recover() -> list[str]:
         bad = _compile(changed)
         restored = _restore(imp, [k for k in changed if k in before or k in cur]) if bad else []
         _update(imp, state="failed", ended=_now(), changed=changed,
-                error="interrumpida (Aura se reinició)" + (f"; no compilaba: deshecha" if bad else ""))
+                error="interrumpida (Artemis se reinició)" + (f"; no compilaba: deshecha" if bad else ""))
         try:
             if (lock_info() or {}).get("owner") == f"aura-{r['job']}-{imp}":
                 lock_path().unlink()  # its lock died with it
@@ -3733,7 +3733,7 @@ def failures_text(limit: int = 12, hours: float = 72) -> str:
 # ------------------------------------------------------------------ self-location (the folder may move or be renamed)
 
 def self_locate() -> dict:
-    """At startup (cheap, never raises): where Aura lives now. Writes ~/.config/aura/location.json (root, python,
+    """At startup (cheap, never raises): where Artemis lives now. Writes ~/.config/aura/location.json (root, python,
     venv), points the menu launcher (~/.local/share/applications/aura.desktop) at <root>/aura/restart_aura.sh.
     -> {"root", "moved_from", "fixed": [what it rewrote], "errors": [...]}"""
     home = Path.home()
@@ -3778,7 +3778,7 @@ def self_locate() -> dict:
         except OSError as exc:
             out["errors"].append(f"aura.desktop: {exc}")
     if out["moved_from"] or out["fixed"]:
-        store.event("system", {"ev": "self_locate", **out}, f"Aura está en {ROOT}"
+        store.event("system", {"ev": "self_locate", **out}, f"Artemis está en {ROOT}"
                     + (f" (antes {out['moved_from']})" if out["moved_from"] else "")
                     + (f"; actualicé {len(out['fixed'])} rutas" if out["fixed"] else ""))
     return out
@@ -3882,7 +3882,7 @@ def mejora_tool(a: dict) -> dict:
             return R(_started_text(n, "Empecé la mejora"))
         ev = evidence(24)
         brief = f"# Lo que pide el usuario\n{pedido}\n" + (
-            f"\n## Fallos recientes de Aura (eventos exactos de su base de datos)\n{ev}\n" if ev else "")
+            f"\n## Fallos recientes de Artemis (eventos exactos de su base de datos)\n{ev}\n" if ev else "")
         ya = {*RUNS}
         try:
             n = start(brief, pedido[:160], provider=who, partes=_partes(pedido))
@@ -3968,7 +3968,7 @@ TOOLS = {
 }
 
 
-if __name__ == "__main__":  # the edit lock, for agents working on Aura's code from outside (see AGENTS.md)
+if __name__ == "__main__":  # the edit lock, for agents working on Artemis's code from outside (see AGENTS.md)
     _a = sys.argv[1:]
     if _a[:1] in (["preguntar"], ["respuesta"], ["parte"]):
         sys.exit(_buzon_cli(_a))

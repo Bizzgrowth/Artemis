@@ -1,8 +1,8 @@
-"""Aura's ear: microphone -> voice activity (Silero VAD) -> Spanish text (Canary).
+"""Artemis's ear: microphone -> voice activity (Silero VAD) -> Spanish text (Canary).
 
 Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path.wav]`.
 - Captures with parec from the given source (the GUI passes the PipeWire
-  echo-cancel source: WebRTC noise suppression + Aura's own voice removed).
+  echo-cancel source: WebRTC noise suppression + Artemis's own voice removed).
 - Silero VAD (a small neural network) decides what is speech, 32 ms at a time,
   so coughs, knocks, keyboard and fans do not count as talking.
 - An utterance needs real speech (MIN_SPEECH_MS, or SHORT_SPEECH_MS while the GUI
@@ -13,13 +13,13 @@ Run by the GUI with the venv's Python: `ear_worker.py [pulse source | file:/path
   anything else 1.5 s; never more than 2.5 s; "para"/"cancela" 0.35 s (voice.turn_budget, settings
   via stdin). Speech inside the pause continues the same utterance. Each close is logged to stderr.
   When the turn closes on a valid draft, that draft is Canary's final text (no second decode).
-- Barge-in: 420 ms of continuous speech; while Aura is talking ({"tts": true}) it
+- Barge-in: 420 ms of continuous speech; while Artemis is talking ({"tts": true}) it
   needs p >= 0.75 for 240 ms and a level clearly above the playback residual.
 - Text: Canary always; Gemini (CloudSTT, AURA_STT_MODEL, default gemini-flash-lite-latest) is used when
   its text arrives within 1.8 s of the request (8 s when Canary heard no words: nothing else to give). Cost gate (stdin "cloud", default "conversation"):
     engaged (GUI says {"engaged": true}, or short_ok, or cloud=always): every utterance goes to Gemini,
       at most one speculative request (sent 0.4 s before a finished-looking turn closes) + one final;
-    idle (open mic, nobody talking with Aura): Gemini only if the audio is >= 0.35 s with mean Silero
+    idle (open mic, nobody talking with Artemis): Gemini only if the audio is >= 0.35 s with mean Silero
       p >= 0.5 AND Canary's text looks addressed to her (voice.for_aura: name, an order, a vocab name);
       noise or empty Canary text never goes to the cloud;
     off (cloud=off, AURA_STT=local or no GEMINI_API_KEY): Canary only.
@@ -51,11 +51,11 @@ stdout, one JSON per line:
   {"error": str}
 stdin, one JSON per line (keys can be combined):
   {"pause": bool} | {"end": true} | {"sensitivity": "normal"|"alta"|"baja"}
-  | {"tts": bool}       Aura is sounding: stricter barge-in, her playback residual is not speech
+  | {"tts": bool}       Artemis is sounding: stricter barge-in, her playback residual is not speech
   | {"short_ok": bool}  a confirmation/conversation is open: "sí"/"no" (180 ms of speech) count
   | {"vocab": str}      comma-separated names on this PC (apps, people, projects): a hint for Gemini
   | {"cloud": "conversation"|"always"|"off"}   cloud transcription policy (see above)
-  | {"engaged": bool}   Aura is in a conversation / waiting for an answer / working on a task
+  | {"engaged": bool}   Artemis is in a conversation / waiting for an answer / working on a task
   | {"spectrum": bool}  add "bands" to level events, ~15/s (default off: costs nothing then)
   | {"end_ms": n, "think_ms": n, "max_pause_ms": n}   end-of-turn silences (settings ear.*), 300..5000
 """
@@ -109,8 +109,8 @@ SPEC_NO_DRAFT_MS = 480  # no local draft after this much silence: the cloud is a
 SPEC_LEAD_MS = 700      # the speculative cloud request goes this long before the turn would close
 MIN_SPEECH_MS = 320     # less real speech than this = a cough, a knock: dropped
 SHORT_SPEECH_MS = 180   # ... while the GUI expects a short answer ("sí", "no", "dale")
-BARGE_MS = 420          # continuous speech needed to interrupt Aura (no TTS flag)
-TTS_BARGE_MS = 240      # while Aura sounds: this long at p >= TTS_BARGE_P and above the residual
+BARGE_MS = 420          # continuous speech needed to interrupt Artemis (no TTS flag)
+TTS_BARGE_MS = 240      # while Artemis sounds: this long at p >= TTS_BARGE_P and above the residual
 TTS_BARGE_P = 0.75
 BARGE_WIN = -(-TTS_BARGE_MS // HOP_MS)  # 8 hops = 256 ms
 TTS_LEARN_HOPS = 24     # her first ~0.8 s: learn the playback residual, no new utterance starts
@@ -382,7 +382,7 @@ def _record(source: str, server: str = ""):
                "-"]
     else:
         cmd = ["parec", f"--rate={RATE}", "--channels=1", "--format=s16le", "--latency-msec=30",
-               "--client-name=Aura (oído)"]
+               "--client-name=Artemis (oído)"]
         if source:
             cmd.append(f"--device={source}")
         if server:  # if that mic goes away it must END: moved to the default source it would hear the PC itself
@@ -534,7 +534,7 @@ def main() -> int:
     draft_words: dict = {}  # utterance id -> words in its last draft
 
     def policy() -> str:
-        """off: Canary only. engaged: Aura is in a conversation, waiting for an answer or working (or
+        """off: Canary only. engaged: Artemis is in a conversation, waiting for an answer or working (or
         cloud=always): Gemini for every utterance. idle: open mic with nobody talking to her: Gemini only
         for what Canary already hears as addressed to her."""
         if not cloud.ok or (ctl["cloud"] == "off" and not cloud_only):
@@ -612,7 +612,7 @@ def main() -> int:
                 mode = pol.get("mode", "off")
                 # idle: the cloud checks what the local model says is for her, and every SHORT sentence: a call is
                 # short, and the local model writes her name as «o», «hola», «ahora» («Hola, o.»,
-                # «Hola, hola.» for «Hola, Aura» were dropped). A short clip costs ~500 tokens.
+                # «Hola, hola.» for «Hola, Artemis» were dropped). A short clip costs ~500 tokens.
                 # and a turn the local model gave NO words for while the voice detector heard speech (idle_ok):
                 # 20/12 he talked 3-19 s at a time and those turns vanished with no trace.
                 short = ctl.get("idle_short", 4) > 0 and len(voice._words(local or "")) <= ctl.get("idle_short", 4)
@@ -741,14 +741,14 @@ def main() -> int:
     run_on = run_off = 0
     speech_hops = 0
     cont_hops = 0    # continuous speech in a row (for barge-in)
-    win: list[tuple[float, float]] = []  # last hops (p, rms): barge-in and residual gate while Aura sounds
+    win: list[tuple[float, float]] = []  # last hops (p, rms): barge-in and residual gate while Artemis sounds
     barged = False
     level_tick = 0
     uid = 0
     last_voiced = 0  # len(utt) at the last hop with p >= off
     draft_sent = None
     floor = 0.002    # background level (EMA of non-speech hops)
-    resid = 0.002    # same, measured while Aura sounds: what is left of her voice after echo cancel
+    resid = 0.002    # same, measured while Artemis sounds: what is left of her voice after echo cancel
     was_tts = False
     tts_hops = 0
     p_sum, p_n = 0.0, 1
@@ -802,7 +802,7 @@ def main() -> int:
         win.append((p, rms))
         del win[:-BARGE_WIN]
         if tts:
-            # What is left of Aura's voice after echo cancel (an upper envelope: Silero may call it
+            # What is left of Artemis's voice after echo cancel (an upper envelope: Silero may call it
             # speech). Learnt fast in her first ~0.8 s (no utterance starts then); afterwards it follows
             # levels up to 2.5x itself and decays slowly, and is frozen while the last 128 ms are clearly
             # louder (the user). Below 1.5x it nothing counts as speech.
@@ -946,7 +946,7 @@ def main() -> int:
             gfuts.clear()
             mode = policy()
             # Idle: only real speech (>= 0.35 s, mean Silero p >= 0.5) may go to the cloud, and only if
-            # Canary hears it as addressed to Aura (decided in the finalizer).
+            # Canary hears it as addressed to Artemis (decided in the finalizer).
             pol = {"mode": mode, "idle_ok": secs >= 0.35 and p_sum / max(1, p_n) >= 0.5}
             if d is not None and d["text"] is not None and not d["text"].strip() and mode != "engaged" \
                     and not (mode == "idle" and pol["idle_ok"] and rescue_ok()):

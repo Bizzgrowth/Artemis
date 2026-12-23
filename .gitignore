@@ -21,7 +21,7 @@ conectores_clientes.json
 runs/
 .DS_Store
 
-# Aura
+# Artemis
 aura/icons/
 aura/.aura-edit.lock
 aura/browser_ext/dist/

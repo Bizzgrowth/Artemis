@@ -1,16 +1,16 @@
-"""Two-way message channel between Aura and Claude Code (the session that builds her).
+"""Two-way message channel between Artemis and Claude Code (the session that builds her).
 
 Files (dir chmod 700; AURA_CANAL_DIR overrides): ~/.local/share/aura/canal/
-    a_claude.jsonl   Aura -> Claude      a_aura.jsonl   Claude -> Aura
+    a_claude.jsonl   Artemis -> Claude      a_aura.jsonl   Claude -> Artemis
 One JSON object per line: {"id", "ts", "de": "aura"|"claude", "tipo": "pedido"|"respuesta"|"info"|"pregunta",
 "texto", "ref"?: id it answers, "evento"?: store task/event id}. Each line is one write() of the whole line
 (O_APPEND: atomic for a line this size), secrets redacted with store.redact. Both directions are store events
 of kind "canal".
 
-Aura -> Claude: the tool `canal` (escribir | leer). At most RATE messages per hour; extra ones wait and are
+Artemis -> Claude: the tool `canal` (escribir | leer). At most RATE messages per hour; extra ones wait and are
 merged into the next message that may go (flush_pending(), called by the watcher). Replies to a message from
 Claude (tipo respuesta with ref) are not rate-limited: he asked.
-Claude -> Aura: Watcher polls a_aura.jsonl every 2 s (offset kept in a_aura.offset) and calls on_message(msg)
+Claude -> Artemis: Watcher polls a_aura.jsonl every 2 s (offset kept in a_aura.offset) and calls on_message(msg)
 for each new complete line; MOTOR turns it into a text-only task (source "claude", restricted tools).
 """
 
@@ -31,7 +31,7 @@ except Exception:  # noqa: BLE001
     store = None
 
 TIPOS = ("pedido", "respuesta", "info", "pregunta", "capacidad")
-RATE = 6  # messages per hour, Aura -> Claude, on her own
+RATE = 6  # messages per hour, Artemis -> Claude, on her own
 WINDOW = 3600.0
 TEXT_MAX = 4000
 POLL = 2.0
@@ -66,7 +66,7 @@ def to_aura() -> Path:
 
 
 _lock = threading.Lock()
-_sent: list[float] = []  # when Aura's own messages went (rate limit)
+_sent: list[float] = []  # when Artemis's own messages went (rate limit)
 _pending: list[dict] = []  # over the limit: merged into the next one
 
 
@@ -140,7 +140,7 @@ def _allowed(now: float) -> bool:
 
 def escribir(texto: str, tipo: str = "pedido", ref: str | None = None, evento: str | None = None,
              now: float | None = None) -> tuple[dict | None, str]:
-    """Aura's own message (rate-limited). -> (message written or None if it waits, Spanish status)."""
+    """Artemis's own message (rate-limited). -> (message written or None if it waits, Spanish status)."""
     now = now or time.time()
     msg = {"de": "aura", "tipo": tipo, "texto": texto, "ref": ref, "evento": evento}
     if tipo == "respuesta" and ref:
@@ -177,7 +177,7 @@ def flush_pending(now: float | None = None) -> dict | None:
     return append(merged)
 
 
-# ------------------------------------------------------------------ Claude -> Aura
+# ------------------------------------------------------------------ Claude -> Artemis
 
 class Watcher:
     """Polls a_aura.jsonl (POLL s) from its own thread; on_message(msg) for each new complete line."""
@@ -196,7 +196,7 @@ class Watcher:
         try:
             return int(self.offset_path.read_text().strip() or 0)
         except (OSError, ValueError):
-            try:  # first run: what is already there was before Aura listened; start at the end (decided once)
+            try:  # first run: what is already there was before Artemis listened; start at the end (decided once)
                 off = to_aura().stat().st_size
             except OSError:
                 off = 0
@@ -275,7 +275,7 @@ def es_pedido_capacidad(texto: str) -> bool:
 
 
 def _nucleo(texto: str) -> str:
-    """Drop the attribution ('<alguien> dice que le pidas…', '(Aura)', 'corrección') and keep the need."""
+    """Drop the attribution ('<alguien> dice que le pidas…', '(Artemis)', 'corrección') and keep the need."""
     t = str(texto or "").strip()
     t = re.sub(r"(?i)^\s*\(aura\)\s*", "", t)
     prev = None
@@ -297,7 +297,7 @@ def plantilla_capacidad(texto: str) -> str:
     if nucleo.lower().startswith("yo, aura, te pido una capacidad"):
         return nucleo[:TEXT_MAX]
     return (
-        "Yo, Aura, te pido una capacidad que me falta para cumplir con quien me usa. "
+        "Yo, Artemis, te pido una capacidad que me falta para cumplir con quien me usa. "
         "Hazla de forma general: que sirva en cualquier entorno, cualquier aplicación y cualquier página "
         "del mismo tipo, no solo en un caso. "
         f"Qué necesito: {nucleo}"
@@ -305,7 +305,7 @@ def plantilla_capacidad(texto: str) -> str:
 
 
 def preparar(texto: str, tipo: str) -> tuple[str, str]:
-    """A reply stays as written. A need is rewritten in Aura's voice (never '<alguien> dice que le pidas')."""
+    """A reply stays as written. A need is rewritten in Artemis's voice (never '<alguien> dice que le pidas')."""
     tipo = tipo if tipo in TIPOS else "pedido"
     raw = str(texto or "").strip()
     if tipo == "respuesta":

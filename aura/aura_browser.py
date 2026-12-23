@@ -1,4 +1,4 @@
-"""Aura's fast browser bridge: the tool `navegador` (extension + native host, see browser_ext/README.md).
+"""Artemis's fast browser bridge: the tool `navegador` (extension + native host, see browser_ext/README.md).
 
 One socket per connected browser: $AURA_BROWSER_DIR (default $XDG_RUNTIME_DIR)/aura-browser-<browser>-<pid>.sock,
 served by browser_host.py, which each browser starts for its extension. One JSON line per request/answer, at most

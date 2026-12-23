@@ -1,4 +1,4 @@
-"""Aura's hands and eyes: the desktop through the OS's own APIs, screenshots only as a last resort.
+"""Artemis's hands and eyes: the desktop through the OS's own APIs, screenshots only as a last resort.
 
 - windows: Wnck (EWMH), the window manager's own list and controls; activation is verified
 - apps: Gio.AppInfo (.desktop entries), launched the way the menu does
@@ -1646,7 +1646,7 @@ _titulos: set = set()
 def _caption_button(acc, info: dict) -> bool:
     """A window's own caption button (close / minimise / maximise), told by STRUCTURE, not by its name in any
     language: a push button outside any web page, in the top strip (<= 48 px) of its frame, within its rightmost or
-    leftmost 160 px. 20/12: «ciérralo» meant an update notice and Aura pressed Brave's window close."""
+    leftmost 160 px. 20/12: «ciérralo» meant an update notice and Artemis pressed Brave's window close."""
     try:
         if acc.get_role() != Atspi.Role.PUSH_BUTTON:
             return False
@@ -3484,9 +3484,9 @@ def volumen(a: dict) -> dict:
 
 
 def notificar(a: dict) -> dict:
-    title = str(a.get("titulo") or "Aura").strip()
+    title = str(a.get("titulo") or "Artemis").strip()
     body = str(a.get("texto") or "").strip()
-    args = ["notify-send", "-a", "Aura"]
+    args = ["notify-send", "-a", "Artemis"]
     if st.norm(a.get("urgencia") or "") in ("alta", "critica", "critical"):
         args += ["-u", "critical"]
     try:
@@ -3571,7 +3571,7 @@ def _ask_vision(jpeg: bytes, question: str, key: str) -> dict:
               '{"respuesta": "frase corta en español", "elementos": [{"etiqueta": "qué es", '
               '"box_2d": [ymin, xmin, ymax, xmax]}]} con coordenadas normalizadas 0-1000 sobre la imagen. '
               "Máximo 12 elementos, solo los relevantes para la pregunta (botones, campos, textos). Si no está, "
-              "dilo en respuesta y deja elementos vacío. Las burbujas y la gota azul de Aura son de quien pregunta: "
+              "dilo en respuesta y deja elementos vacío. Las burbujas y la gota azul de Artemis son de quien pregunta: "
               "no las cuentes ni las describas.")
     body = {"contents": [{"parts": [{"inline_data": {"mime_type": "image/jpeg",
                                                      "data": base64.b64encode(jpeg).decode()}},
@@ -3842,7 +3842,7 @@ ASKPASS = Path.home() / ".local/share/aura/askpass.sh"
 
 def _askpass(dada: bool = False) -> str:
     """sudo's password asked by the SYSTEM's own dialog (zenity): it goes from the dialog to sudo, never through
-    Aura (she neither sees nor stores it). '' when there is no dialog program."""
+    Artemis (she neither sees nor stores it). '' when there is no dialog program."""
     if dada:  # he already told her: the script only repeats what is in the environment of that one command
         f = ASKPASS.with_name("askpass-dada.sh")
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -3851,7 +3851,7 @@ def _askpass(dada: bool = False) -> str:
         return str(f)
     if not shutil.which("zenity"):
         return ""
-    body = ('#!/bin/sh\nexec zenity --password --title="Aura: contraseña de administrador" '
+    body = ('#!/bin/sh\nexec zenity --password --title="Artemis: contraseña de administrador" '
             '--timeout=120 2>/dev/null\n')
     try:
         if not ASKPASS.exists() or ASKPASS.read_text() != body:
@@ -3865,7 +3865,7 @@ def _askpass(dada: bool = False) -> str:
 
 def _comando_env(cmd: str, clave: str = "") -> tuple[dict, str]:
     """A command never waits for a keyboard nobody is at (pager, «[Y/n]», git asking a password) and never sees
-    Aura's own keys (`env` would have sent them to the model). `sudo` asks with the system dialog (sudo -A)."""
+    Artemis's own keys (`env` would have sent them to the model). `sudo` asks with the system dialog (sudo -A)."""
     env = {k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL", k, re.I)}
     env.update({"PAGER": "cat", "GIT_PAGER": "cat", "SYSTEMD_PAGER": "", "MANPAGER": "cat", "LESS": "-FRX",
                 "GIT_TERMINAL_PROMPT": "0", "DEBIAN_FRONTEND": "noninteractive", "PIP_NO_INPUT": "1",
@@ -3985,7 +3985,7 @@ def _last_line(raw: bytes) -> str:
 
 
 def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict | None:
-    """A message for the agent who programs Aura is not typed into a terminal. None = go ahead and type."""
+    """A message for the agent who programs Artemis is not typed into a terminal. None = go ahead and type."""
     try:
         import canal
     except Exception:  # noqa: BLE001
@@ -4397,7 +4397,7 @@ import self_tools  # noqa: E402
 
 TOOLS.update(self_tools.TOOLS)
 EXTRA.update(getattr(self_tools, "EXTRA", {}))
-try:  # long-term memory and self-improvement (frente MEMORIA); Aura still starts without them
+try:  # long-term memory and self-improvement (frente MEMORIA); Artemis still starts without them
     import memory  # noqa: E402
 
     TOOLS.update(memory.TOOLS)

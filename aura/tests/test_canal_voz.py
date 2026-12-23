@@ -1,4 +1,4 @@
-"""Aura asks the programming agent in her own voice, on the canal, not by typing into a terminal.
+"""Artemis asks the programming agent in her own voice, on the canal, not by typing into a terminal.
 
 AURA_DB and AURA_CANAL_DIR must be set before importing canal (store reads the db path at import).
 """
@@ -14,9 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import canal  # noqa: E402
 
-BAD = ("(Aura) Ana dice que le pidas a Claude lo que necesites: cualquier capacidad que te falte "
+BAD = ("(Artemis) Ana dice que le pidas a Claude lo que necesites: cualquier capacidad que te falte "
        "para manejar cualquier entorno, app o página, pídesela")
-CORR = ("(Aura) Corrección: el pedido es mío, no de Ana. Yo, Aura, te pido que cualquier cosa que "
+CORR = ("(Artemis) Corrección: el pedido es mío, no de Ana. Yo, Artemis, te pido que cualquier cosa que "
         "necesite para automejorarme y para cumplir con Ana en cualquier entorno")
 TITULO = "◐ Repositorio proyecto en Linux"
 DICHO = ("puedes decirle que cualquier cosa que tú necesites se la puedes pedir para cualquier entorno, "
@@ -28,7 +28,7 @@ def test_el_recado_de_ana_va_por_el_canal():
     assert canal.destino_terminal(CORR, DICHO, TITULO) == "canal"
     texto, tipo = canal.preparar(BAD, "info")
     assert tipo == "capacidad"
-    assert texto.startswith("Yo, Aura, te pido una capacidad")
+    assert texto.startswith("Yo, Artemis, te pido una capacidad")
     assert "Ana dice" not in texto
     assert "cualquier entorno" in texto and "cualquier aplicación" in texto and "cualquier página" in texto
     assert "pídesela" not in texto.lower()
@@ -54,7 +54,7 @@ def test_se_escribe_en_el_canal_y_no_en_su_voz_ajena():
     assert msg and status.startswith("Enviado")
     assert msg["de"] == "aura" and msg["tipo"] == "capacidad"
     assert "Ana dice" not in msg["texto"]
-    assert msg["texto"].startswith("Yo, Aura,")
+    assert msg["texto"].startswith("Yo, Artemis,")
     rows = canal.read_lines(canal.to_claude())
     assert rows and rows[-1]["id"] == msg["id"]
 

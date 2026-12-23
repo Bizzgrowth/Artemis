@@ -25,7 +25,7 @@ GECKO_ID = "aura-bridge@bizzgrowth"
 
 
 def make_icons(force: bool = False) -> bool:
-    """browser_ext/icons/{n}.png from aura_icon.svg (light blues) and off-{n}.png (the same, grey, for 'Aura closed').
+    """browser_ext/icons/{n}.png from aura_icon.svg (light blues) and off-{n}.png (the same, grey, for 'Artemis closed').
     Needs GdkPixbuf with the SVG loader (system python); otherwise the PNGs already in the folder are used."""
     d = SRC / "icons"
     if not force and all((d / f"{p}{n}.png").exists() for n in SIZES for p in ("", "off-")):
@@ -98,7 +98,7 @@ def build(out: Path | None = None) -> dict[str, Path]:
                 zf.write(p, p.relative_to(res["firefox"]).as_posix())
     res["firefox_zip"] = z
     # Chrome Web Store: the same Chromium build without "key" (a new item is refused with it; the store gives
-    # its own ID, which goes in browser_ext/ids.json so Aura's host accepts it)
+    # its own ID, which goes in browser_ext/ids.json so Artemis's host accepts it)
     zc = out / "aura-navegador-chrome-web-store.zip"
     with zipfile.ZipFile(zc, "w", zipfile.ZIP_DEFLATED) as zf:
         for p in sorted(res["chromium"].rglob("*")):

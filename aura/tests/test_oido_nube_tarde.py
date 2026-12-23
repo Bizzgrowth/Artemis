@@ -7,7 +7,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import ear_worker as ew  # noqa: E402
 
-assert ew.CloudSTT.wait_for("Hola, Aura.") == ew.CloudSTT.DEADLINE
+assert ew.CloudSTT.wait_for("Hola, Artemis.") == ew.CloudSTT.DEADLINE
 assert ew.CloudSTT.wait_for("") == ew.CloudSTT.LATE == ew.CloudSTT.wait_for(None) == ew.CloudSTT.wait_for("  ")
 f = ew._Future()
 

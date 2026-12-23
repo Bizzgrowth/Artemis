@@ -1,21 +1,21 @@
-"""Aura's routines: background jobs, monitors, downloads and installs that never hang and report themselves.
+"""Artemis's routines: background jobs, monitors, downloads and installs that never hang and report themselves.
 
 Everything runs on ONE reactor thread (selectors + a timer heap): job exits arrive through pidfds, job output
 and file/log changes through one inotify fd, timers through the heap. Nothing polls while idle (thresholds
 sample /proc every 30-60 s; URLs back off 15 s -> 5 min). No LLM is involved while waiting: state changes are
-pushed to Aura through callbacks.
+pushed to Artemis through callbacks.
 
 Lifecycle ("semáforo"): queued, running, waiting (an armed monitor), done, failed, cancelled, timed_out.
 
 Jobs (`start`): own session/process group (setsid), nice 10, stdin=/dev/null, `timeout -k 5` around the
-command (so the hard limit holds even if Aura dies), output appended to ~/.local/share/aura/jobs/<id>.log
+command (so the hard limit holds even if Artemis dies), output appended to ~/.local/share/aura/jobs/<id>.log
 (read through inotify into a 200-line ring buffer; the file is deleted at the end unless it is large), idle
 watchdog (no output -> probe CPU/IO of the whole session -> "posible cuelgue" -> kill if the policy says so),
 the whole session killed on cancel/timeout (TERM, then KILL after 3 s), children reaped (no zombies), the job
-table persisted (rutinas.json) and re-attached by pid + start time after an Aura restart.
+table persisted (rutinas.json) and re-attached by pid + start time after an Artemis restart.
 
-Push to Aura (all called from one notifier thread, never the reactor; marshal to GTK yourself):
-    set_notifier(fn)  fn(id, kind, text_es, data): what Aura should learn/say (end/fail/match/fire/stalled),
+Push to Artemis (all called from one notifier thread, never the reactor; marshal to GTK yourself):
+    set_notifier(fn)  fn(id, kind, text_es, data): what Artemis should learn/say (end/fail/match/fire/stalled),
                       coalesced (per id+kind >= 4 s apart; > 5 urgent in 5 s -> one "batch")
     set_listener(fn)  same signature, every state change (semáforo UI), not rate-limited
     watch(..., on_event=fn) fn(kind, data) per monitor
@@ -100,7 +100,7 @@ _WINDOW_HOOK = None
 
 
 def set_notifier(fn) -> None:
-    """fn(id, kind, text_es, data) for what Aura should know/say. Called from the notifier thread."""
+    """fn(id, kind, text_es, data) for what Artemis should know/say. Called from the notifier thread."""
     global _NOTIFIER
     _NOTIFIER = fn
 
@@ -840,7 +840,7 @@ class Manager:
     def adopt(self, p: subprocess.Popen, cmd: str, log: str, rc_path: str, cwd: str, started: float,
               timeout: float = MAX_TIMEOUT, task: str | None = None) -> str:
         """A command already running (desktop.comando) goes on in the background as a job, as it is: nothing is
-        started again. It survives a restart of Aura and tells how it ended, like any routine."""
+        started again. It survives a restart of Artemis and tells how it ended, like any routine."""
         rid = self.new_id("c")
         rec = {"id": rid, "type": "job", "kind": "fondo", "name": _short(" ".join(cmd.split()), 50), "cmd": cmd,
                "argv": ["bash", "-lc", cmd], "cwd": cwd, "timeout": min(float(timeout), MAX_TIMEOUT), "notify": "end",
@@ -1170,10 +1170,10 @@ class Manager:
             else:
                 text = textos.t("rt_ok", name=name, id=rid, time=_dur(elapsed)) + \
                        (textos.t("rt_last_line", line=_short(last, 120)) if last else "")
-        elif rc is None and elapsed >= rec["timeout"] - 2:  # killed by `timeout` while Aura was away
+        elif rc is None and elapsed >= rec["timeout"] - 2:  # killed by `timeout` while Artemis was away
             state = "timed_out"
             text = textos.t("rt_timeout_away", name=name, id=rid, time=_dur(rec["timeout"]))
-        elif rc is None:  # no exit code and no rc file: the wrapper was killed (signal) or Aura missed it
+        elif rc is None:  # no exit code and no rc file: the wrapper was killed (signal) or Artemis missed it
             state = "failed"
             text = textos.t("rt_orphan" if orphan else "rt_no_code", name=name, id=rid) + \
                 (textos.t("rt_last_line", line=_short(last, 120)) if last else "")
@@ -1360,7 +1360,7 @@ class Manager:
                 missed = int((now - at) // sp["every"]) + 1
                 at += missed * sp["every"]
                 sp["at"] = at
-        elif at < now and restart:  # came due while Aura was closed
+        elif at < now and restart:  # came due while Artemis was closed
             mrt["timer"] = self.later(0.5, self._timer_fire, rec["id"], True)
             mrt["cleanup"].append(lambda: self.cancel_timer(mrt.get("timer")))
             return
@@ -1599,7 +1599,7 @@ class Manager:
         sub = self._watch_dir(str(path.parent), on)
         mrt["cleanup"].append(lambda: self._unwatch_dir(str(path.parent), sub))
         if restart:
-            read()  # lines written while Aura was closed
+            read()  # lines written while Artemis was closed
 
     # ---- URL reachable / status change (low frequency, backoff, off-reactor HTTP)
     def _arm_url(self, rec, mrt, restart) -> None:
@@ -1849,7 +1849,7 @@ def http_status(url: str, timeout: float = 8.0) -> int | None:
     if urllib.parse.urlparse(url).scheme not in ("http", "https"):
         return None
     for method in ("HEAD", "GET"):
-        req = urllib.request.Request(url, method=method, headers={"User-Agent": "Aura/1.0", "Range": "bytes=0-0"})
+        req = urllib.request.Request(url, method=method, headers={"User-Agent": "Artemis/1.0", "Range": "bytes=0-0"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status
@@ -2015,7 +2015,7 @@ def plan_install(mgr: Manager, name: str, method: str | None = None) -> dict:
     def chk_pypi():
         try:
             req = urllib.request.Request(f"https://pypi.org/pypi/{urllib.parse.quote(name)}/json", method="HEAD",
-                                         headers={"User-Agent": "Aura/1.0"})
+                                         headers={"User-Agent": "Artemis/1.0"})
             with urllib.request.urlopen(req, timeout=8) as r:
                 return r.status == 200
         except Exception:  # noqa: BLE001
@@ -2072,7 +2072,7 @@ def plan_install(mgr: Manager, name: str, method: str | None = None) -> dict:
         steps.append([str(mgr.venv / "bin/python"), "-m", "pip", "--isolated", "install", "--disable-pip-version-check",
                       name])
         c.append({"method": "pip", "category": "install_user",
-                  "label": f"pip en el entorno de Aura {mgr.venv} (usuario; no toca el Python del sistema)",
+                  "label": f"pip en el entorno de Artemis {mgr.venv} (usuario; no toca el Python del sistema)",
                   "steps": steps})
     if results.get("npm"):
         c.append({"method": "npm", "category": "install_user", "version": results["npm"],
@@ -2221,7 +2221,7 @@ def get() -> Manager:
 
 
 def init(notifier=None, listener=None, permit=None, window_hook=None) -> Manager:
-    """Call once at Aura start-up (re-attaches jobs left by the previous run)."""
+    """Call once at Artemis start-up (re-attaches jobs left by the previous run)."""
     if notifier:
         set_notifier(notifier)
     if listener:

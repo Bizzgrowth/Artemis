@@ -1,4 +1,4 @@
-"""Aura's vault: accounts (mail, sites) and cards that she can USE but never see.
+"""Artemis's vault: accounts (mail, sites) and cards that she can USE but never see.
 
 Where: the system keyring (libsecret / GNOME Keyring, encrypted with the login password), one item per entry. No
 crypto of our own, nothing in ui.json, aura.db, the logs or the repo. How it gets in: typed in the vault window
@@ -87,7 +87,7 @@ class Llavero:
     def poner(self, d: dict) -> None:
         # the label is readable while the keyring is locked: it names nothing
         if not self.S.password_store_sync(self.schema, {"app": APP, "id": d["id"]}, self.S.COLLECTION_DEFAULT,
-                                          "Aura: dato de la bóveda", json.dumps(d, ensure_ascii=False), None):
+                                          "Artemis: dato de la bóveda", json.dumps(d, ensure_ascii=False), None):
             raise RuntimeError("el llavero no lo guardó")
 
     def quitar(self, eid: str) -> bool:
@@ -211,7 +211,7 @@ def guardar(datos: dict) -> dict:
         new.update(usuario=d["usuario"], clave=datos.get("clave") or d["clave"],
                    sitios=sitios_de(d.get("sitios") or "", d["usuario"]), preguntar=bool(d.get("preguntar")))
         if not new["sitios"]:
-            raise ValueError("Falta el sitio donde se usa (ejemplo: gmail.com). Aura solo la escribirá ahí.")
+            raise ValueError("Falta el sitio donde se usa (ejemplo: gmail.com). Artemis solo la escribirá ahí.")
     else:
         num = re.sub(r"\D", "", d.get("numero") or "")
         if not luhn(num):

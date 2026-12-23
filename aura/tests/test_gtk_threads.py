@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""GTK thread-safety checks for Aura (system Python, no real desktop, no API calls).
+"""GTK thread-safety checks for Artemis (system Python, no real desktop, no API calls).
 
 1. STATIC (always): flags GTK / GDK / Wnck / GLib-source calls made in functions reachable from a thread
    entry point. GTK is not thread-safe: touching a widget, a Wnck window or a GLib source from a worker

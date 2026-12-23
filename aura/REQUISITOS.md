@@ -1,9 +1,9 @@
-# Requisitos de Aura
+# Requisitos de Artemis
 
 Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = hecho pero sin probar en uso real.
 
 ## Identidad y aspecto
-- [x] Se llama **Aura**. Responde a «Aura» (y a «Ura», como a veces lo transcribe).
+- [x] Se llama **Artemis**. Responde a «Artemis» (y a «Ura», como a veces lo transcribe).
 - [x] Sabe que es de BizzGrowth y quién la programa (datos en perfil.json, nunca en el código).
 - [~] Colores azul claro y fríos, tema claro, nada oscuro ni naranja (icono de bandeja y de app incluidos).
 - [x] Habla español, breve y natural.
@@ -12,14 +12,14 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
 - [x] Micrófono siempre abierto; despierta con su nombre.
 - [x] Transcripción local y gratis (Canary 180M).
 - [~] Ruido: toses, golpes, teclado no deben cortar ni mandarse (Silero VAD + supresión de ruido WebRTC de PipeWire).
-- [~] Si el usuario habla mientras Aura habla: ella baja el volumen al instante y se apaga con un fundido corto
+- [~] Si el usuario habla mientras Artemis habla: ella baja el volumen al instante y se apaga con un fundido corto
       solo si es voz de verdad (no una tos). Nunca se mezcla lo que él dice con lo que ella dice (eco cancelado).
-- [~] Una frase con pausas no se parte: los pedazos se juntan, también si Aura ya había empezado (respaldo del
+- [~] Una frase con pausas no se parte: los pedazos se juntan, también si Artemis ya había empezado (respaldo del
       motor: otro pedazo en ≤1,5 s, si ella aún no habló ni actuó, anula lo primero y manda los dos juntos).
 - [~] La respuesta va a la voz en UN bloque (una petición, un acento) si cabe en ~250 caracteres; si es más larga,
       dos como mucho. Los pasos intermedios solo se ven (una línea de estado si tarda más de 8 s sin decir nada).
 - [~] Lo que dice se ve mientras habla (borrador local, gris y en cursiva, sin coste); si algo largo se descarta
-      poco después de una conversación, se ve «no me dijiste «Aura»». La ventana para seguir sin decir «Aura» son
+      poco después de una conversación, se ve «no me dijiste «Artemis»». La ventana para seguir sin decir «Artemis» son
       20 s (ajuste followup_s) desde que TERMINA su voz.
 - [~] Cada turno de voz deja un evento «latency» (fin de habla → texto → ruta → primer token → primer audio).
 - [~] Un vídeo o la tele nunca se vuelven tareas: si un reproductor (MPRIS) está en «Playing», solo cuenta lo que
@@ -61,8 +61,8 @@ Leer antes de tocar el código. Marcar [x] solo lo verificado de verdad; [~] = h
       lee, sin manos, comandos que cambien algo, instalaciones ni aprobaciones; su respuesta vuelve por el canal.
 
 ## Auto-mejora
-- [~] Aura puede ver sus fallos, errores y su código (aura_diagnostico).
-- [~] Aura puede proponer arreglos y mandarlos a Claude Code (mejora, accion=iniciar), que la edita y la reinicia.
+- [~] Artemis puede ver sus fallos, errores y su código (aura_diagnostico).
+- [~] Artemis puede proponer arreglos y mandarlos a Claude Code (mejora, accion=iniciar), que la edita y la reinicia.
 - [~] No se manda a automejorar (ni lo anuncia) mientras le hablan o graban, y si una mejora está en marcha no dice que no se modifica sola.
 - [~] Solo gasta una mejora en correcciones de verdad y del código que corre ahora: no cuenta el paso siguiente, ni
       «no, ya está bien», ni dos veces la misma, ni lo de versiones anteriores (probado con los eventos reales del 20/12).

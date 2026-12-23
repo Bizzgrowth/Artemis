@@ -1,4 +1,4 @@
-"""Render the panel's conversation feed (Tú / Aura / Omitido) on a test display: python3 tests/snap_feed.py out.png"""
+"""Render the panel's conversation feed (Tú / Artemis / Omitido) on a test display: python3 tests/snap_feed.py out.png"""
 import os, sys, time
 os.environ.setdefault("NO_AT_BRIDGE", "1")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -21,7 +21,7 @@ now = time.time()
 popover.Popover.set_feed(fake, [
     {"who": "aura", "text": "Sí: estás en Netflix con From abierto en el reproductor.", "at": now - 20},
     {"who": "omit", "text": "Dursando y bailando.", "why": "semantic", "at": now - 60},
-    {"who": "tu", "text": "Okay, Aura, vamos a mi Netflix, vamos a ver mi serie de From.", "at": now - 90},
+    {"who": "tu", "text": "Okay, Artemis, vamos a mi Netflix, vamos a ver mi serie de From.", "at": now - 90},
 ])
 assert len(fake.recent_list.get_children()) == 3
 win.show_all()

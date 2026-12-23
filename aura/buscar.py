@@ -1,4 +1,4 @@
-"""Fast file, folder and content search for Aura.
+"""Fast file, folder and content search for Artemis.
 
 Names: her own plocate index of the home folder (~/.cache/aura/inicio.db, rebuilt in the background at low
 priority every INDEX_EVERY_S; ~45 s of nice'd disk work, then every search costs milliseconds), plus the

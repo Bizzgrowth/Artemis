@@ -32,7 +32,7 @@ def version() -> str:
     return "?"
 
 
-RUNNING = version()  # read once when Aura starts: the version this process runs
+RUNNING = version()  # read once when Artemis starts: the version this process runs
 
 
 def novedades(a: dict) -> dict:

@@ -213,15 +213,15 @@ try:
     p = TMP / "conf/projects/-x"
     p.mkdir(parents=True)
     (p / "suya.jsonl").write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in (
-        {"type": "user", "message": {"role": "user", "content": "que Aura escuche mejor"}},
+        {"type": "user", "message": {"role": "user", "content": "que Artemis escuche mejor"}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "Listo, cambié el filtro."}]}},
         {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "x"}]}},
         {"type": "user", "isMeta": True, "message": {"role": "user", "content": "interno"}})))
     (TMP / "conf/sessions" / f"{os.getpid()}.json").write_text(json.dumps(
         {"pid": os.getpid(), "sessionId": "suya", "cwd": "/home/ana/Cosa", "kind": "interactive", "entrypoint": "cli", "status": "idle", "updatedAt": 1}))
     v = st.agente_terminal({"modo": "ver"})["text"]
-    check("what he wrote to his Claude", "que Aura escuche mejor" in v and "cambié el filtro" in v and "suya:" in v, v)
-    check("canal leer tells it too", "que Aura escuche mejor" in canal.t_canal({"accion": "leer"})["text"])
+    check("what he wrote to his Claude", "que Artemis escuche mejor" in v and "cambié el filtro" in v and "suya:" in v, v)
+    check("canal leer tells it too", "que Artemis escuche mejor" in canal.t_canal({"accion": "leer"})["text"])
 finally:
     for t in ti.abiertas():
         ti._pide(t["id"], "\x03")

@@ -1,4 +1,4 @@
-"""Aura's memory tool: guardar, buscar, actualizar and olvidar on a throwaway database (never the real one)."""
+"""Artemis's memory tool: guardar, buscar, actualizar and olvidar on a throwaway database (never the real one)."""
 import os
 import sys
 import tempfile

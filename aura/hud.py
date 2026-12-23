@@ -1,4 +1,4 @@
-"""Aura's voice: a luminous filled wave, "Siri style", at the top centre of the screen.
+"""Artemis's voice: a luminous filled wave, "Siri style", at the top centre of the screen.
 
 Three overlapping translucent waves (smooth sines, mirrored above and below a centre line,
 tapered to zero at both ends by (1 - x^2)^2) are blended additively, so where they overlap
@@ -8,7 +8,7 @@ The three waves follow the low / mid / high groups of the voice spectrum (the pl
 when no fresh spectrum arrives).
 
   listening   your voice: bluer, driven by set_user_level / set_user_spectrum
-  speaking    Aura's voice: whiter-cyan, driven by set_aura_level / set_aura_spectrum
+  speaking    Artemis's voice: whiter-cyan, driven by set_aura_level / set_aura_spectrum
   thinking    a calm, low breathing wave
   idle        fade-out 0.6 s after 1.2 s; hidden = no timer, no drawing (0 CPU)
 
@@ -19,7 +19,7 @@ Interface:
     hud.set_user_level(0..1)             # microphone level (any thread)
     hud.set_aura_level(0..1)             # TTS playback level (any thread)
     hud.set_user_spectrum(bands)         # optional: 8..16 floats 0..1, low -> high frequency
-    hud.set_aura_spectrum(bands)         # optional: same, for Aura's voice
+    hud.set_aura_spectrum(bands)         # optional: same, for Artemis's voice
     hud.set_text(user=None, aura=None)   # accepted for compatibility; not drawn
     hud.cintillo.say(text)               # her written answer passes under the wave (cintillo.py)
     hud.hide_now()
@@ -140,7 +140,7 @@ def spectrum_bands(pcm: bytes, rate: int, n: int = 16) -> list[float]:
 
 
 class Hud:
-    """Aura's voice wave. Create in the GTK thread; the setters are safe from any thread."""
+    """Artemis's voice wave. Create in the GTK thread; the setters are safe from any thread."""
 
     def __init__(self, scale: float = 1.0, eco: bool = False):
         self.enabled = True  # Settings switch: False keeps it hidden
@@ -166,7 +166,7 @@ class Hud:
         self.think = 0.0  # mode blends 0..1
         self.speak = 0.0
         self.energy = 0.0
-        self.phase_u = 0.0  # the user's wave and Aura's move on their own clocks
+        self.phase_u = 0.0  # the user's wave and Artemis's move on their own clocks
         self.phase_a = 0.0
         self._last = time.monotonic()
         self._timer = 0
@@ -260,7 +260,7 @@ class Hud:
         win.set_skip_taskbar_hint(True)
         win.set_skip_pager_hint(True)
         win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
-        win.set_title("Aura")
+        win.set_title("Artemis")
         screen = win.get_screen()
         visual = screen.get_rgba_visual()
         self.composited = visual is not None and screen.is_composited()

@@ -184,7 +184,7 @@ class FilaCuenta(Fila):
 
 class Ventana(Gtk.Window):
     def __init__(self, icon: str = ""):
-        super().__init__(title="Conectores de Aura")
+        super().__init__(title="Conectores de Artemis")
         self.viva = True
         self.set_default_size(520, 680)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -240,7 +240,7 @@ class Ventana(Gtk.Window):
 
     def _intro(self, donde: str) -> bool:
         if self.viva:
-            self.intro.set_text("Aura usa estos servicios directamente, sin abrir el navegador. Pulsa Conectar y acepta "
+            self.intro.set_text("Artemis usa estos servicios directamente, sin abrir el navegador. Pulsa Conectar y acepta "
                                 "en la página del servicio. Lo que lea va solo al modelo de IA que elegiste. Los "
                                 f"permisos se guardan solo en este equipo: {donde}.")
         return False

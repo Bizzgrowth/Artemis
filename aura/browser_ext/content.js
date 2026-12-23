@@ -1,4 +1,4 @@
-// Aura browser bridge: content script (isolated world). Numbered elements live in a WeakRef map.
+// Artemis browser bridge: content script (isolated world). Numbered elements live in a WeakRef map.
 (() => {
   if (window.__auraBridge) return;
   window.__auraBridge = true;
@@ -557,7 +557,7 @@
     return null;
   };
   const snap = () => location.href + "|" + document.title;
-  // A click with the REAL mouse when the browser is in front («ya no clickea literalmente»): Aura asks where the
+  // A click with the REAL mouse when the browser is in front («ya no clickea literalmente»): Artemis asks where the
   // element is (aim), moves the pointer there, asks what is under it (under: only a trusted pointer event counts) and
   // clicks only when it is that element; then «landed» reports like a click. Anything else: the event click as before.
   let aimed = null;

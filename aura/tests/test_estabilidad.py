@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""What used to close or freeze Aura: the watchdog freeing the interface thread's objects, libwnck windows
+"""What used to close or freeze Artemis: the watchdog freeing the interface thread's objects, libwnck windows
 finalised by a worker, the mouse asked to the X server from the interface thread, the installed apps listed there, and
 crash reports that blamed the wrong thread. Needs a private display (never :0).
 

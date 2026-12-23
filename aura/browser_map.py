@@ -1,5 +1,5 @@
 """One picture of every browser: browsers -> windows (normal / private, which is in front) -> tabs, with or without
-Aura's extension, and the hands for the windows the extension does not reach (AT-SPI + keyboard).
+Artemis's extension, and the hands for the windows the extension does not reach (AT-SPI + keyboard).
 
 - mirar() / refrescar(): the picture. Cheap: X windows from Wnck; private or not is asked ONCE per window (it never
   changes) off the GTK thread; tab counts from the extension, else from the accessible tab strip. wdesc()/snapshot() of

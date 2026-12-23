@@ -1,7 +1,7 @@
 """One window as a picture, and the text in it.
 
 A window's own pixels come from X (the compositor keeps them), so what covers it does not get in: other windows, or
-Aura's own drop and bubbles (captures came back as «a floating voice assistant»). It is not brought to
+Artemis's own drop and bubbles (captures came back as «a floating voice assistant»). It is not brought to
 the front to be read. `texto()` reads it with ocr.py, on this PC: for apps that publish nothing by accessibility.
 """
 from __future__ import annotations

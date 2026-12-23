@@ -3,7 +3,7 @@
 the right one. Real browsers, throwaway profiles, local pages, private display.
 
     aura/tests/aislado.sh 1 env AURA_TEST_ONLY=brave /usr/bin/python3 aura/tests/test_navegadores_mapa.py
-AURA_TEST_ONLY: brave | chrome | firefox (with Aura's extension), brave-inco... (and he allowed it in private windows), brave-solo | firefox-solo | chrome-solo (without it),
+AURA_TEST_ONLY: brave | chrome | firefox (with Artemis's extension), brave-inco... (and he allowed it in private windows), brave-solo | firefox-solo | chrome-solo (without it),
 cerrado (none open: she opens one by name, then another).
 """
 import os
@@ -63,7 +63,7 @@ def popen(cmd, **env):
 
 
 def solo(kind):
-    """The same browser without Aura's extension, throwaway profile."""
+    """The same browser without Artemis's extension, throwaway profile."""
     prof = tb.SCRATCH / (kind + "-solo")
     prof.mkdir(parents=True, exist_ok=True)
     return popen([*exe(kind), *perfil(kind, prof), U + "/hoja1.html"])
@@ -97,7 +97,7 @@ def wins(priv=None):
 
 
 def a_mano(priv, url):
-    """As he does it, outside Aura: the browser's own command on the running profile."""
+    """As he does it, outside Artemis: the browser's own command on the running profile."""
     n, w = len(bm.ventanas()), bm.ventanas()[0]
     keep = ab._profile_args(open(f"/proc/{w['pid']}/cmdline").read())
     flag = {"firefox": "--private-window"}.get(KIND, "--incognito") if priv else "--new-window"

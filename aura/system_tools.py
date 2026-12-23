@@ -1,4 +1,4 @@
-"""What Aura can do on any Linux desktop without looking at the screen: the low-level layer.
+"""What Artemis can do on any Linux desktop without looking at the screen: the low-level layer.
 
 Everything here uses freedesktop standards, nothing learned from one PC:
 installed apps from the .desktop entries (Gio.AppInfo), open windows from the

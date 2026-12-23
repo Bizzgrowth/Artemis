@@ -1,9 +1,9 @@
-# AGENTS.md: map of Aura for coding agents (Claude Code, Grok CLI, Antigravity, Codex...)
+# AGENTS.md: map of Artemis for coding agents (Claude Code, Grok CLI, Antigravity, Codex...)
 
-Aura is a voice desktop assistant for any language, a BizzGrowth product, for Linux with X11 (Mint/Cinnamon). Read this file
+Artemis is a voice desktop assistant for any language, a BizzGrowth product, for Linux with X11 (Mint/Cinnamon). Read this file
 first, then `aura/REQUISITOS.md` (what the user asked for, the checklist) and only the files your task needs.
 The project folder may be moved or renamed: never hardcode absolute paths; derive them from
-`Path(__file__)`. `~/.config/aura/location.json` says where Aura lives now (written by `mejoras.self_locate()`).
+`Path(__file__)`. `~/.config/aura/location.json` says where Artemis lives now (written by `mejoras.self_locate()`).
 
 ## Rules (non-negotiable)
 - Cost first, speed second: the user pays API calls. Prefer no-LLM solutions; keep tool specs and prompts short.
@@ -12,13 +12,13 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 - Keep everything compiling: `/usr/bin/python3 -m py_compile aura/*.py` after every change. A change made by
   an agent through `mejoras` is undone automatically if it does not compile or its tests fail.
 - Take the edit lock before editing `aura/` and free it when done (see "Edit lock" below).
-- Do not restart or stop the running Aura, and do not send keys/mouse to the real desktop (`:0`), play audio or
+- Do not restart or stop the running Artemis, and do not send keys/mouse to the real desktop (`:0`), play audio or
   change windows unless the user asked. Never switch her voice (TTS voice is the user's choice).
 - Memory is never summarised or compacted; every event goes to the SQLite store. Do not delete DB rows.
 - Small, safe changes that fix the cause. Mark verified requirements in `aura/REQUISITOS.md` ([x] only if
   really verified, [~] done but untested). Finish with 2-3 sentences in Spanish: what changed and how you checked.
 - Every user-visible change gets one line in `aura/CAMBIOS.md` under today's date (`- [área] qué cambió`):
-  it is Aura's own change log (tool `novedades`), how she knows what she can do and what to send to be fixed.
+  it is Artemis's own change log (tool `novedades`), how she knows what she can do and what to send to be fixed.
   A new batch opens `## X.Y.Z · AAAA-MM-DD` (Z fixes, Y features): her running vs on-disk version comes from it.
 
 ## Processes
@@ -34,7 +34,7 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 |---|---|
 | aura_app.py | GTK app: windows, tray, mic loop, routing of utterances, modes manual/normal/auto, startup |
 | engine.py | the LLM loop (any OpenAI-compatible provider, DeepSeek by default) calling desktop tools |
-| router.py | what an utterance means while Aura is busy or idle (no LLM when possible) |
+| router.py | what an utterance means while Artemis is busy or idle (no LLM when possible) |
 | tasks.py | several requests at once, one pair of hands (scheduler, HandsLock) |
 | desktop.py | hands and eyes: AT-SPI / X11 / OS APIs; `TOOLS` registry (merges self_tools, memory, mejoras) |
 | system_tools.py | low-level desktop actions without looking at the screen |
@@ -42,7 +42,7 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 | browser_map.py | the one picture of the browsers (windows, private or not, tabs) for the desktop state, and `navegador`'s hands in windows the extension does not reach (AT-SPI + keyboard); aura_browser.py routes. Test: test_navegadores_mapa.py (modes in its header) |
 | reabrir.py | what was closed (tab, window, app, document, terminal), by her or by him, and `reabrir` to bring it back; Wnck window-closed + the extension's «closed» list; private ones only in memory, 15 min; test_reabrir.py |
 | sonido.py | everything that sounds at once (app streams + the extension's tabs + MPRIS, joined by process) and pausing/muting exactly one of them; used by `media` and `navegador accion=media`; the system calls are together at the top, for a port. Test: test_sonido.py (logic alone, or a real browser with the private sound server of sonido_privado.py) |
-| self_tools.py | tools for terminal agents and for Aura herself (diagnose, improve) |
+| self_tools.py | tools for terminal agents and for Artemis herself (diagnose, improve) |
 | rutinas.py / rutinas_worker.py | background routines, monitors, downloads, installs with a visible lifecycle |
 | store.py | event store: one SQLite DB (WAL + FTS5), every event, never compacted; CLI for queries |
 | conectores/ | online services by API, tool `conector` (from the Windows repo, aura/conectores): nucleo.py (catalogue, connect, tokens, risk, call), oauth.py, mcp.py, nativos*.py (Gmail, Calendar, Drive, GitHub…), boveda.py (their tokens in the keyring; not the vault below), codigos.py, red.py, ajustes_gtk.py (window), catalogo.json (every service; no secrets). Client id/secret of BizzGrowth's apps: `~/.config/aura/conectores_clientes.json` (0600, never in the repo). Tests: `tests/con_llavero.sh` + test_conectores*.py on a private D-Bus, fake servers only |
@@ -55,7 +55,7 @@ The project folder may be moved or renamed: never hardcode absolute paths; deriv
 | terminal_ia.py | an agent CLI in a terminal he sees, run inside a pseudo-terminal: what is on its screen (start questions found by shape), typing into it without focus, `decir` to the same session, `ver` = every AI open in a terminal (his too, from sesiones_claude.py). Tool `agente_terminal`. Test: test_terminal_ia.py (VENTANA=1: the real terminal program, private display) |
 | agarre.py | who holds the keyboard (X grab, stuck modifiers) and letting it go; `teclado.asegurar` calls it before typing. Test: test_agarre.py |
 | manos.py | his keyboard and mouse told apart from hers (XInput2 raw keys): Escape twice stops her, `ceder()` waits for his hand before real input; wrap new xdotool calls in `mias()`. Test: test_manos.py |
-| prioridad.py | Aura out of swap (`quieta`), what she opens for him outside her group (`suelta(pid)` after every new Popen of a user program), PipeWire without realtime. Test: test_prioridad.py |
+| prioridad.py | Artemis out of swap (`quieta`), what she opens for him outside her group (`suelta(pid)` after every new Popen of a user program), PipeWire without realtime. Test: test_prioridad.py |
 | remoto.py, nativo/crd_pipewire.c | another computer through Chrome Remote Desktop: PC sound copied into its own PipeWire, its mic to the ear (`Lejos` in ear_worker), bridge library for PipeWire < 1.2. Test: test_remoto.py (.venv) |
 | efecto.py | what an action changed (windows, menus, what the app publishes, pixels): the answer of `pulsar`. Tests: test_apps_menu.py, test_apps_reales.py |
 | idioma.py, textos.py | the languages he speaks, and every fixed phrase in each of them (no other place) |
@@ -95,10 +95,10 @@ can, and she says why (`SETTINGS["mejoras_con"]`, his rule; test_mejoras_orden.p
 by fit and margin (Claude Code, Codex, Grok CLI, Antigravity `agy`), local ollama last (not used for code). `plan_delegation(text, kind)` picks provider, model,
 effort, turns and read-only/edit mode from a capability table (`catalog()`, refreshed daily from the CLIs) and
 the membership headroom (`usage()`): a membership at >= 90 % is avoided while another has margin. Every decision
-and every sub-agent step is an event in the store. Aura's own code is snapshotted before a run and restored if
-it does not compile or its tests (`TEST: <cmd>` lines in the brief) fail. A job about Aura's own code always
+and every sub-agent step is an event in the store. Artemis's own code is snapshotted before a run and restored if
+it does not compile or its tests (`TEST: <cmd>` lines in the brief) fail. A job about Artemis's own code always
 takes that path (never an empty work folder). The user's preferred agent (`delegar.preferido` in ui.json /
-"prefiero Claude") wins unless it is at its limit; then the next one runs and Aura says which and why.
+"prefiero Claude") wins unless it is at its limit; then the next one runs and Artemis says which and why.
 
 Each improvement edits a private git copy (`~/.cache/aura/mejoras`, `AURA_MEJORAS_DIR`), and only its own changes are
 merged into her code at the end, after compiling and testing; a conflict goes back to the agent. The agent talks to her
@@ -111,8 +111,8 @@ brought up to her code of now and tested again there (`_al_dia`, `_entregar`; th
 that renews soon are waited for (`_pausa`). Test: test_mejoras_sesion.py.
 Queue and retries: `max_jobs`, `max_tries`, `lock_wait_min` in `mejoras.SETTINGS`. Test: test_mejoras_ciclo.py.
 
-## Edit lock (one writer of Aura's code at a time)
-`aura/.aura-edit.lock` (JSON: owner, pid, host, since, expires, what). Aura's mejoras take it before their
+## Edit lock (one writer of Artemis's code at a time)
+`aura/.aura-edit.lock` (JSON: owner, pid, host, since, expires, what). Artemis's mejoras take it before their
 snapshot and hold it while the sub-agent may edit; if someone else holds it the mejora waits ("hay otro trabajando
 en mi código") and starts when it is freed. External agents (Claude Code sessions, etc.) must do the same:
 ```

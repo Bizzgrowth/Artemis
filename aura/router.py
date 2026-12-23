@@ -1,4 +1,4 @@
-"""Aura's router: what an utterance means while Aura is busy (or idle).
+"""Artemis's router: what an utterance means while Artemis is busy (or idle).
 
 Two stages:
 - `rules(text, ctx)`: deterministic, < 5 ms. Confirm yes/no, a bare stop word, status, repeat, speech
@@ -6,7 +6,7 @@ Two stages:
 - `llm_route(text, ctx, cfg)`: a small JSON call (deepseek-flash, 1.5 s). On timeout or error it falls back
   to a safe `new_task` (queue if the hands are busy): it never cancels by default.
 
-ctx (dict): busy (bool, tasks running or queued), speaking (Aura sounds), confirm (summary or None),
+ctx (dict): busy (bool, tasks running or queued), speaking (Artemis sounds), confirm (summary or None),
 tasks (list of {id, state, text, hands, last}), hands_owner (task id or None), recent (most recent active id),
 recent_age (s since that task started), recent_acted (bool), recent_source ("voice"|"typed"),
 hint (vocab.hint line: names from this PC that sound like words in the text),
@@ -175,7 +175,7 @@ def rules(text: str, ctx: dict | None = None) -> Decision | None:
 
 
 # ------------------------------------------------------------------ stage 1
-PROMPT = """Eres el router de Aura, asistente de voz de escritorio. Clasifica la frase del usuario mientras Aura \
+PROMPT = """Eres el router de Artemis, asistente de voz de escritorio. Clasifica la frase del usuario mientras Artemis \
 trabaja. Responde SOLO un objeto JSON.
 Intenciones: cancel_all, cancel_one, pause, resume, modify, add_step, new_task, quick_answer, status, chitchat, \
 not_for_aura, repeat, clarify, undo, priority, confirm_yes, confirm_no.
@@ -184,7 +184,7 @@ Reglas:
 cancel_one llevan "target" (id de tarea); si dice "eso" o no nombra nada, la tarea activa más reciente.
 - new_task: algo nuevo e independiente. mode=parallel solo si NO necesita teclado/ratón o toca otra ventana; si \
 no, queue.
-- status: SOLO preguntas sobre lo que Aura está haciendo o sus tareas («¿cómo vas?», «¿qué estás haciendo?»). Preguntas sobre la pantalla, una página o una app («¿qué tenemos aquí?», «¿qué hay en la bandeja?») son new_task.
+- status: SOLO preguntas sobre lo que Artemis está haciendo o sus tareas («¿cómo vas?», «¿qué estás haciendo?»). Preguntas sobre la pantalla, una página o una app («¿qué tenemos aquí?», «¿qué hay en la bandeja?») son new_task.
 - quick_answer: se responde sin tocar el escritorio y solo con lo que ya sabes aquí; pon la respuesta en "reply" \
 (máx 25 palabras). Lo que pida mirar algo (qué pasó, por qué falló una mejora o un encargo, su registro) es new_task. \
 Si «Trabajos de fondo» muestra una mejora en marcha o recién terminada, reply dice que sí la está haciendo; \
@@ -192,21 +192,21 @@ nunca «no me modifico». En modo auto sí se mejora sola cuando nadie le habla.
 - not_for_aura: la frase va dirigida a otra persona (por su nombre o apelativo en cualquier idioma), una orden \
 para alguien de la casa en el mundo físico («trae el agua»), charla entre personas, la tele, vídeos, frases sin \
 sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas de la casa».
-- Si la frase contesta o sigue a lo último que dijo Aura («Aura dijo»), es para ella: no es not_for_aura.
+- Si la frase contesta o sigue a lo último que dijo Artemis («Artemis dijo»), es para ella: no es not_for_aura.
 - Si una tarea está en curso (running) y la frase habla de ELLA: él repite o aclara su orden («sí, te estoy \
 diciendo, crea…»), la corrige, se queja de cómo la hace o pregunta por lo que está haciendo («¿le escribiste en \
 vez de hacerlo tú?») -> modify con target esa tarea y "text" la instrucción completa corregida. Si se queja o \
-pregunta qué hace SIN dar una orden nueva («¿por qué te metes ahí?», «¿qué haces?»), además "parar":true: Aura \
+pregunta qué hace SIN dar una orden nueva («¿por qué te metes ahí?», «¿qué haces?»), además "parar":true: Artemis \
 se detiene y le contesta. Nunca new_task \
 en cola detrás de ella: sería la misma tarea dos veces y él oiría «después de esto lo hago».
 - Si la frase cambia o repite un paso del MISMO objetivo que la tarea running (misma página, app o trámite: \
 «olvídalo, revisa otra vez el correo», «el código ya lo pego yo») -> modify de esa tarea, no una nueva en cola. Un \
 trozo suelto que por sí solo no pide nada («la ventana») -> modify si completa la orden; si no, not_for_aura.
-- Una queja o corrección sobre lo que Aura hizo o dejó a medias, sin tarea en curso («no lo aceptaste», «te \
-salió otro aviso», «no seleccionas bien») es para ella: new_task que lo arregla, nunca not_for_aura. Si Aura dijo \
+- Una queja o corrección sobre lo que Artemis hizo o dejó a medias, sin tarea en curso («no lo aceptaste», «te \
+salió otro aviso», «no seleccionas bien») es para ella: new_task que lo arregla, nunca not_for_aura. Si Artemis dijo \
 que falta algo y él insiste, confirma o repite la orden («que sí», «te estoy diciendo que…»), new_task que lo \
 termina: nunca clarify ni quick_answer.
-- speech_ctl: cómo habla Aura (más alto, más despacio) o que se calle. «No digas nada», «quédate callada \
+- speech_ctl: cómo habla Artemis (más alto, más despacio) o que se calle. «No digas nada», «quédate callada \
 mientras comparto pantalla» -> speech_ctl con "callada":true: no habla hasta que él la vuelva a nombrar.
 - Si hay confirmación pendiente: sí -> confirm_yes, no -> confirm_no; si es ambiguo, confirm_no.
 - Si dudas entre cancelar y otra cosa, NO canceles: usa clarify con una pregunta corta en "reply".
@@ -230,16 +230,16 @@ def build_user(text: str, ctx: dict) -> str:
     return ((f"Personas de la casa: {', '.join(pers)}\n" if pers else "") + f"Estado: hablando={'sí' if ctx.get('speaking') else 'no'}; "
             f"confirmación_pendiente={json.dumps(ctx.get('confirm') or None, ensure_ascii=False)}\n"
             f"Tareas (id|estado|manos|objetivo|último paso):\n{_table(ctx)}\n"
-            + (f"Aura dijo hace {int(ctx.get('since_said') or 0)} s: {json.dumps(ctx['last_said'][:200], ensure_ascii=False)}\n"
+            + (f"Artemis dijo hace {int(ctx.get('since_said') or 0)} s: {json.dumps(ctx['last_said'][:200], ensure_ascii=False)}\n"
                if ctx.get("last_said") else "")
-            + (f"Trabajos de fondo de Aura (mejoras de su código, encargos): {ctx['fondo']}\n" if ctx.get("fondo") else "")
-            + (f"Él está en una llamada (el micrófono también lo usa {ctx['llamada']}): lo que dice sin nombrar a Aura "
+            + (f"Trabajos de fondo de Artemis (mejoras de su código, encargos): {ctx['fondo']}\n" if ctx.get("fondo") else "")
+            + (f"Él está en una llamada (el micrófono también lo usa {ctx['llamada']}): lo que dice sin nombrar a Artemis "
                "suele ser para las personas de la llamada (explica, comenta, pide a otros): not_for_aura salvo que "
-               "conteste a Aura o le pida algo claramente a ella. Nunca escribas ni hables por él en la llamada sin que "
+               "conteste a Artemis o le pida algo claramente a ella. Nunca escribas ni hables por él en la llamada sin que "
                "lo pida.\n" if ctx.get("llamada") else "")
             +
             f"Frase: {json.dumps(text, ensure_ascii=False)}"
-            + ("\nLa dijo sin nombrar a Aura y un rato después de que ella hablara: solo es para ella si continúa eso o "
+            + ("\nLa dijo sin nombrar a Artemis y un rato después de que ella hablara: solo es para ella si continúa eso o "
                "le pide algo relacionado; si puede ser charla, una llamada, la tele o un vídeo, not_for_aura."
                if ctx.get("sin_nombre") else "")
             + (f"\n{ctx['hint']}" if ctx.get("hint") else ""))

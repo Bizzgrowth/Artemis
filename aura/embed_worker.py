@@ -1,4 +1,4 @@
-"""Aura's local embeddings: multilingual-e5-small (int8 ONNX), no API, no cost.
+"""Artemis's local embeddings: multilingual-e5-small (int8 ONNX), no API, no cost.
 
 Run by memory.py with the venv's Python (it has onnxruntime + numpy): `embed_worker.py [model_dir]`.
 The tokenizer (XLM-R SentencePiece Unigram) is implemented here in pure Python from tokenizer.json,

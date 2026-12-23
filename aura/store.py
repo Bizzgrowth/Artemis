@@ -1,4 +1,4 @@
-"""Aura's event store: every event in one SQLite database (WAL + FTS5), never compacted, never deleted.
+"""Artemis's event store: every event in one SQLite database (WAL + FTS5), never compacted, never deleted.
 
 ~/.local/share/aura/aura.db (AURA_DB overrides). Stdlib only: runs under /usr/bin/python3 (the GUI).
 
@@ -141,7 +141,7 @@ MIGRATIONS: list[str] = [
                cost, substr(result, 1, 120) AS result
         FROM tasks;
     """,
-    # 2: background coding jobs share the improvements table: job = mejora (Aura's own code) | encargo (any folder)
+    # 2: background coding jobs share the improvements table: job = mejora (Artemis's own code) | encargo (any folder)
     """
     ALTER TABLE improvements ADD COLUMN job TEXT DEFAULT 'mejora';
     ALTER TABLE improvements ADD COLUMN cwd TEXT;
@@ -180,11 +180,11 @@ add_secrets(v for k, v in os.environ.items() if _SECRET_KEYS.search(k))
 
 
 CODE_MASK = "••••••"
-_codes: dict[str, float] = {}  # one-time codes Aura read from the mail (conectores codigo) -> when
+_codes: dict[str, float] = {}  # one-time codes Artemis read from the mail (conectores codigo) -> when
 
 
 def add_codes(values) -> None:
-    """One-time verification codes Aura read from the mail to type them herself: never stored, logged, remembered
+    """One-time verification codes Artemis read from the mail to type them herself: never stored, logged, remembered
     or shown; «••••••» instead (redact, clean, mask_codes). Kept for the life of the process (the newest 50)."""
     for v in values or ():
         v = str(v or "").strip()

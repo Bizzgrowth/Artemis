@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
-  <title>Aura · la asistente de voz que maneja tu computadora por ti</title>
+  <title>Artemis · la asistente de voz que maneja tu computadora por ti</title>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#F8FCFF"/>
@@ -53,7 +53,7 @@
 
   <!-- wordmark -->
   <g font-family="'Inter', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-    <text x="410" y="168" font-size="112" font-weight="700" fill="#0E4C86" letter-spacing="-2">Aura</text>
+    <text x="410" y="168" font-size="112" font-weight="700" fill="#0E4C86" letter-spacing="-2">Artemis</text>
     <text x="414" y="222" font-size="30" font-weight="500" fill="#1F6FB8">La asistente de voz que maneja tu computadora por ti.</text>
     <text x="414" y="262" font-size="20" fill="#4E7DA6">Le hablas como a una persona · ella escucha, entiende y lo hace.</text>
     <text x="1196" y="52" font-size="16" font-weight="600" fill="#5B8DB8" text-anchor="end" letter-spacing="1.5">UN PRODUCTO DE BIZZGROWTH</text>

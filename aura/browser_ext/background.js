@@ -1,4 +1,4 @@
-// Aura browser bridge: background (service worker on Chromium, event page on Firefox). One source for every browser:
+// Artemis browser bridge: background (service worker on Chromium, event page on Firefox). One source for every browser:
 // aura/browser_build.py makes dist/chromium and dist/firefox from these files.
 // Native host <-> commands. No debugger, no eval of model code.
 const B = (typeof browser !== "undefined" && browser.runtime) ? browser : chrome;  // browser.* / chrome.* shim
@@ -38,7 +38,7 @@ const ICONS = off => Object.fromEntries([16, 32, 48, 128].map(n => [n, "icons/" 
 function paint() {
   try {
     B.action.setIcon({ path: ICONS(!st.aura) });
-    B.action.setTitle({ title: st.aura ? "Aura navegador: conectada a Aura" : "Aura navegador: Aura no está abierta" });
+    B.action.setTitle({ title: st.aura ? "Artemis navegador: conectada a Artemis" : "Artemis navegador: Artemis no está abierta" });
   } catch (e) { /* no action API */ }
 }
 B.runtime.onMessage.addListener((m, sender, send) => {
@@ -59,7 +59,7 @@ async function onMsg(m) {
   let out;
   try {
     const data = await run(m.cmd, m.args || {}), tid = data && !Array.isArray(data) ? (data.tab === undefined ? data.id : data.tab) : undefined;
-    if (tid !== undefined && data.inc === undefined) data.inc = !!((await B.tabs.get(Number(tid)).catch(() => null)) || {}).incognito;  // Aura keeps nothing of a private tab
+    if (tid !== undefined && data.inc === undefined) data.inc = !!((await B.tabs.get(Number(tid)).catch(() => null)) || {}).incognito;  // Artemis keeps nothing of a private tab
     out = { id: m.id, ok: true, data };
   }
   catch (e) { out = { id: m.id, ok: false, error: String((e && e.message) || e) }; }
@@ -412,7 +412,7 @@ const sameUrl = (a, b) => { try { const x = new URL(a), y = new URL(b); return x
 // ---- never answer before the page is ready: status complete + DOM quiet (content.js settle), at most 7 s
 const navAt = {};  // tabId -> last time the tab started loading / changed url
 let lately = {};  // the last tab opened {id, url, led, t}: the very same request again (a retry) goes back to it
-const mine = new Set();  // tabs Aura opened (she may reuse those for the same kind of page)
+const mine = new Set();  // tabs Artemis opened (she may reuse those for the same kind of page)
 let made = 0, dlAt = 0;  // last time a tab was created / a download started (by anything)
 try { B.tabs.onCreated.addListener(() => { made = Date.now(); }); } catch (e) { /* ignore */ }
 try { B.downloads.onCreated.addListener(() => { dlAt = Date.now(); }); } catch (e) { /* ignore */ }
@@ -730,7 +730,7 @@ async function run(cmd, a) {
         if (same.length > 1 && want === key) same.sort((x, y) => (host(y.url) === want) - (host(x.url) === want));
         if (same.length) {
           // never take over a tab that shows something else (a search replaced the video he was
-          // watching): its exact page, or a quiet tab on the site's home, or a quiet one Aura opened on that kind of
+          // watching): its exact page, or a quiet tab on the site's home, or a quiet one Artemis opened on that kind of
           // page; otherwise a new tab
           const path = u => { try { return new URL(u).pathname; } catch (e) { return ""; } };
           const free = x => !x.audible && (!specific(x.url) || (mine.has(x.id) && path(x.url) === path(url)));

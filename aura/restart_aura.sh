@@ -1,5 +1,5 @@
 #!/bin/bash
-# Restart Aura.  Now: restart_aura.sh  (the menu icon, and Aura herself once nobody is talking)
+# Restart Artemis.  Now: restart_aura.sh  (the menu icon, and Artemis herself once nobody is talking)
 #   restart_aura.sh --cuando-libre ["what she says when she is back"]  (Claude Code, after changing her code): she
 #   restarts herself when it cuts nobody off. Ends 0 = restarted, 3 = still talking: it will happen on its own.
 cd "$(dirname "$0")/.." || exit 1
@@ -10,7 +10,7 @@ if [ "${1:-}" = "--cuando-libre" ]; then
         /usr/bin/python3 -c 'import sys; sys.path.insert(0, "aura"); import reinicio; reinicio.pedir("claude-code", sys.argv[1])' "${2:-}"
         for _ in $(seq 1 "${ESPERA:-90}"); do
             nueva=$(pgrep -f "^/usr/bin/python3 -X faulthandler aura/aura_app" | head -1)
-            [ -n "$nueva" ] && [ "$nueva" != "$vieja" ] && { echo "Aura reiniciada."; exit 0; }
+            [ -n "$nueva" ] && [ "$nueva" != "$vieja" ] && { echo "Artemis reiniciada."; exit 0; }
             sleep 1
         done
         echo "Está hablando o trabajando: se reiniciará sola en cuanto quede libre."; exit 3
@@ -26,4 +26,4 @@ mkdir -p "$LOGDIR"
 for i in 2 1; do [ -f "$LOGDIR/gui.log.$i" ] && mv -f "$LOGDIR/gui.log.$i" "$LOGDIR/gui.log.$((i + 1))"; done
 [ -s "$LOGDIR/gui.log" ] && mv -f "$LOGDIR/gui.log" "$LOGDIR/gui.log.1"
 setsid bash aura/aura_supervisor.sh > /dev/null 2>&1 < /dev/null &  # restarts her after a crash
-echo "Aura reiniciada."
+echo "Artemis reiniciada."
