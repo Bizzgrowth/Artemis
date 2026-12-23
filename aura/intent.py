@@ -17,7 +17,7 @@ Names of people in the house are NEVER in code: settings (ui.json "personas") or
 Speed: one embedding (~10 ms) + the head (< 1 ms). Embeddings of recent texts are cached, so asking again about the
 same utterance (merge check, addressing check) is free.
 
-Kept on purpose (not language lists): AURA_NAMES, the name she answers to (a proper noun, like the wake word);
+Kept on purpose (not language lists): nombre.py, the name she answers to (a proper noun);
 output templates for the local time/date answers (generation, in the language the user spoke).
 """
 
@@ -43,6 +43,7 @@ except Exception:  # noqa: BLE001
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import idioma  # noqa: E402
+import nombre  # noqa: E402
 
 EXAMPLES = Path(os.environ.get("AURA_INTENT_EXAMPLES", HERE / "intent_examples.jsonl"))
 LANG_EXAMPLES = HERE / "idioma_ejemplos.jsonl"
@@ -51,7 +52,6 @@ MODEL_DIR = Path(os.environ.get("AURA_EMBED_DIR", Path.home() / ".local/share/au
 CONFIG_DIR = Path(os.environ.get("AURA_CONFIG_DIR", Path.home() / ".config/aura"))
 PREFIX = "query: "
 VERSION = "intent-v1"
-AURA_NAMES = ("aura", "ura")  # her own name (STT often drops the "a")
 
 LABELS = ("cancel_all", "cancel_one", "pause", "resume", "modify", "add_step", "new_task", "time_q", "date_q",
           "status", "thanks", "praise", "ack", "not_for_aura", "repeat", "speech_hush", "speech_louder",
@@ -149,8 +149,7 @@ def features(text: str, ctx: dict, names: list[str]):
         b[3] = 1.0
     else:
         b[sum(since >= e for e in SINCE_EDGES)] = 1.0
-    toks = _tokens(text)
-    named = float(any(t in AURA_NAMES for t in toks))
+    named = float(nombre.es_ella(text))
     called, mention = persona_hits(text, names)
     n = len(text.split())
     shape = [named, float(called), float(mention), float("?" in text or "¿" in text),
@@ -582,7 +581,7 @@ def date_reply(lang: str = "es") -> str:
 
 def _threshold(label: str, r: Result, ctx: dict, text: str) -> float:
     th = THRESHOLD.get(label, DEFAULT_THRESHOLD)
-    if label == "not_for_aura" and any(t in AURA_NAMES for t in _tokens(text)):
+    if label == "not_for_aura" and nombre.es_ella(text):
         th = 0.95  # she was called by name: only a very clear case is ignored
     return th
 

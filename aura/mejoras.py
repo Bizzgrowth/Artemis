@@ -1723,7 +1723,7 @@ def about_aura(text: str) -> bool:
         distinct = [x for x in stems if "_" in x or x in ("mejoras", "rutinas", "popover", "companion", "hud", "tts",
                                                           "overlay", "vocab")]
         _AURA_RX.append(re.compile(
-            r"(?i)\baura\b|\baura_\w+|\btu (propio )?c[oó]digo|\b(sus|tus) (m[oó]dulos|archivos|herramientas)|"
+            r"(?i)\b(aura|artemis)\b|\baura_\w+|\btu (propio )?c[oó]digo|\b(sus|tus) (m[oó]dulos|archivos|herramientas)|"
             r"\baura\b|\b(la )?voz\b|\bo[ií]do\b|\b(" + "|".join(map(re.escape, stems)) + r")\.py\b"
             + (r"|\b(" + "|".join(map(re.escape, distinct)) + r")\b" if distinct else "")))
     return bool(_AURA_RX[0].search(text or ""))
@@ -3418,8 +3418,23 @@ def active_rows() -> list[dict]:
 
 # ------------------------------------------------------------------ deciding when to improve (no LLM)
 
-RX_EXPLICIT = re.compile(r"\b(mej[oó]rate|arr[eé]glate|arregla tu c[oó]digo|aprende a|deber[ií]as (?:poder|saber)|"
-                         r"no sabes (?:hacer|c[oó]mo)|mejora (?:eso|esto|tu)|automej[oó]r)", re.I)
+# An order or a wish, never the bare word «automejora»: talking about it is not asking for it (of the 8 times he had said
+# it so far one was a request, and three of the others cost a job).
+RX_EXPLICIT = re.compile(
+    r"\b(?:(?:auto[\s-]?)?mej[oó]rate|arr[eé]glate|arregla tu c[oó]digo|aprende a|deber[ií]as (?:poder|saber)|"
+    r"no sabes (?:hacer|c[oó]mo)|mejora (?:eso|esto|tu)|"
+    r"(?<!no )(?<!sin )(?:haz(?:te|me)?|inicia|empieza|lanza|m[aá]ndate(?: a)?|ponte a|(?:quiero|necesito)(?: que)?|"
+    r"(?:quiero|necesito|puedas|ponte a) hacer(?:te)?)\s+(?:(?:te|tu|tus|una|la|las|otra|hagas|hacerte)\s+){0,2}"
+    r"auto[\s-]?mejor(?:a|as|ar|arte|es)\b)", re.I)
+
+
+def _ya_atendido(r: dict, margen: float = 180) -> bool:
+    """She already sent that request to be done when he said it (tool `mejora` or `encargo`): not paid for twice."""
+    return bool(store.query("SELECT 1 FROM events WHERE kind = 'tool' AND ts BETWEEN ? AND ? AND "
+                            "json_extract(data, '$.name') IN ('mejora', 'encargo') AND json_extract(data, '$.ok') = 1 AND "
+                            "(json_extract(data, '$.args.accion') LIKE 'inic%' OR json_extract(data, '$.args.accion') LIKE "
+                            "'empez%' OR json_extract(data, '$.args.accion') LIKE 'decir%') LIMIT 1",
+                            (r["ts"], r["ts"] + margen)))
 
 
 def _fmt_ev(r: dict) -> str:
@@ -3456,7 +3471,7 @@ def evidence(hours: float = 24, limit: int = 12) -> str:
 def _code_running_since() -> float:
     """When Artemis first started with the code there is now; inf if it changed and she has not restarted. What failed or
     he corrected before that was other code: if it is still broken it happens again, and a paid job does not go to
-    something already fixed (m12, 20/12: five failures of 22:36 that two versions had fixed since; m13: a day of
+    something already fixed (five failures of 22:36 that two versions had fixed since; m13: a day of
     corrections, all said to older code)."""
     changed = 0.0
     for p in (*CODE.glob("*.py"), *CODE.glob("browser_ext/*.js")):
@@ -3496,7 +3511,8 @@ def should_improve(hours: float = 24, now: float | None = None) -> dict | None:
     for r in store.query("SELECT id, ts, kind, task, text, data FROM events WHERE kind = 'utterance' AND ts >= ? "
                          "ORDER BY id DESC LIMIT 200", (since,)):
         if r.get("text") and RX_EXPLICIT.search(r["text"]):
-            cands.append((0, f"pedido:{r['id']}", f"el usuario lo pidió: «{r['text'][:100]}»", [r]))
+            if not _ya_atendido(r):
+                cands.append((0, f"pedido:{r['id']}", f"el usuario lo pidió: «{r['text'][:100]}»", [r]))
             break
     since = max(since, _code_running_since())  # from here on, only what happened with the code there is now
     # 2. the same tool failing for the same target >= 2 times (and not working since)

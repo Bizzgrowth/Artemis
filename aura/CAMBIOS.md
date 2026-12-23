@@ -1,9 +1,29 @@
-# Cambios de Aura
+# Cambios de Artemis
 
-Lo que cambió en Aura, lo más reciente arriba. Aura lo lee con su herramienta `novedades` para saber qué
+Lo que cambió en Artemis (hasta la 1.11 se llamó Aura), lo más reciente arriba. Ella lo lee con su herramienta `novedades` para saber qué
 puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). Quien cambie el código
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
+
+## 2.2.0 · 2026-12-23
+- [nombre] Me llamo Artemis. Me reconozco por cómo suena («arte mis», «Artemiss»), en cualquier idioma, y ya no confundo mi nombre con «ahora» o «Laura». Si dices «Aura» también contesto.
+- [oído] Ves tus palabras mientras hablas y el texto está listo casi al callarte, también en frases largas. Usa el reconocimiento de Google Chrome, gratis; se apaga en Ajustes («Escribir en vivo lo que digo»).
+- [oído] Sin ese dictado, una frase larga ya no se transcribe entera en cada pausa: sale antes y sin perder trozos.
+- [oído] «Claude» ya no se me convierte en «Cloud», ni un «hola, sí» en el nombre de alguien.
+- [conversación] Si preguntas algo mientras te contesto, no corto la respuesta anterior: oyes las dos. Y contesto a lo que me comentas sin decir mi nombre justo después de hablar.
+- [ventanas] «Vamos a la terminal», «llévame al navegador» o «no lo estoy viendo» te la ponen delante, también si pides algo más en la misma frase.
+- [gmail] Mando a la papelera todos los correos de una búsqueda de una vez (hasta 5000) y puedo recuperarlos.
+- [voz] Si estoy callada sé decirte por qué: lectura apagada, altavoz silenciado o sin saldo.
+- [navegador] Escribo las frases de una vez, como un teclado de móvil: en una línea de comandos web ya no se me parte la orden en cada espacio.
+- [navegador] Veo lo que la página me contesta (errores, avisos, la respuesta de una consola) sin tener que volver a leerla entera.
+- [navegador] Puedo escribir en una página el contenido de un archivo, entero o línea a línea con Enter (`navegador escribir`, `archivo=`). Claves y secretos, nunca.
+- [guías] Aprendo a usar una app concreta con una guía: un texto en `~/.local/share/aura/guias/` cuya primera línea dice `cuando: Nombre de la app`. La leo solo cuando trabajo en esa app.
+- [privacidad] El menú dice la verdad de tu voz: a Google con el dictado en vivo, a Gemini, o solo en este ordenador.
+- [mejoras] Si comentas algo de mis automejoras («me parece increíble verlas») ya no lo tomo por un pedido ni gasto una mejora en ello; solo si me lo pides («automejórate», «haz una automejora de…»), y una sola vez.
+- [conversación] Si me comentas algo sin pedirme nada, te contesto en vez de quedarme callada, también si no dices mi nombre y sigues la charla. En una llamada sigo en silencio.
+- [conversación] Con varias peticiones abiertas a la vez ya no se pierden ni se mezclan los bloques: cada respuesta queda entera en la suya (también la que no llego a decir en voz alta), lo que cancelas en cola se recuerda, y tras reiniciarme no entran en la charla las mejoras ni lo que no era para mí.
+- [sonido] «Pausa el vídeo de YouTube» mientras ves otro vídeo pausa el de YouTube y no el que tienes delante.
+- [sonido] Puedes decir qué es en vez de su título: «silencia la reunión», «calla la llamada», «pausa la música» (si suenan varias, todas), en cualquier idioma.
 
 ## 2.1.0 · 2026-12-22
 - [mensajes] En WhatsApp y otros chats veo de quién es el chat abierto antes de escribir, y cada mensaje sale una sola vez aunque la página vaya lenta. «Envía 10 mensajes» tarda la mitad.

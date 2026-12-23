@@ -340,6 +340,8 @@
     if (c.dlg) L.push(c.dlg);
     L.push(...c.ctl, ...c.notes);
     if (c.segs.length) L.push("TEXTO: " + cut(c.segs.join(" "), c.room));
+    const reg = lineas(), l = reg.length ? cola(reg, 350) : "";  // the end of its log: what it answered last
+    if (l && !c.segs.join(" ").includes(l.slice(0, 40))) L.push("La página dijo: «" + l + "»");
     for (const ln of c.ctl) shown.set(num(ln), ln);
     said = new Set(c.segs); lastDlg = c.dlg;
     return { text: L.join("\n"), full: true, frames: c.frames };
@@ -514,11 +516,39 @@
     }
     return seen;
   }
+  // what the page itself announces (an error, «saved», the answer of a command line): the places it marks for that
+  const VOZ = "[role=log],[role=alert],[role=status],output,[aria-live=polite],[aria-live=assertive]";
+  const lineas = () => {
+    const l = [];
+    for (const e of document.querySelectorAll(VOZ)) if (!e.parentElement?.closest(VOZ) && isVisible(e)) for (const s of (e.innerText || "").slice(-3000).split("\n")) { const t = norm(s); if (t.length > 2) l.push(t); }
+    return l;
+  };
+  const cola = (n, max) => {  // the last ones that fit; a long one by its beginning («{"added":21…», «error: …»)
+    let s = cut(n.pop() || "", max);
+    while (n.length && max - s.length > 40) s = cut(n.pop(), max - s.length) + " / " + s;
+    return s;
+  };
+  // what was written there since the action, the same line again too (the same command gives the same answer); a counter
+  // or a clock that goes on is not an announcement
+  function dice(w) {
+    const n = [];
+    for (const [t, nuevo] of w.dicho) if (/\p{L}{2}/u.test(t) && (nuevo || !w.antes.has(t.replace(/\d+/g, "#"))) && n[n.length - 1] !== t) n.push(t);
+    return cola(n, 260);
+  }
   function watch() {
     if (cur) cur.obs.disconnect();
-    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), busy: loading() };
+    const w = cur = { last: Date.now(), muts: 0, t0: Date.now(), busy: loading(), antes: new Set(lineas().map(t => t.replace(/\d+/g, "#"))), dicho: [] };
     w.obs = new MutationObserver(ml => {
-      for (const m of ml) if (m.type !== "attributes" || m.target.matches?.(DLG) || m.attributeName === "open") { w.last = Date.now(); w.muts++; return; }
+      let vivo = false;
+      for (const m of ml) {
+        if (m.type !== "attributes" || m.target.matches?.(DLG) || m.attributeName === "open") vivo = true;
+        if (m.type === "attributes" || w.dicho.length > 400) continue;
+        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement, voz = el && el.closest(VOZ);
+        const dentro = n => n.nodeType === 1 && !voz ? [...(n.matches(VOZ) ? [n] : n.querySelectorAll(VOZ))] : voz ? [n] : [];
+        if (m.type === "characterData") { if (voz) w.dicho.push([norm(m.target.data), false]); }
+        else for (const n of m.addedNodes) for (const e of dentro(n)) for (const s of (e.innerText ?? e.data ?? "").split("\n")) if (norm(s).length > 2) w.dicho.push([norm(s), e.nodeType === 1]);
+      }
+      if (vivo) { w.last = Date.now(); w.muts++; }
     });
     for (const rt of roots().slice(0, 80)) w.obs.observe(rt, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", "aria-modal", "hidden"] });
     return w;
@@ -540,7 +570,7 @@
           (a.loose && quiet >= 500 && now - w.t0 >= 600 && document.readyState !== "loading") || now - w.t0 >= a.max) {
           fin = true; w.obs.disconnect(); if (cur === w) cur = null;
           const dl = openDialogs();
-          res({ dialog: dl.length ? dlgTitle(dl[dl.length - 1]) || "si" : "", muts: w.muts });
+          res({ dialog: dl.length ? dlgTitle(dl[dl.length - 1]) || "si" : "", muts: w.muts, aviso: w.muts ? dice(w) : "" });
         }
       };
       (async () => { while (!fin) { await sleep(30); mira(); } })();
@@ -692,10 +722,16 @@
       el.dispatchEvent(inputEv("input", null, "deleteContentBackward"));
     }
     const plain = /^(text|search|email|url|tel|password|number|)$/.test((el.type || "").toLowerCase()) || el.tagName === "TEXTAREA";
-    if (!plain || txt.length > 150) {  // long text or special types: one insertion
+    // several words, long text or special types: one insertion between two nameless keys, as a phone keyboard or a
+    // dictation does. Key by key, a field where Space means something (a command line: Space = Enter) ran each word on
+    // its own (40 minutes trying to draw in a CAD), and pages that take the keys themselves sent them elsewhere
+    if (!plain || txt.length > 150 || /\s/.test(txt.trim())) {
+      const k = t => el.dispatchEvent(new KeyboardEvent(t, { bubbles: true, cancelable: true, composed: true, key: "Unidentified", keyCode: 229, which: 229 }));
+      k("keydown");
       el.dispatchEvent(inputEv("beforeinput", txt, "insertText", true));
-      setValue(el, txt);
+      setValue(el, txt); caret(el);
       el.dispatchEvent(inputEv("input", txt, "insertText"));
+      k("keyup");
       return;
     }
     for (const ch of txt) {

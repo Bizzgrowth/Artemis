@@ -28,7 +28,7 @@ from pathlib import Path
 
 # GTK's own accessibility bridge (atk-bridge) drives libatspi on the GTK thread, while Artemis's AT-SPI reader
 # (system_tools, its own thread and main context) drives the same library: two threads in one non-thread-safe
-# library -> heap corruption ("corrupted double-linked list", segfaults in Gtk.main, 20/12).
+# library -> heap corruption ("corrupted double-linked list", segfaults in Gtk.main).
 # Artemis reads OTHER apps' accessibility; her own windows do not need to export theirs.
 os.environ["NO_AT_BRIDGE"] = "1"
 
@@ -91,6 +91,7 @@ except Exception:  # noqa: BLE001
     mic_chain = None
 import voice  # noqa: E402
 import llamada  # noqa: E402
+import nombre  # noqa: E402
 
 try:  # the HUD (frente HUD): optional, Artemis works without it
     import hud as hud_mod
@@ -137,6 +138,7 @@ DEFAULTS = {
     "mejora_silencio_min": 15,  # no self-improvement starts or is proposed until he has not talked to her this
     #                             long (UI: Ajustes, 0–120 min)
     "escape_para": True,  # Escape twice (three times in a terminal) stops everything she is doing; Ajustes
+    "dictado_vivo": True,  # his words on screen as he says them (dictado.py), only while he talks with her
     "solo_nombre": True,  # idle, only her name wakes her (no name-less «orders» from the room); Ajustes
     "pasos_max": 30,  # steps a task that acts may chain before it stops and says what is left (Ajustes)
     "capturas_max": 20,  # paid screenshots (ver_pantalla) per task; 0 = no limit (Ajustes)
@@ -222,7 +224,7 @@ def speech_blocks(text: str, one: int = ONE_BLOCK, first_min: int = FIRST_MIN) -
 # Why an utterance went to Artemis (utterance event "why"). Only these open/extend the follow-up window when she
 # answers: a name-less match of this PC's vocabulary (a video saying its own title) never starts a conversation.
 # "conversation" is NOT here: an answer to something said inside the window must not reopen it, or background talk
-# chains forever (20/12: «a desayunar» -> «Que aproveches», «Ayer leí ese artículo» -> «¿Y qué te
+# chains forever («a desayunar» -> «Que aproveches», «Ayer leí ese artículo» -> «¿Y qué te
 # pareció?»...). One follow-up after a named request, then her name again — like Alexa/Siri.
 # «conversation» (a follow-up inside the window) and «named_like» re-open it too: the chain goes on as long as he keeps
 # answering in time («¿puedes abrirlo?» worked, her answer to it opened nothing, and «¿sabes manejar la
@@ -231,8 +233,10 @@ FOLLOWUP_WHYS = {"named", "named_like", "conversation", "one_shot", "mic_closed"
                  "command", "merge", "typed", "sigue", "duda"}
 SIGUE_SI = 0.92  # a name-less line shortly after the window: this sure that it goes on with the conversation = hers
 SIGUE_SI_RUIDO = 0.97  # the same with a player sounding or other people talking (then nobody else is asked)
-# what a doubtful line may start; a chat reply, a question back or a pause would be answering the room
+# what a doubtful line may start; a question back or a pause would be answering the room, and a chat reply too unless
+# it probably goes on with the conversation (SIGUE_CHARLA)
 SIGUE_INTENTS = {"new_task", "modify", "add_step", "quick_answer", "undo", "status", "repeat"}
+SIGUE_CHARLA = 0.6  # «¿sabes qué me pareció gracioso?…» (p=0.68) got silence
 SIGUE_ORDEN = 0.02  # another subject, but said to an assistant this surely (P of «not for her»): the router decides, too
 SIGUE_DUDA = 0.15  # between this and SIGUE_SI the router (one small cheap call) decides; below, not for her
 # Her answer says the speech was not for her (a video, the TV, people talking): dropped silently, no voice.
@@ -242,6 +246,13 @@ NOT_FOR_ME = re.compile(
     r"(?:para\s+m[ií]|dirigid[oa]\s+a\s+m[ií])|\bno\s+(?:era|es)\s+una\s+petici[oó]n", re.I)
 
 
+def _duda_vale(dec, p: float) -> bool:
+    """The router's decision about a line that may not be for her (p: that it goes on with the conversation)."""
+    if dec.intent == "chitchat":
+        return p >= SIGUE_CHARLA and bool(dec.reply)
+    return dec.intent in SIGUE_INTENTS and (dec.source != "fallback" or p >= 0.7)
+
+
 def vocab_guard(cloud: str, local: str, vocab: str) -> str:
     """The cloud transcriber gets this PC's names as a hint and sometimes swaps a heard word for one of them
     (a name he said came back as a name from the hint list). Where the local transcript, aligned word by word,
@@ -249,9 +260,13 @@ def vocab_guard(cloud: str, local: str, vocab: str) -> str:
     if not cloud or not local or not vocab:
         return cloud
     import difflib
-    # her own name is never undone: the hint is right there (20/12 cloud «Hola Artemis» became the local
+    try:
+        import vocab as vocab_mod
+    except ImportError:
+        vocab_mod = None
+    # her own name is never undone: the hint is right there (cloud «Hola Artemis» became the local
     # «Hola Laura» and he was ignored)
-    names = {w for n in vocab.lower().split(",") for w in re.findall(r"\w{3,}", n)} - {"aura"}
+    names = {w for n in vocab.lower().split(",") for w in re.findall(r"\w{3,}", n)} - {nombre.NOMBRE.lower(), *nombre.ANTES}
     cw = cloud.split()
     key = lambda w: re.sub(r"\W+", "", w.lower())  # noqa: E731
     ck, lk = [key(w) for w in cw], [key(w) for w in local.split()]
@@ -259,11 +274,17 @@ def vocab_guard(cloud: str, local: str, vocab: str) -> str:
     out = list(cw)
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ck, lk, autojunk=False).get_opcodes():
         if op == "replace" and i2 - i1 == j2 - j1 and any(k in names for k in ck[i1:i2]) \
-                and not any(k in names for k in lk[j1:j2]):
+                and not any(k in names for k in lk[j1:j2]) \
+                and not (vocab_mod and vocab_mod.similarity(" ".join(ck[i1:i2]), " ".join(lk[j1:j2])) >= 0.6):
+            # (two spellings of one sound, «Claude» / «Cloud»: the name is the right one)
             for n in range(i2 - i1):
                 tail = re.search(r"\W*$", cw[i1 + n]).group(0)
                 out[i1 + n] = re.sub(r"\W+$", "", lw[j1 + n]) + tail
-    return " ".join(out)
+        elif op == "replace" and i2 - i1 != j2 - j1 and all(k in names for k in ck[i1:i2]) \
+                and not any(k in names for k in lk[j1:j2]) \
+                and not (vocab_mod and vocab_mod.similarity(" ".join(ck[i1:i2]), " ".join(lk[j1:j2])) >= 0.6):
+            out[i1:i2] = [" ".join(lw[j1:j2])] + [""] * (i2 - i1 - 1)  # a name of the hint for «Hola, sí.»
+    return " ".join(x for x in out if x)
 
 
 def spoken_target(summary: str) -> str:
@@ -296,8 +317,8 @@ def spoken_target(summary: str) -> str:
 def _solo_mencion(text: str) -> bool:
     """Her name in the middle of a sentence («luego, lo de la Artemis»): he talks ABOUT her, he is not calling her. A
     call puts it first or last («Artemis, …», «…, Artemis»)."""
-    w = re.sub(r"[^\wáéíóúñü ]", " ", (text or "").lower()).split()
-    at = [i for i, x in enumerate(w) if x in ("aura", "ura")]
+    w = re.sub(r"[^\wáéíóúñü ]", " ", nombre.al_oido(text or "").lower()).split()
+    at = [i for i, x in enumerate(w) if x in (nombre.NOMBRE.lower(), *nombre.ANTES)]
     return bool(at) and all(2 < i < len(w) - 2 for i in at)
 
 
@@ -485,6 +506,7 @@ class Ear:
         self.remoto = server
         self._send({"remoto": server})
 
+    dictado = "no"   # live dictation (dictado.py): siempre | conversacion | no
     abierto = False  # the mic is open from the start: what he says while the models load is heard too
 
     @staticmethod
@@ -506,7 +528,7 @@ class Ear:
             import prioridad
             cmd = ["systemd-run", "--user", "--scope", "-q", "--collect", "-p", "CPUWeight=10000",
                    *prioridad.sin_swap(), "--", *cmd]
-        env = dict(self.env, AURA_EAR_ABIERTO="1") if self.abierto else self.env
+        env = dict(self.env, AURA_DICTADO=self.dictado, **({"AURA_EAR_ABIERTO": "1"} if self.abierto else {}))
         try:
             self.proc = subprocess.Popen(
                 cmd, env=env, text=True,
@@ -785,6 +807,7 @@ class App:
         self.settings = load_settings()
         self.aec_module = None
         self.ear = Ear(self.env, self._ear_event)
+        self.ear.dictado = "conversacion" if self.settings.get("dictado_vivo", True) else "no"
         self.stt = self.ear
         self_tools.SETTINGS = self.settings
         engine.desktop.ENV = self.env  # MANOS: keys for ver_pantalla etc.
@@ -1458,7 +1481,7 @@ class App:
 
     VOCAB_ORDER = {"en la barra de tareas": 0, "ventana abierta": 1, "web abierta en una pestaña": 2,
                    "app instalada": 3}
-    VOCAB_PEOPLE = ["Artemis", "Claude Code"]  # + perfil.nombres() and the company (perfil.json: data, not code)
+    VOCAB_PEOPLE = [nombre.NOMBRE, "Claude Code"]  # + perfil.nombres() and the company (perfil.json: data, not code)
 
     # ---------------------------------------------------------------- MICRÓFONO: what the ear hears
     def _mic_settings(self, inner, section, switch) -> None:
@@ -1820,7 +1843,13 @@ class App:
     def _update_sending(self) -> None:
         """What leaves this computer, said as it is."""
         who = VENDORS.get(self.engine.provider()[0], self.engine.provider()[0])
-        self.pop.set_sending(f"Lo que le dices a Artemis se transcribe en la nube y lo entiende {who}. "
+        if self.settings.get("dictado_vivo", True):
+            voz = "Tu voz va a Google mientras hablas con ella"
+        elif self.env.get("GEMINI_API_KEY") and self.env.get("AURA_STT", "gemini") != "local":
+            voz = "Lo que le dices se transcribe en Gemini"
+        else:
+            voz = "Tu voz se transcribe en este equipo"
+        self.pop.set_sending(f"{voz} y lo que pides lo entiende {who}. "
                              "Tu pantalla solo se mira si hace falta; el resto se queda en este equipo.")
 
     def open_vault(self) -> bool:
@@ -1922,7 +1951,14 @@ class App:
         self._cintillo_settings(inner, section, label)
         self._engine_voice_settings(inner, section, label)
         switch("Micrófono abierto", "open_mic", lambda v: self.set_open_mic(v),
-               "Escucha siempre; tu voz se transcribe aquí")
+               "Escucha siempre, sin pulsar nada")
+        def _dictado(on):
+            self.ear.dictado = "conversacion" if on else "no"
+            self.ear._send({"dictado": self.ear.dictado})
+            GLib.idle_add(lambda: self._update_sending() and False)
+        switch("Escribir en vivo lo que digo", "dictado_vivo", _dictado,
+               "Con el reconocimiento de Google Chrome, gratis: tu voz va a Google mientras hablas con ella, y los primeros "
+               "3 s de lo demás, para saber si la llamas. Apagado, se transcribe aquí y sale más tarde.")
         switch("Solo si empiezo con «Artemis»", "wake_word", lambda v: GLib.idle_add(self._update_live) and None,
                "Opcional, si el ruido o tus conversaciones lanzan tareas.")
         section("BÓVEDA")
@@ -2392,11 +2428,11 @@ class App:
         if m.get("transcribing"):
             self.stt_pending += 1
         if isinstance(m.get("draft"), str) and m["draft"].strip() and "text" not in m \
-                and (self._engaged() or re.search(r"\baura\b", m["draft"], re.I)):
+                and (self._engaged() or self._seguir_open() is not None or voice.names_her(m["draft"])):
             # his words while he talks: his own bubble, live (never over what she is saying). Only when she is
             # listening to him (her name in it, or a conversation / task / question open): house talk and the TV
             # are not shown (the popup was full of other people's words).
-            self.companion.transcript(m["draft"].strip(), live=True)
+            self.companion.transcript(nombre.al_oido(m["draft"].strip()), live=True)
         if isinstance(m.get("draft"), str) and m["draft"].strip() and "text" not in m:
             self._parar_en_vivo(m["draft"].strip())
         if "text" in m and self._lat and "stt" not in self._lat:
@@ -2412,7 +2448,9 @@ class App:
                 sev("utterance", {"text": "", "for_aura": False, "why": "sin palabras", "secs": m.get("secs"),
                                   "stt": m.get("stt")}, f"(sonido sin palabras · {float(m.get('secs') or 0):.1f} s)")
                 self._feed_soon()
-            text = vocab_guard(text, m.get("local") or "", getattr(self, "vocab_names", ""))
+            if m.get("stt") != "dictado":  # it is given no names to swap
+                text = vocab_guard(text, m.get("local") or "", getattr(self, "vocab_names", ""))
+            text = nombre.al_oido(text)  # «arte mis, abre…» is her name: he sees it, and the model reads it, right
             self.engine.oido = engine.otro_oido(text, m.get("local") or "")
             why = self._hallucination(text, m)
             if why:
@@ -2448,9 +2486,9 @@ class App:
         """The cloud transcriber's inventions: it returned words where the local model heard nothing at all
         («aura_app.py», «00:00»). Real speech the local model missed is kept when it has 2+ words."""
         t = (text or "").strip()
-        if not t or m.get("stt") in (None, "local") or m.get("local") is None or (m.get("local") or "").strip():
+        if not t or m.get("stt") in (None, "local", "dictado") or m.get("local") is None or (m.get("local") or "").strip():
             return ""
-        if self.HALLU.match(t) or (" " not in t and not re.fullmatch(r"(?i)a?ura[.!?]*", t)):
+        if self.HALLU.match(t) or (" " not in t and not nombre.es_ella(t)):
             return "alucinación: el modelo local no oyó nada"
         return ""
 
@@ -2595,9 +2633,6 @@ class App:
         if self.settings.get("solo_nombre", True):
             # he wakes her with her name; after that only the follow-up window (followup_s after her voice ends)
             # and a running task listen without it (background talk 2 min later was taken as orders).
-            # «Ahora, …» at the start is how the transcriber often writes «Artemis, …»: an order that starts so counts.
-            if voice.calls_aura(text) or voice.calls_aura(getattr(self, "_heard_local", "") or ""):
-                return "named_like"
             return ""
         if voice.is_command(text):
             return "command"
@@ -2626,7 +2661,7 @@ class App:
 
     @staticmethod
     def _para_asistente(text: str) -> bool:
-        """A new subject right after talking («¿ya sabes manejar el incógnito?», 21/12, lost at p=0.01)."""
+        """A new subject right after talking («¿ya sabes manejar el incógnito?», lost at p=0.01)."""
         try:
             r = intent.classify(text, None, wait=0.15)
         except Exception:  # noqa: BLE001
@@ -2678,10 +2713,11 @@ class App:
         self._feed_pending = False
         items = []
         try:
-            rows = store.query("SELECT ts, kind, text, data FROM events WHERE kind IN ('utterance', 'say') "
+            rows = store.query("SELECT ts, kind, task, text, data FROM events WHERE kind IN ('utterance', 'say') "
                                "AND ts > ? ORDER BY id DESC LIMIT 40", (time.time() - 3600,), fresh=False)
         except Exception:  # noqa: BLE001
             rows = []
+        parts: dict = {}  # task -> its reply whose earlier part is still to come (newest first)
         for r in rows:
             d = r["data"]
             if not isinstance(d, dict):
@@ -2693,17 +2729,28 @@ class App:
             if not text:
                 continue
             if r["kind"] == "say":
-                if items and items[-1]["who"] == "aura" and items[-1].get("_app"):  # one reply said in parts
-                    items[-1]["text"] = text + " " + items[-1]["text"]
-                    items[-1]["_app"] = bool(d.get("append"))
+                # one reply said in parts: joined with the earlier part of ITS task, even with others in between
+                # (never with another task's); without a task, only with the line right next to it
+                key = r.get("task")
+                it = parts.get(key) if key else (items[-1] if items and items[-1].get("_key", 0) is None else None)
+                if it is not None and it["_app"]:
+                    it["text"] = text + " " + it["text"]
+                    it["_app"] = bool(d.get("append"))
                     continue
-                items.append({"who": "aura", "text": text, "at": r["ts"], "_app": bool(d.get("append"))})
+                new = {"who": "aura", "text": text, "at": r["ts"], "_app": bool(d.get("append")), "_key": key}
             elif d.get("for_aura"):
-                items.append({"who": "tu", "text": text, "at": r["ts"]})
+                new = {"who": "tu", "text": text, "at": r["ts"]}
             elif not str(d.get("why") or "").startswith("alucinación"):  # the transcriber's inventions: noise
-                items.append({"who": "omit", "text": text, "at": r["ts"], "why": d.get("why") or ""})
-            if len(items) >= 8:
+                new = {"who": "omit", "text": text, "at": r["ts"], "why": d.get("why") or ""}
+            else:
+                continue
+            if len(items) >= 8:  # full: go on only to complete the replies already in
+                if any(i.get("_app") and i.get("_key") for i in items):
+                    continue
                 break
+            items.append(new)
+            if new.get("_key"):
+                parts[new["_key"]] = new
         try:
             self.pop.set_feed(items)
         except Exception:  # noqa: BLE001
@@ -2762,11 +2809,7 @@ class App:
         words = re.sub(r"[^\wáéíóúñü ]", "", text.lower()).split()
         # her name in either transcript: 20/12 the cloud wrote «Okay, ahora pausa…» where the local model
         # heard «Okay, Artemis, eh, pausa…», and the playing video's gate dropped his order as its dialogue.
-        named = bool(re.search(r"\b(?:aura|ura)\b", text, re.I)
-                     or re.search(r"\baura\b", getattr(self, "_heard_local", "") or "", re.I)
-                     # «Ahora, …» sounds like her name; in a call it is what he tells the others
-                     or (not llamada.en_llamada() and (voice.calls_aura(text)
-                                                       or voice.calls_aura(getattr(self, "_heard_local", "") or ""))))
+        named = voice.names_her(text) or voice.names_her(getattr(self, "_heard_local", "") or "")
         busy = self.engine.busy
         talking = self.voice_out.speaking or self.voice_speaking
         if named:
@@ -2778,7 +2821,7 @@ class App:
             self._callar()
             self._stop_speaking()
             talking = False
-        i = voice.opener_sounds_like_aura(text)
+        i = voice.calls_her(text)
         if i >= 0 and not voice._words(text[i:]) and not self.pending_parts:
             # only her name («Artemis», «Oye Artemis»): answer at once, no model call, and listen (a lone
             # «Artemis» got no answer at all)
@@ -2884,9 +2927,7 @@ class App:
         self.pending_parts = []
         why, self.pending_why = self.pending_why, ""
         if text:
-            strip = getattr(voice, "strip_name", None)
-            text = strip(text) if strip is not None else (
-                re.sub(r"^\s*(?:oye\s+|hola\s+)?a?ura\b[\s,.:;!¡¿?]*", "", text, flags=re.I).strip() or text)
+            text = voice.strip_name(text)
             self.route_and_dispatch(text, source="voice", why=why or "?")
         if self.one_shot:
             # Ctrl+Space with the mic closed: keep it open a moment more, a second piece may follow.
@@ -3067,7 +3108,7 @@ class App:
             dec = router.llm_route(text, ctx, cfg)
             if duda and dec.intent != "not_for_aura":
                 p = float(re.search(r"duda:([\d.]+)", why).group(1))
-                if dec.intent not in SIGUE_INTENTS or (dec.source == "fallback" and p < 0.7):
+                if not _duda_vale(dec, p):
                     dec = router.Decision("not_for_aura", text=text, source=dec.source, extra={"why": "duda"})
             if dec.intent == "not_for_aura" and why == "named" and not (mencion and ctx.get("llamada")):
                 # he said her name (it was cut from the text the router saw): never silence (twice). The
@@ -3142,6 +3183,10 @@ class App:
             done = self.engine.resume(d.target)
             self._reply(textos.t("resumed" if done else "nothing_paused"))
         elif i == "modify" and (d.extra or {}).get("parar") and (t := (sched.get(d.target) if d.target else sched.recent())) \
+                is not None and t.active and not t.acted:
+            # it only reads or answers: nothing to stop. His question is answered too, and he hears both
+            self._start_task(text, "parallel", source)
+        elif i == "modify" and (d.extra or {}).get("parar") and (t := (sched.get(d.target) if d.target else sched.recent())) \
                 is not None and t.active:
             # he complains about or questions what she is doing («¿qué haces metiéndote en otro chat?»):
             # she stops first, then answers him; she does not go on «fixing» it her own way
@@ -3180,6 +3225,9 @@ class App:
                 self._reply(d.reply, show=True)
             elif i == "quick_answer":
                 self._start_task(d.text or text, "parallel", source)
+            elif d.source == "llm" and len(text.split()) > 4 and not llamada.en_llamada():
+                # a remark for her, not «ok, gracias», and the router wrote no answer: the engine does (never in a call)
+                self._start_task(text, "parallel", source)
             else:
                 self.companion.heard(text)
         elif i == "status" and not self.engine.tasks():
@@ -3294,7 +3342,7 @@ class App:
         if level == 0:
             self._last_said = (text, time.monotonic())  # router ctx "asked": a bare «sí/vale» answers her question
         if getattr(self, "_muda", False):
-            return  # he asked for silence (21/12 «no digas nada, voy a compartir pantalla»): text only, until he
+            return  # he asked for silence («no digas nada, voy a compartir pantalla»): text only, until he
             # calls her by name again
         if self.tts_v2:
             try:
@@ -3404,7 +3452,7 @@ class App:
         user_busy = self._real_busy()
         talking = (self.voice_speaking or self.voice_out.speaking) and self.followup_armed
         self._ear_flag("engaged", bool(confirm or now < self.conversation_until or user_busy or self.one_shot
-                                       or talking))
+                                       or talking or self._seguir_open() is not None))
 
     def _drop_speech(self, tid: str) -> None:
         drop = getattr(self.voice_out, "drop", None)
@@ -3740,9 +3788,11 @@ class App:
         if (not sent and not ui.get("steps") and ui.get("source") == "voice" and lu
                 and lu.get("tid") != tid and lu.get("t", 0) > ui.get("t0", 0) + 0.3):
             # He already said something newer while this tool-less answer was being written: speaking it now would
-            # talk over / mix with the answer to his new words (20/12: "Perfecto, <nombre>…" from his «bien»
+            # talk over / mix with the answer to his new words ("Perfecto, <nombre>…" from his «bien»
             # landed on top of «¿qué tenemos en la bandeja?»). Keep it on screen only.
             log_task(f"  [{tid}] respuesta no dicha: él ya habló después ({text[:60]})")
+            sev("say", {"level": 0, "append": False, "muda": True}, engine.clean_speech(text), task=tid)
+            self._feed_soon()  # not said, but its block stays in the conversation
             ui["speech"] = []
             return
         blocks = speech_blocks(text) if not sent else [text]

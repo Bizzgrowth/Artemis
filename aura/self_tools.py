@@ -83,7 +83,9 @@ def agente_terminal(a: dict) -> dict:
     import terminal_ia
     modo = str(a.get("modo") or "").strip().lower()
     if modo.startswith(("ver", "list", "leer", "estado")):
-        return terminal_ia.ver(_id_terminal(a) if a.get("id") else "", _folder(a["carpeta"]) if a.get("carpeta") else "")
+        r = terminal_ia.ver(_id_terminal(a) if a.get("id") else "", _folder(a["carpeta"]) if a.get("carpeta") else "")
+        r["text"] += "\n(Solo la leí, él no la ve: si dijo «vamos» o «muéstrame», ventana accion=enfocar.)"
+        return r
     if modo.startswith(("decir", "respond", "contest")):
         tid = _id_terminal(a)
         if not tid:
@@ -272,8 +274,19 @@ def _voice_status() -> str:
     v = _redact(v)
     conf = ", ".join(f"{k}={v[k]}" for k in ("provider", "voice", "model", "enabled") if k in v) or "sin datos"
     err = STATUS.get("voz_error") or "ninguno registrado"
-    extra = f"; habla={'sí' if SETTINGS.get('speak', True) else 'no'}" if SETTINGS else ""
-    return _cap(f"Voz: {conf}{extra}.\nÚltimo error de la voz: {err}")
+    # «habla=no» was read as «my voice is broken»: each fact says what it means
+    extra = "" if not SETTINGS else (" Leer las respuestas en voz alta: activado." if SETTINGS.get("speak", True) else
+                                     " Leer las respuestas en voz alta: APAGADO por él en Ajustes (no es un fallo).")
+    try:
+        from desktop import _pactl, _vol_now
+        vol, mudo = _vol_now()
+        sal = _pactl("get-default-sink")[1].strip()
+        nom = re.search(rf": {re.escape(sal)}\n[^:\n]+: (.+)", _pactl("list", "sinks")[1]) if sal else None
+        if sal:
+            extra += f" Sale por: {nom.group(1) if nom else sal}, volumen {vol} %{', SILENCIADO' if mudo else ''}."
+    except Exception:  # noqa: BLE001
+        pass
+    return _cap(f"Voz: {conf}.{extra}\nÚltimo error de la voz: {err}")
 
 
 def _ear_status() -> str:

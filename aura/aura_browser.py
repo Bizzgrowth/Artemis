@@ -1060,8 +1060,21 @@ def navegador(a: dict) -> dict:
             if "pw" in _facts.get(n, ("", set()))[1]:  # a password he dictated: out of the log, before and after
                 import store
                 store.olvidar(str(a.get("texto") or ""))
-            r = call("type", {"n": n, **_esp(n), "text": str(a.get("texto") or ""), "enter": _is_true(a.get("enter")),
-                              "agregar": str(a.get("agregar") or ""), **vista, **base}, timeout=LONG, sock=sock)
+            textos, why = _de_archivo(a) if a.get("archivo") else ([str(a.get("texto") or "")], "")
+            if why:
+                return _fail(why)
+            hechas = []
+            for i, texto in enumerate(textos, 1):  # a file with Enter: one line at a time, as many commands
+                r = call("type", {"n": n, **_esp(n), "text": texto, "enter": _is_true(a.get("enter")),
+                                  "agregar": str(a.get("agregar") or ""), **vista, **base}, timeout=LONG, sock=sock)
+                if len(textos) < 2:
+                    break
+                if not r.get("ok"):
+                    return _fail("\n".join([*hechas, f"línea {i} de {len(textos)}: {r.get('error')}"]))
+                dijo = re.search(r"la página dice: «(.*?)»(?: \||$)", str((r.get("data") or {}).get("text") or ""), re.S)
+                hechas.append(f"línea {i} «{texto[:40]}»" + (f": la página dice «{dijo[1][:200]}»" if dijo else ": escrita"))
+            else:
+                r["data"]["text"] = f"escritas las {len(textos)} líneas de {os.path.basename(str(a['archivo']))}:\n" + "\n".join(hechas)
     elif acc == "tecla":
         if why := _atajo(a):
             return _fail(why)
@@ -1130,6 +1143,23 @@ def navegador(a: dict) -> dict:
             r["privado"] = True
     res = _respuesta(acc, d, tag, h)
     return {**res, "privado": True} if r.get("privado") else res
+
+
+def _de_archivo(a: dict) -> tuple[list[str], str]:
+    """escribir with archivo=path: its text (line by line with enter=si), so a long one never goes through the model."""
+    import system_tools as st
+    p = os.path.realpath(os.path.expanduser(str(a["archivo"]).strip()))
+    if st._is_secret(p) or re.search(r"/\.(?:ssh|gnupg|aws|grok|claude|mozilla|config)/", p):  # keys, sessions, browser profiles
+        return [], f"«{os.path.basename(p)}» parece una clave o un secreto: no lo escribo en una página."
+    try:
+        if os.path.getsize(p) > 200_000:
+            return [], "Ese archivo es demasiado grande para escribirlo en un campo: súbelo."
+        with open(p, encoding="utf-8") as fh:
+            t = fh.read()
+    except (OSError, ValueError) as exc:
+        return [], f"No pude leer {p}: {exc}"
+    ls = [x for x in t.splitlines() if x.strip()] if _is_true(a.get("enter")) else [t]
+    return (ls, "") if ls and ls != [""] else ([], "Ese archivo está vacío.")
 
 
 def _descargar(a: dict, n: int | None, base: dict, sock: str) -> dict:

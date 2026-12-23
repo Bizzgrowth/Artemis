@@ -614,13 +614,20 @@ def test_the_app_end_to_end():
 
     def say(text, late=13):
         log.clear(), seen.clear()
+        store.flush()
+        dichas = lambda: store.query("SELECT count(*) AS n FROM events WHERE kind='utterance'")[0]["n"]  # noqa: E731
+        antes = dichas()
         a.conversation_until = time.monotonic() - late
         a._utt_start = time.monotonic()
         a._transcribed(text, None, complete=True)
-        end = time.monotonic() + .5
-        while time.monotonic() < end:
+        t0 = time.monotonic()
+        while time.monotonic() < t0 + 15:  # until it is decided, however busy the PC is
             GLib.MainContext.default().iteration(False)
             time.sleep(.005)
+            if time.monotonic() > t0 + .3 and not a.routing:
+                store.flush()
+                if dichas() > antes:
+                    break
         store.flush()
         return [x[1] for x in log if x[0] == "task"], store.query("SELECT data FROM events WHERE kind='utterance' ORDER BY id DESC LIMIT 1")[0]["data"]
     line = "Okay, entonces ahora si yo no lo relleno puedes usarlo en cualquiera"
@@ -633,6 +640,25 @@ def test_the_app_end_to_end():
         check("C: the router says no: silence", got == [] and "libre y no dirigido" in str(ut), (got, ut))
         val["route"] = router.Decision("new_task", text=line, source="fallback")
         check("C: no router and not sure: silence", say(line)[0] == [])
+        dichos = []
+        a._reply = lambda text, **k: dichos.append(text)
+        g.llamada.en_llamada = lambda: []
+        remark = "Okey, ¿sabes qué me pareció gracioso? Que te estaba viendo desde la oficina, cómo Claude te entrenaba"
+        val.update(p=.68, route=router.Decision("chitchat", text=remark, reply="¡Qué risa vernos desde allá!", source="llm"))
+        say(remark)
+        check("C: a remark that goes on with the conversation is answered", dichos == ["¡Qué risa vernos desde allá!"], dichos)
+        dichos.clear()
+        val["p"] = .4
+        check("C: less sure: she does not chat with the room", say(remark)[0] == [] and not dichos, dichos)
+        log.clear()
+        a.dispatch(router.Decision("chitchat", text="x", source="llm"), "Okay, pero es raro que sueñe que te toca", "voice")
+        check("C: a remark and no answer from the router: the engine answers", [x for x in log if x[0] == "task"] != [], log)
+        log.clear()
+        a.dispatch(router.Decision("chitchat", text="x", source="llm"), "Okay, pues, gracias.", "voice")
+        g.llamada.en_llamada = lambda: ["Meet"]
+        a.dispatch(router.Decision("chitchat", text="x", source="llm"), "Okay, pero es raro que sueñe que te toca", "voice")
+        check("C: «ok, gracias», or a remark in a call: nothing", not [x for x in log if x[0] == "task"], log)
+        g.llamada.en_llamada = lambda: []
         val["p"] = .05
         check("C: house talk: silence and no call", say("cierra la llave del agua que se riega")[0] == [] and not seen)
         val["p"] = .95

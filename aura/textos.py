@@ -270,7 +270,12 @@ _EN_UI = {
     "Escape dos veces seguidas detiene todo lo que esté haciendo, estés en la ventana que estés. En una terminal, tres veces.":
         "Pressing Escape twice stops everything she is doing, whatever window you are in. In a terminal, three times.",
     "Leer las respuestas en voz alta": "Read answers aloud", "Micrófono abierto": "Open microphone",
-    "Escucha siempre; tu voz se transcribe aquí": "Always listening; your voice is transcribed here",
+    "Escucha siempre, sin pulsar nada": "Always listening, no button needed",
+    "Escribir en vivo lo que digo": "Write what I say as I say it",
+    "Con el reconocimiento de Google Chrome, gratis: tu voz va a Google mientras hablas con ella, y los primeros "
+    "3 s de lo demás, para saber si la llamas. Apagado, se transcribe aquí y sale más tarde.":
+        "With Google Chrome's recognition, free: your voice goes to Google while you talk with her, and the first "
+        "3 s of anything else, to know whether you call her. Off, it is transcribed here and appears later.",
     "Solo si empiezo con «Artemis»": "Only if I start with “Artemis”",
     "Opcional, si el ruido o tus conversaciones lanzan tareas.": "Optional, if noise or chatter starts tasks.",
     "Tus cuentas y tarjetas": "Your accounts and cards",

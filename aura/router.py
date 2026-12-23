@@ -189,6 +189,8 @@ no, queue.
 (máx 25 palabras). Lo que pida mirar algo (qué pasó, por qué falló una mejora o un encargo, su registro) es new_task. \
 Si «Trabajos de fondo» muestra una mejora en marcha o recién terminada, reply dice que sí la está haciendo; \
 nunca «no me modifico». En modo auto sí se mejora sola cuando nadie le habla.
+- chitchat: comentario o charla para Artemis sin pedir nada; "reply" le contesta a lo que dijo (máx 20 palabras), vacío \
+solo si es un simple «ok» o «gracias».
 - not_for_aura: la frase va dirigida a otra persona (por su nombre o apelativo en cualquier idioma), una orden \
 para alguien de la casa en el mundo físico («trae el agua»), charla entre personas, la tele, vídeos, frases sin \
 sentido o sueltas. Las personas de la casa (si las hay) se listan en «Personas de la casa».

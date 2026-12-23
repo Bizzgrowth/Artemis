@@ -77,6 +77,9 @@ class Parakeet(Canary):
 def choice() -> tuple[str, str]:
     """(model, language or what is missing) for the languages he speaks and what is installed."""
     cloud = bool(os.environ.get("GEMINI_API_KEY")) and os.environ.get("AURA_STT", "gemini") != "local"
+    if not cloud and os.environ.get("AURA_DICTADO", "no") != "no":  # the live dictation knows ~70 languages, without a key
+        import dictado
+        cloud = bool(dictado.navegador())
     if os.environ.get("AURA_EAR_MODEL") == "parakeet" and \
             os.path.exists(os.path.join(PARAKEET, "encoder-model.int8.onnx")):
         return "parakeet", ""

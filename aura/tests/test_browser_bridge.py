@@ -293,6 +293,10 @@ def start_site():
     SITE.mkdir(parents=True, exist_ok=True)
     (SITE / "index.html").write_text(INDEX)
     (SITE / "page2.html").write_text(page(2))
+    (SITE / "orden.html").write_text("""<!doctype html><meta charset=utf-8><title>Consola</title><h1>Dibujo</h1><div role=log aria-live=off id=l></div>
+<label>Orden <input id=o></label><button>Otro</button><script>const di=t=>{const p=document.createElement('p');p.textContent=t;l.append(p)};
+function corre(){const t=o.value;o.value='';if(!t.trim())return;if(t==='nada')di('error: no existe');else if(t.startsWith('json'))di('{"added":3,'+'"x":1,'.repeat(200)+'}');else di('hecho: '+t)}
+o.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();corre()}}</script>""")
     (SITE / "page3.html").write_text(page(3))
     (SITE / "netflix.html").write_text(NETFLIX)
     (SITE / "media.html").write_text(MEDIA)
@@ -347,7 +351,7 @@ def chromium_launch(kind, exe):
         {"download": {"default_directory": str(dl), "prompt_for_download": False}, "savefile": {"default_directory": str(dl)},
          "extensions": {"ui": {"developer_mode": True}, **({"settings": {ext_id(): {"incognito": True}}} if INCOGNITO[0] else {})}}))  # as for anyone who loaded Artemis's unpacked extension
     flags = [f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--no-sandbox",
-             "--password-store=basic", "--disable-gpu", "--host-resolver-rules=MAP *.aura.test 127.0.0.1", *EXTRA["flags"], "about:blank"]
+             "--password-store=basic", *(os.environ.get("NAV_GPU") or "--disable-gpu").split(), "--host-resolver-rules=MAP *.aura.test 127.0.0.1", *EXTRA["flags"], "about:blank"]
     if kind == "brave":
         flags = [f"--load-extension={ext}", "--disable-features=DisableLoadExtensionCommandLineSwitch"] + flags
         p = subprocess.Popen([exe] + flags, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -622,7 +626,7 @@ class Base(unittest.TestCase):
         self.assertIn("rx:hola|keys:4|bi:4", out)
 
     def test_06b_typing_lands_in_a_real_field(self):
-        # 21/12: a number that pointed at a WhatsApp message, not the composer: «Illegal invocation»
+        # a number that pointed at a WhatsApp message, not the composer: «Illegal invocation»
         self.home()
         d = self.nav(accion="leer")
         self.nav(accion="escribir", n=self.n_of(d, "Caja chat"), texto="hola chat", enter="no")
@@ -642,7 +646,7 @@ class Base(unittest.TestCase):
         self.home()
 
     def test_06d_real_mouse_click_in_front(self):
-        # 21/12: «ya no clickea literalmente»: with the browser in front the click is the real mouse's (trusted)
+        # «ya no clickea literalmente»: with the browser in front the click is the real mouse's (trusted)
         tab = re.search(r"tab (\S+)", self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/real.html", nueva="si")).group(1)
         time.sleep(0.5)
         d = self.nav(accion="leer")
@@ -1228,6 +1232,21 @@ class Base(unittest.TestCase):
         self.assertIn("Carrito: 1", self.nav(accion="leer", tab=t))
         self.assertLess(s, 1.8)
         self.nav(accion="cerrar_pestana", tab=t)
+        self.home()
+
+    def test_36_a_command_line_takes_whole_orders_and_answers(self):
+        self.nav(accion="abrir", url=f"http://127.0.0.1:{PORT}/orden.html")
+        r = self.nav(accion="escribir", n="Orden", texto="LINE 0,0 800,0", enter="si")  # Space is Enter there: key by key it ran three orders
+        self.assertIn("la página dice: «hecho: LINE 0,0 800,0", r)
+        self.assertIn("la página dice: «hecho: LINE 0,0 800,0", self.nav(accion="escribir", n="Orden", texto="LINE 0,0 800,0", enter="si"))  # the same answer again is told again
+        self.assertIn("error: no existe", self.nav(accion="escribir", n="Orden", texto="nada", enter="si"))
+        self.assertIn("La página dijo: «", self.nav(accion="leer"))
+        self.assertIn("{", self.nav(accion="escribir", n="Orden", texto="json x", enter="si"))  # a long answer by its beginning
+        p = SCRATCH / "ordenes.txt"
+        p.write_text("LINE 1,1 2,2\nLINE 3,3 4,4\n")
+        r = self.nav(accion="escribir", n="Orden", archivo=str(p), enter="si")
+        self.assertIn("escritas las 2 líneas", r)
+        self.assertIn("hecho: LINE 3,3 4,4", r)
         self.home()
 
     def test_98_extension_reloads_itself(self):

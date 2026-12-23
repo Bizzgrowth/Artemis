@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+import nombre
+
 RATE = 16_000
 FRAME = RATE // 50 * 2  # 20 ms of PCM16
 
@@ -46,9 +48,8 @@ def _words(text: str) -> list[str]:
 
 
 def strip_name(text: str) -> str:
-    """'Artemis, abre YouTube' -> 'abre YouTube'. Only the whole word at the start (not 'ura' inside a word)."""
-    t = re.sub(r"^\s*(?:(?:oye|hola|hey)[\s,.!¡]+)?a?ura\b[\s,.:;!¡¿?]*", "", text or "", flags=re.I).strip()
-    return t or (text or "").strip()
+    """'Artemis, abre YouTube' -> 'abre YouTube'. Only the call at the start."""
+    return nombre.sin_nombre(text)
 
 
 def _intent():
@@ -154,7 +155,6 @@ def is_echo(text: str, said: str) -> bool:
 
 
 # ------------------------------------------------------------------ is it for Artemis? (cloud cost gate)
-_NAME = re.compile(r"^\W*(?:(?:oye|hola|hey|eh)\W+)?(?:a?ura|ahora)\b|\baura\b", re.IGNORECASE)
 
 
 def _phon(text: str) -> str:
@@ -188,36 +188,14 @@ def _lev1(a: str, b: str) -> bool:
     return a[i + (len(a) == len(b)):] == b[i + 1:]
 
 
-def opener_sounds_like_aura(text: str) -> int:
-    """If the utterance opens (after an optional «hola/oye/eh») with a word that SOUNDS like «Artemis» (one sound
-    off: «Auda», «Ahora», «Laura», «Aula»), the index where the rest starts; else -1. The transcribers write her
-    name so when it is said fast («Auda, vamos a Netflix» / «Ahora vamos a Netflix»)."""
-    words = list(re.finditer(r"[^\W\d_]+", text or ""))
-    for k, m in enumerate(words[:3]):
-        p = _phon(m.group(0))
-        if len(p) >= 3 and _lev1(p, "aura"):
-            return m.end()
-        if k >= 2 or len(p) > 4:  # up to two short openers («eh, oye, …», «hola», «oye») before her name
-            break
-    return -1
+def names_her(text: str) -> bool:
+    """Her name is in it, by its sound (nombre.py)."""
+    return nombre.es_ella(text)
 
 
-def calls_aura(text: str) -> bool:
-    """An order or question that opens with her name or a word that sounds like it («Ahora vamos a Netflix»):
-    a real «ahora …» that is not an order («ahora vamos a comer») stays out."""
-    i = opener_sounds_like_aura(text)
-    if i < 0:
-        return False
-    rest = text[i:].strip(" ,.;:¿?¡!")
-    if not looks_real(rest):
-        return False
-    m = _intent()
-    r = m.classify(rest, {}, wait=0.35) if m is not None else None
-    if r is None:  # the PC is too busy to judge it: he may be calling her, the router decides
-        return True
-    # after a name-like opener the bar is lower than for a bare order: only clear chatter stays out (the
-    # router still decides what it is)
-    return not (r.label == "not_for_aura" and r.p >= 0.8)
+def calls_her(text: str) -> int:
+    """It opens with her name (after an optional «hola/oye/hey»): the index where the rest starts; else -1."""
+    return nombre.fin_llamada(text)
 
 
 def mentions_vocab(text: str, vocab: str) -> bool:
@@ -248,7 +226,7 @@ def for_aura(text: str, vocab: str = "") -> bool:
     t = (text or "").strip()
     if not looks_real(t):
         return False
-    return bool(_NAME.search(t)) or opener_sounds_like_aura(t) >= 0 or mentions_vocab(t, vocab) or is_command(t)
+    return names_her(t) or mentions_vocab(t, vocab) or is_command(t)
 
 
 # ------------------------------------------------------------------ cloud STT hallucinations
@@ -269,7 +247,7 @@ def is_stt_hallucination(text: str, local: str, vocab: str = "") -> bool:
     if _FILE_EXT.search(t):
         return True
     norm = re.sub(r"[^\wáéíóúñü]+", " ", t.lower()).strip()
-    if _phon(norm) == "aura":  # him calling her, alone, and Canary missed it: never «invented»
+    if names_her(t) and len(_words(t)) <= 3:  # him calling her, alone, and Canary missed it: never «invented»
         return False
     names = {re.sub(r"[^\wáéíóúñü]+", " ", n.lower()).strip() for n in (vocab or "").split(",")}
     if norm and norm in names:

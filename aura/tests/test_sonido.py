@@ -71,6 +71,14 @@ def logica():
         check("the sound could not be read: said, never «nothing sounds»", r and not r["ok"] and "No suena nada" not in r["text"], r)
         s.mirar = lambda: {"fuentes": [], "navs": [], "ws": [], "flujos_ok": True}
         r = s.actuar("pause")
+        # «the meeting», «the music»: no title says it. She reads what there is, which one is in view, and nothing was touched
+        llam = []
+        s._pestana, s._app, ps, ap = lambda *a: llam.append(a) or (True, "en pausa"), lambda *a: llam.append(a) or (True, "en pausa"), s._pestana, s._app
+        s.mirar = lambda: {"fuentes": s.unir([fl(7, "Brave", 10), fl(8, "Spotify", 20)], [nav([tab(1, "Reunión - Meet", audible=True), tab(3, "Curso - Vimeo", active=True, front=True, audible=True)])], [], padres, 1), "navs": [], "ws": [], "flujos_ok": True}
+        z = s.actuar("mute", "the music")
+        s._pestana, s._app = ps, ap
+        check("a name no title says: nothing touched, all of them told, the one in view marked", not llam and not z["ok"] and z.get("contar") and "no toqué nada" in z["text"]
+              and "Spotify" in z["text"] and "(brave:1)" in z["text"] and "(brave:3, a la vista)" in z["text"], z)
         check("read, and it is quiet: that is fine", r and r["ok"] and "No suena nada" in r["text"], r)
         s._pactl = lambda *a: (n.append(1), (1, "") if len(n) == 1 else (0, "[]"))[1]
         check("a busy PC: read again once", s.flujos_so() == [] and len(n) == 2, n)

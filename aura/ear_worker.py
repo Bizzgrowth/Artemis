@@ -38,6 +38,7 @@ stdout, one JSON per line:
   {"draft": str, "complete": bool, "wait_ms": int, "ms": int}   Canary's speculative text during a pause
   {"draft": str, "complete": false, "wait_ms": 0, "ms": int, "live": true}   ~every 1.8 s while he talks
       (local only, never a cloud call; stdin {"live_drafts": false} turns it off)
+      with the live dictation («dictado»: siempre | conversacion | no) these come several times a second, word by word
   {"transcribing": true}                           a final text is coming (exactly one "text" follows)
   {"text": str, "secs": float, "final": true, "complete": bool, "stt": "gemini"|"local", "local": str,
    "ms": int, "wait_ms"?: int, "draft"?: true, "part"?: true, "empty"?: true}
@@ -119,6 +120,8 @@ TAIL_HOPS = 6           # silence kept at the end for the decoder (~190 ms)
 LONG_S = 15             # a split (at MAX_S) looks for a quiet spot after this
 MAX_S = 30              # hard split, at the quietest ~200 ms after LONG_S
 QUIET_WIN = 6           # hops in the split window
+FIJA_MS = 2500          # a stretch this long that ended in a pause is decoded once: later drafts start after it
+NOMBRE_S = 3.0          # idle: this much of what is said goes to the live dictation to see if it is for her
 LEVELS = {"baja": (0.65, 0.40), "normal": (0.55, 0.35), "alta": (0.45, 0.28)}
 UTT_DIR = os.path.expanduser("~/.cache/aura/utterances")
 UTT_KEEP = 30
@@ -476,7 +479,7 @@ def main() -> int:
 
     ctl = {"pause": os.environ.get("AURA_EAR_ABIERTO") != "1", "end": False, "levels": LEVELS["normal"], "tts": False, "short_ok": False,
            "vocab": os.environ.get("AURA_STT_VOCAB", ""), "cloud": os.environ.get("AURA_STT_CLOUD", "conversation"),
-           "engaged": False, "spectrum": False, "live_drafts": os.environ.get("AURA_EAR_LIVE", "1") != "0",
+           "engaged": False, "spectrum": False, "dictado": os.environ.get("AURA_DICTADO", "no"), "live_drafts": os.environ.get("AURA_EAR_LIVE", "1") != "0",
            "end_ms": _env_ms("AURA_EAR_END_MS", voice.END_MS), "think_ms": _env_ms("AURA_EAR_THINK_MS", voice.THINK_MS),
            "max_pause_ms": _env_ms("AURA_EAR_MAX_PAUSE_MS", voice.MAX_PAUSE_MS)}
 
@@ -510,6 +513,8 @@ def main() -> int:
                 ctl["spectrum"] = bool(m["spectrum"])
             if "idle_short" in m:
                 ctl["idle_short"] = max(0, int(m["idle_short"]))
+            if m.get("dictado") in ("siempre", "conversacion", "no"):
+                ctl["dictado"] = m["dictado"]
             if "live_drafts" in m:
                 ctl["live_drafts"] = bool(m["live_drafts"])
             for k in ("end_ms", "think_ms", "max_pause_ms"):
@@ -529,6 +534,24 @@ def main() -> int:
     several = len(idioma.configured()) > 1  # Canary is told one language: the cloud hears the others
     cloud = CloudSTT(os.environ.get("GEMINI_API_KEY", ""), ctl)
     cloud.warm()
+    dic = None  # the live dictation (dictado.py): his words as he says them, and the whole text when he stops
+    dicho: dict = {}  # utterance id -> its words so far
+
+    def enciende():
+        nonlocal dic
+        import dictado
+
+        def se_oye(uid_, texto):
+            dicho[uid_] = texto
+            if texto and live["key"] is not None and live["key"][0] == uid_:
+                out({"draft": texto, "complete": False, "wait_ms": 0, "ms": 0, "live": True})
+
+        dic = dictado.Dictado(dictado.idiomas(idioma.main_language()), se_oye, log)
+        dic.arranca()
+
+    if ctl["dictado"] != "no":
+        enciende()
+    trozo = {"uid": 0, "bytes": 0, "text": ""}  # what the local model has decoded for good of the utterance in course
     gfuts: dict = {}  # draft key -> Gemini request sent when Canary's draft looked final (speculative)
     spec_uids: list = []  # utterances that already had their one speculative request
     draft_words: dict = {}  # utterance id -> words in its last draft
@@ -543,20 +566,35 @@ def main() -> int:
             return "engaged"
         return "idle"
 
+    haciendo = {"k": ""}
+
     def transcriber():
         while True:
             job = jobs.get()
+            haciendo["k"] = job[0]
             try:
                 handle(*job)
             finally:
+                haciendo["k"] = ""
                 jobs.task_done()
 
+    def a_su_turno(fin: tuple):
+        """The dictation's text needs no decoding: straight out, unless something said before is still being decoded."""
+        if haciendo["k"] in ("final", "commit") or any(j[0] in ("final", "commit") for j in list(jobs.queue)):
+            jobs.put(("dictado", None, None, 0, fin))
+        else:
+            finals.put(fin)
+
     def handle(kind, key, pcm, secs, extra):
+        if kind == "dictado":
+            finals.put(extra)
+            return
         if kind == "save":
             save_utterance(pcm, extra)
             return
-        if kind == "draft" and live["key"] != key:
-            return  # speech went on (or the turn closed): this draft is stale
+        if kind == "draft" and live["key"] != key and (live["key"] is None or live["key"][0] != key[0] or dicho.get(key[0])
+                                                       or len(pcm) - (trozo["bytes"] if trozo["uid"] == key[0] else 0) < FIJA_MS * RATE // 500):
+            return  # speech went on (or the turn closed): this draft is stale (a long stretch is worth keeping done)
         if kind == "commit":  # the turn closed on a draft: Canary's text is known already
             finals.put((pcm, secs, extra["local"], extra.get("gfut"), False, 0, extra["pol"]))
             return
@@ -571,7 +609,7 @@ def main() -> int:
             return
         t0 = time.monotonic()
         try:
-            text = stt_long(pcm)
+            text = por_trozos(key[0] if kind == "draft" else (extra or {}).get("uid"), pcm, kind == "draft")
         except Exception as exc:  # noqa: BLE001
             if kind == "final":
                 if (extra or {}).get("pol", {}).get("mode") == "engaged":  # Gemini may still give the text
@@ -599,7 +637,7 @@ def main() -> int:
             if live["key"] == key:
                 with lock:
                     livest["gen"] += 1  # a live draft decoded before this pause must not overwrite it
-                out({"draft": text, "complete": complete, "wait_ms": budget, "ms": ms})
+                out({"draft": dicho.get(key[0]) or text, "complete": complete, "wait_ms": budget, "ms": ms})
             return
         extra = extra or {}
         finals.put((pcm, secs, text, extra.get("gfut"), bool(extra.get("part")), ms, extra.get("pol") or {}))
@@ -609,6 +647,14 @@ def main() -> int:
         while True:
             pcm, secs, local, gfut, part, ms, pol = finals.get()
             try:
+                df = pol.get("dicta")
+                txt = df.wait(0.6) if df is not None else ""
+                if txt:
+                    txt = txt[:1].upper() + txt[1:]
+                    out({"text": txt, "secs": round(secs, 2), "final": True, "complete": not part and not voice.is_filler_end(txt), "ms": 0, "stt": "dictado",
+                         "local": local, "wait_ms": int((time.monotonic() - df.t0) * 1000), **({"part": True} if part else {})})
+                    save_utterance(pcm, f"{txt}\n# canary: {local or ''}")
+                    continue
                 mode = pol.get("mode", "off")
                 # idle: the cloud checks what the local model says is for her, and every SHORT sentence: a call is
                 # short, and the local model writes her name as «o», «hola», «ahora» («Hola, o.»,
@@ -661,6 +707,16 @@ def main() -> int:
                                else f"# sin palabras ({secs:.1f} s, {'nube' if gfut is not None else 'solo local'})")
             finally:
                 finals.task_done()
+
+    def por_trozos(uid_, pcm: bytes, pausa: bool) -> str:
+        """Linky's way (dictation.ts, Segmenter): each stretch between pauses is decoded once and joined. Decoding the
+        whole sentence again at every pause took 4-6 s for 20 s of talking on a busy PC, with nothing on screen."""
+        from dictado import junta
+        ya, hecho = (trozo["text"], trozo["bytes"]) if uid_ and trozo["uid"] == uid_ and trozo["bytes"] < len(pcm) else ("", 0)
+        text = junta(ya, stt_long(pcm[hecho:]))
+        if pausa and uid_ and len(pcm) - hecho >= FIJA_MS * RATE // 500:
+            trozo.update(uid=uid_, bytes=len(pcm) - 4 * HOP * 2, text=text)  # the last 128 ms may already be the next word
+        return text
 
     def stt_pieces(pcm: bytes) -> str:
         """The model gave NOTHING. It does that with audio that does have words, above all several sentences with
@@ -766,8 +822,33 @@ def main() -> int:
         rescues.append(now)
         return True
 
+    juicio: dict = {}  # the utterance being judged (idle) -> is it for her? None while it is not known
+    dicta = 0        # the utterance the live dictation is hearing (0: none)
+
+    def para_ella() -> bool:
+        return ctl["dictado"] == "siempre" or ctl["engaged"] or ctl["short_ok"]
+
+    def dicta_ya():
+        """The live dictation hears this utterance from its first syllable."""
+        nonlocal dicta
+        if dic is None and ctl["dictado"] != "no":  # turned on in Settings
+            enciende()
+        if dic is not None and dic.ok and ctl["dictado"] != "no" and not lejos.vivo():
+            dicta = uid
+            dic.empieza(uid)
+            for k in range(0, len(utt), 3):
+                dic.oye(uid, b"".join(utt[k: k + 3]))
+
+    def suelta():
+        nonlocal dicta
+        if dicta:
+            dic.tira(dicta)
+        dicta = 0
+
     def reset_turn():
         nonlocal in_speech, run_on, pre, utt, rms_hist, draft_sent
+        suelta()
+        dicho.clear()
         in_speech, run_on = False, 0
         pre, utt, rms_hist = [], [], []
         draft_sent = None
@@ -847,6 +928,7 @@ def main() -> int:
                 with lock:
                     livest.update(uid=uid, frozen=0, text="", next=len(utt) + LIVE_EVERY_MS // HOP_MS)
                 out({"speech": True})
+                dicta_ya()
             continue
         utt.append(raw)
         rms_hist.append(rms)
@@ -869,10 +951,22 @@ def main() -> int:
             out({"barge": True, "tts": tts})
 
         secs = len(utt) * HOP / RATE
+        if dicta:
+            dic.oye(dicta, raw, p >= off)
+            if secs > NOMBRE_S and dicho.get(dicta) and dicta not in juicio:
+                juicio.clear()
+                juicio[dicta] = True if para_ella() else None
+                if juicio[dicta] is None:  # judging it may take a moment: not here, where he is being heard
+                    threading.Thread(target=lambda u, t: juicio.__setitem__(u, voice.for_aura(t, ctl["vocab"])),
+                                     args=(dicta, dicho[dicta]), daemon=True).start()
+            if juicio.get(dicta) is False and not para_ella():
+                suelta()  # people talking among themselves: not one word more of it leaves this PC
+                dicho.clear()
+        vivo = dicho.get(dicta, "") if dicta else ""
         min_ms = SHORT_SPEECH_MS if ctl["short_ok"] else MIN_SPEECH_MS
         key = (uid, last_voiced)
         # Live draft while he talks (not in a pause: the pause draft below covers that).
-        if ctl["live_drafts"] and not cloud_only and run_off == 0 and len(utt) >= livest["next"] and not livest["busy"]:
+        if ctl["live_drafts"] and not cloud_only and not vivo and run_off == 0 and len(utt) >= livest["next"] and not livest["busy"]:
             with lock:
                 frozen = min(livest["frozen"], len(utt))
                 if (len(utt) - frozen) * HOP_MS > LIVE_CHUNK_MS:
@@ -894,6 +988,9 @@ def main() -> int:
         g = gfuts.get(key)
         if d:
             budget, why = d["budget"], d["why"]
+        elif vivo:  # the dictation is ahead of the local model
+            budget, why = voice.turn_budget(vivo, ctl["short_ok"], False, ctl["end_ms"], ctl["think_ms"], ctl["max_pause_ms"])
+            why += ", dictado"
         elif g is not None and g.done.is_set() and (g.text or "").strip():  # the cloud was faster than the local model
             budget, why = voice.turn_budget(g.text, ctl["short_ok"], False, ctl["end_ms"], ctl["think_ms"],
                                             ctl["max_pause_ms"])
@@ -904,7 +1001,7 @@ def main() -> int:
         # user goes on after it, that thought costs a 2nd call: rare this late in the pause).
         # The local draft is late on a busy PC (0.7-1.3 s): then the request does not wait for it, and the cloud's
         # text closes the turn («sin borrador aún» made him wait the full 2 s, 273 times).
-        if key not in gfuts and spec_uids.count(uid) < 2 and policy() == "engaged" and speech_hops * HOP_MS >= min_ms \
+        if not vivo and key not in gfuts and spec_uids.count(uid) < 2 and policy() == "engaged" and speech_hops * HOP_MS >= min_ms \
                 and ((d and d["complete"] and run_off * HOP_MS >= max(DRAFT_MS, budget - SPEC_LEAD_MS))
                      or (d is None and run_off * HOP_MS >= SPEC_NO_DRAFT_MS)):
             spec_uids.append(uid)
@@ -912,14 +1009,19 @@ def main() -> int:
             gfuts.clear()
             gfuts[key] = cloud.submit(b"".join(utt[: max(1, len(utt) - max(0, run_off - TAIL_HOPS))]))
 
-        if secs >= MAX_S:
+        if secs >= (4 * MAX_S if vivo else MAX_S):
             # Too long without a pause: split at the quietest spot after LONG_S, keep listening.
             cut = quietest_cut(rms_hist, int(LONG_S * RATE / HOP))
             cut = max(1, min(cut, len(utt) - 1))
             pcm = b"".join(utt[:cut])
             out({"transcribing": True})
             pol = {"mode": policy(), "idle_ok": len(pcm) / 2 / RATE >= 0.35 and p_sum / max(1, p_n) >= 0.5}
-            jobs.put(("final", None, pcm, len(pcm) / 2 / RATE, {"part": True, "pol": pol}))
+            if vivo:
+                pol["dicta"], dicta, cut = dic.fin(dicta), 0, len(utt)
+                a_su_turno((b"".join(utt), secs, None if cloud_only else "", None, True, 0, pol))
+            else:
+                jobs.put(("final", None, pcm, len(pcm) / 2 / RATE, {"part": True, "pol": pol, "uid": uid}))
+                suelta()
             utt, rms_hist = utt[cut:], rms_hist[cut:]
             uid += 1
             with lock:
@@ -927,6 +1029,7 @@ def main() -> int:
             last_voiced = max(0, last_voiced - cut)
             speech_hops = min(speech_hops, len(utt))
             live["key"] = (uid, last_voiced)
+            dicta_ya()
             continue
 
         if run_off * HOP_MS >= budget or ctl["end"]:
@@ -948,7 +1051,12 @@ def main() -> int:
             # Idle: only real speech (>= 0.35 s, mean Silero p >= 0.5) may go to the cloud, and only if
             # Canary hears it as addressed to Artemis (decided in the finalizer).
             pol = {"mode": mode, "idle_ok": secs >= 0.35 and p_sum / max(1, p_n) >= 0.5}
-            if d is not None and d["text"] is not None and not d["text"].strip() and mode != "engaged" \
+            if vivo:  # the dictation heard it: its text, in its place in the queue, and no decoding or cloud call
+                pol["dicta"], dicta = dic.fin(dicta), 0
+                out({"speech": False})
+                out({"transcribing": True})
+                a_su_turno((pcm, secs, d["text"] if d is not None else None if cloud_only else "", gfut, False, 0, pol))
+            elif d is not None and d["text"] is not None and not d["text"].strip() and mode != "engaged" \
                     and not (mode == "idle" and pol["idle_ok"] and rescue_ok()):
                 # Canary found no words in it, whole or in pieces (a cough, a laugh, a door). When it did sound like a
                 # voice («voz»: seconds of it) the GUI may say that it did not understand: never a silent nothing.
@@ -969,7 +1077,7 @@ def main() -> int:
             else:
                 out({"speech": False})
                 out({"transcribing": True})
-                jobs.put(("final", None, pcm, secs, {"gfut": gfut, "pol": pol}))
+                jobs.put(("final", None, pcm, secs, {"gfut": gfut, "pol": pol, "uid": uid}))
             reset_turn()
 
 

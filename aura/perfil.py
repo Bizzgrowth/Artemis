@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import nombre
+
 DIR = Path.home() / ".config" / "aura"
 HOME_DIR = Path(__file__).resolve().parent.parent  # where she is installed (this file's checkout), never assumed
 PATH = DIR / "perfil.json"
@@ -36,7 +38,7 @@ def load() -> dict:
 def identidad() -> str:
     d = load()
     emp = d.get("empresa") or ""
-    s = f"Eres Artemis, asistente de escritorio{' de ' + emp if emp else ''}."
+    s = f"Eres {nombre.NOMBRE}, asistente de escritorio{' de ' + emp if emp else ''}."
     if emp:
         s += f" Al presentarte di que eres de {emp}."
     if d["creadores"]:

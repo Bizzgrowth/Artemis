@@ -40,7 +40,7 @@ POLL = 2.0
 _SLASH = re.compile(
     r"^\s*/(?:resume|clear|compact|model|cost|help|login|logout|status|config|bug|review|memory|init)\b",
     re.I)
-_AURA_VOZ = re.compile(r"(?i)^\s*\(aura\)\b")
+_AURA_VOZ = re.compile(r"(?i)^\s*\((?:aura|artemis)\)\b")
 # "<alguien> dice que le pidas…" is her own need, mis-attributed. Also a plain self-request.
 _PEDIDO = re.compile(
     r"(?i)\b(?:\w+|el usuario)\s+dice\s+que\s+(?:le\s+)?pidas?\b"
@@ -277,7 +277,7 @@ def es_pedido_capacidad(texto: str) -> bool:
 def _nucleo(texto: str) -> str:
     """Drop the attribution ('<alguien> dice que le pidas…', '(Artemis)', 'corrección') and keep the need."""
     t = str(texto or "").strip()
-    t = re.sub(r"(?i)^\s*\(aura\)\s*", "", t)
+    t = re.sub(r"(?i)^\s*\((?:aura|artemis)\)\s*", "", t)
     prev = None
     while t and t != prev:
         prev = t
@@ -285,7 +285,7 @@ def _nucleo(texto: str) -> str:
         t = re.sub(r"(?i)^el pedido es m[ií]o[^.]*\.\s*", "", t).strip()
         t = re.sub(r"(?i)^(?:\w+|el usuario)\s+dice\s+que\s+(?:le\s+)?pidas?\s+a\s+\S+\s*", "", t).strip()
         t = re.sub(r"(?i)^lo que (?:tú |tu )?necesites[:,]?\s*", "", t).strip()
-        t = re.sub(r"(?i)^yo,?\s*aura,?\s*", "", t).strip()
+        t = re.sub(r"(?i)^yo,?\s*(?:aura|artemis),?\s*", "", t).strip()
         t = re.sub(r"(?i)^te pido que\s*", "", t).strip()
     t = re.sub(r"(?i)[,:]?\s*p[ií]desela\.?\s*$", "", t).strip(" .:")
     return t or str(texto or "").strip()
@@ -294,7 +294,7 @@ def _nucleo(texto: str) -> str:
 def plantilla_capacidad(texto: str) -> str:
     """First person, and general: any environment, app or page of the same kind, not one case."""
     nucleo = _nucleo(texto)
-    if nucleo.lower().startswith("yo, aura, te pido una capacidad"):
+    if nucleo.lower().startswith("yo, artemis, te pido una capacidad"):
         return nucleo[:TEXT_MAX]
     return (
         "Yo, Artemis, te pido una capacidad que me falta para cumplir con quien me usa. "
@@ -312,7 +312,7 @@ def preparar(texto: str, tipo: str) -> tuple[str, str]:
         return raw, tipo
     if tipo == "capacidad" or _PEDIDO.search(raw):
         return plantilla_capacidad(raw), "capacidad"
-    raw = re.sub(r"(?i)^\s*\(aura\)\s*", "", raw).strip()
+    raw = re.sub(r"(?i)^\s*\((?:aura|artemis)\)\s*", "", raw).strip()
     return raw, tipo
 
 

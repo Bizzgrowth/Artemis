@@ -42,7 +42,6 @@ def test_router_is_told():
 
 def test_gui_wiring():
     src = (Path(__file__).resolve().parents[1] / "aura_app.py").read_text()
-    assert "not llamada.en_llamada() and (voice.calls_aura(text)" in src
     assert '"llamada": ", ".join(llamada.en_llamada())' in src
     assert 'if ctx.get("llamada") and source == "voice" and (why != "named" or mencion)' in src
 

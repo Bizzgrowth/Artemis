@@ -447,7 +447,7 @@ async function ready(id, since, force, max = 7000) {
   let media = "";  // the reply of abrir/pulsar already says what the page's video is doing
   if (tab) { try { media = (await Promise.race([toPage(tab, { aura: "mstate" }), sleep(400).then(() => ({}))]) || {}).text || ""; } catch (e) { /* no content script */ } }
   const t2 = await B.tabs.get(id).catch(() => tab);
-  return { media, ms: Date.now() - since, navigated, dialog: !!s.dialog, muts: s.muts || 0, newTab: made >= since, dl: dlAt >= since, title: short(t2 && t2.title, 70), url: short(t2 && t2.url, 90) };
+  return { media, ms: Date.now() - since, navigated, dialog: !!s.dialog, muts: s.muts || 0, aviso: s.aviso || "", newTab: made >= since, dl: dlAt >= since, title: short(t2 && t2.title, 70), url: short(t2 && t2.url, 90) };
 }
 const yes = v => /^(si|sí|true|1|yes)$/i.test(String(v === undefined || v === null ? "" : v));
 const secs = ms => (ms / 1000).toFixed(1) + " s";
@@ -465,7 +465,7 @@ function done(r, rd, extra, act) {
   const verdict = !act ? (rd.dialog ? " (hay dialogo abierto: lee)" : "")
     : ch.length ? " → cambió: " + ch.join(", ") : " → sin cambios" + (r.hint ? ": " + r.hint : "");
   delete r.hint;
-  r.text = (extra || r.text || "") + verdict + " · lista en " + secs(rd.ms) + (rd.media ? " | " + rd.media : "");
+  r.text = (extra || r.text || "") + verdict + " · lista en " + secs(rd.ms) + (act && rd.aviso ? " | la página dice: «" + rd.aviso + "»" : "") + (rd.media ? " | " + rd.media : "");
   return r;
 }
 

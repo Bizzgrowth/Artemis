@@ -3989,7 +3989,7 @@ def _canal_en_vez_de_teclear(texto: str, dicho: str, titulo: str, task) -> dict 
     try:
         import canal
     except Exception:  # noqa: BLE001
-        if str(texto).lstrip().lower().startswith("(aura)"):
+        if str(texto).lstrip().lower().startswith(("(aura)", "(artemis)")):
             return R("No escribí: eso es para quien te programa y el canal no está disponible.", False)
         return None
     via = canal.destino_terminal(texto, dicho, titulo)
@@ -4346,7 +4346,7 @@ TOOLS = {
     "abrir_web": (_wrap(st.abrir_web), "Abre web o búsqueda; si ya está abierta, va a su pestaña.", P(url_o_busqueda="", nueva="?si", navegador="?")),
     "pestanas": (pestanas_tool, "Pestañas del navegador.",
                  P(accion="?listar|cambiar|cerrar", titulo="?")),
-    "media": (media, "Sonido de apps y pestañas: estado, play, pause, next, prev, seek, mute, unmute, volume.", P(accion="", que="?app o título|actual|pestañas|todo|-X=todo menos X", valor="?")),
+    "media": (media, "Sonido de apps y pestañas: estado, play, pause, next, prev, seek, mute, unmute, volume.", P(accion="", que="?lo que dijo (app, reunión, música…); si no, actual|pestañas|todo|-X=todo menos X", valor="?")),
     "pantalla_completa_video": (pantalla_completa_video, "Vídeo web a pantalla completa.",
                                 P(pestana="?", ventana=W, salir="?si")),
     "volumen": (volumen, "Volumen general: estado, subir, bajar, fijar, silenciar, activar.", P(accion="", valor="?%")),
@@ -4369,7 +4369,7 @@ TOOLS = {
     "esperar": (esperar, "Espera ventana, elemento o texto.", P(que="ventana|elemento|texto", valor="",
                                                                timeout="?s", ventana=W)),
     "senalar": (senalar, "Señala algo en pantalla.", P(que="?", id="?")),
-    "dibujar": (dibujar_tool, "Dibuja sobre la pantalla; accion=borrar las quita.", DRAW_SCHEMA),
+    "dibujar": (dibujar_tool, "Dibuja sobre la pantalla.", DRAW_SCHEMA),
     "ver_pantalla": (ver_pantalla, "ÚLTIMO RECURSO, de pago: solo dibujos o fotos.",
                      P(pregunta="", ventana=W)),
     "clic": (clic, "Clic en x,y.", P(x="", y="", como="?", a="?")),
