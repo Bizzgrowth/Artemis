@@ -771,10 +771,10 @@ class App:
         bucle.after(600_000, self._index_tick)
         self._route_q: queue.SimpleQueue = queue.SimpleQueue()  # stage 0 of the router, in order, off this thread
         threading.Thread(target=self._router_loop, daemon=True, name="aura-ruta").start()
-        # Escape twice (three times in a terminal) stops her from any window: X11 raw keys (manos.py). Windows has no
-        # such reader yet: there she is stopped by voice, the menu or the Drop.
+        # Escape twice (three times in a terminal) stops her from any window: X11 raw keys on Linux (manos.py), raw
+        # keyboard input on Windows (manos_win.py); neither takes the key from the program it was meant for.
         self.manos = None
-        if sys.platform == "linux":
+        if sys.platform in ("linux", "win32"):
             try:
                 import manos
                 self.manos = manos.Manos(lambda n: bucle.post(partial(self._escape_para, n)))
@@ -3854,7 +3854,7 @@ class App:
                 self.engine.busy or self.confirm_current is not None or self.confirm_queue or self.voice_speaking
                 or self.voice_out.speaking):
             return
-        try:  # the active window, by Wnck (manos.py, the only caller, runs on Linux only)
+        try:  # the active window (Wnck on Linux, the foreground window on Windows)
             w = system_tools._screen().get_active_window()
             terminal = w is not None and system_tools.is_terminal(w)
         except Exception:  # noqa: BLE001

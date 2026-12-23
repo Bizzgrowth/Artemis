@@ -7,6 +7,8 @@ The X server says which device each raw key comes from: xdotool's is the XTEST o
 when she has not just sent something (remote desktops type through XTEST too). One thread asleep in the X socket: no
 polling, and mouse movement is not subscribed to (a gaming mouse sends 1000 events a second): the pointer reader
 (raton.py) already knows when it moved. No key is ever stored: only «was it Escape» and when the last one was.
+
+On Windows the same API comes from manos_win.py (raw keyboard input, the system's last-input time), imported at the end.
 """
 from __future__ import annotations
 
@@ -183,3 +185,7 @@ class Manos:
             self.listo.set()
             if d:
                 x.XCloseDisplay(d)
+
+
+if os.name == "nt":  # the same hands on Windows: raw keyboard input and the system's last-input time (manos_win.py)
+    from manos_win import Manos, ceder  # noqa: E402,F811
