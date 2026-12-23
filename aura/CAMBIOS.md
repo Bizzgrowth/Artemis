@@ -5,6 +5,10 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.5.2 · 2026-12-23
+- [navegador] En algunas pestañas de Chrome (tu Linky) no veía ningún botón de la página: Chrome publica además un documento vacío del mismo tamaño y yo leía ese. Ahora leo el de la pestaña.
+- [navegador] Una página que es una imagen (el escritorio remoto de tu Linux, un lienzo, un juego) ya no es un hueco: leo lo que muestra en su imagen, aquí y gratis, y puedo pulsar o señalar esos textos (elementos, leer, pulsar(nombre=)).
+
 ## 2.5.1 · 2026-12-23
 - [manos] Pulso, escribo o señalo algo de una ventana por su nombre en un solo paso («dale a Guardar», «escribe el asunto», «¿dónde está Exportar?»): pulsar(nombre=, ventana=), escribir(nombre=), senalar(que=, ventana=). Antes tenía que listar los elementos y luego pulsar por id (un turno más, ~1 s). Si varios encajan no pulso nada y digo cuáles hay; si uno se llama exactamente así, ese.
 - [oído] La interfaz ya no se congela 0,1–0,4 s cada vez que hablas: buscaba Chrome por todo el PATH en cada frase; ahora lo recuerda un minuto.

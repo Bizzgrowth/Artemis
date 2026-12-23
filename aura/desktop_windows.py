@@ -1130,9 +1130,8 @@ def _find_docs(xid: int, poke: bool = False) -> list:
             d = arr.GetElement(k)
             r = _rect_of(d)
             if r[2] > 0 and r[3] > 0 and not _cv(d, "IsOffscreen", False):
-                docs.append((r[2] * r[3], d))
-        docs.sort(key=lambda x: -x[0])
-        return [d for _a, d in docs]
+                docs.append(d)
+        return _rank_docs(xid, docs)
 
     docs = find()
     if docs or not poke:
@@ -1140,6 +1139,17 @@ def _find_docs(xid: int, poke: bool = False) -> list:
     _poke(xid)
     time.sleep(0.6)
     return find()
+
+
+def _rank_docs(xid: int, docs: list) -> list:
+    """UIA thread: the tab's page first, then the largest. Chrome also publishes a nameless document as big as the
+    page (23/12: on «(1) Linky» it went first and elementos listed none of the page's buttons)."""
+    tab = st.norm(st.strip_browser(st._title_now(xid)))
+
+    def key(d):
+        r, name = _rect_of(d), st.norm(_name_of(d))
+        return bool(name and tab and (name in tab or tab in name)), bool(name), r[2] * r[3]
+    return sorted(docs, key=key, reverse=True)
 
 
 def _poke(xid: int) -> None:
@@ -1160,6 +1170,9 @@ OCR_NOTE = ("La app no publica sus botones; esto es lo que se lee en ella (leíd
             "en ese texto")
 
 
+IMAGE_NOTE = "(la página es una imagen: esto se lee en ella, aquí y gratis; pulsar(id) hace clic en ese texto)"
+
+
 def _ocr_rows(info: dict) -> tuple[list, str]:
     """(texts on the window with their screen place, why not): read from its own picture (PrintWindow), on this PC
     with Windows' own OCR."""
@@ -1171,12 +1184,15 @@ def _ocr_rows(info: dict) -> tuple[list, str]:
     return (rows, "") if rows is not None else ([], "la ventana está minimizada")
 
 
-def _ocr_list(info: dict, q: str, limit: int) -> list[str]:
+def _ocr_list(info: dict, q: str, limit: int, area: tuple | None = None) -> list[str]:
+    """The texts read from the window's picture, with ids for pulsar; area: only those inside it (x, y, w, h)."""
     rows, _why = _ocr_rows(info)
     out = []
     now = _alive(info["xid"]) or info
     for r in rows:
         if q and not all(t in st.norm(r["text"]) for t in q.split()):
+            continue
+        if area and not _inside((r["x"] + r["w"] // 2, r["y"] + r["h"] // 2), area):
             continue
         n = _register(None, "text", r["text"][:80], now,
                       {"ocr": (r["x"] - now["geom"][0], r["y"] - now["geom"][1], r["w"], r["h"])})
@@ -1267,6 +1283,8 @@ def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
                 continue
     if info["browser"] and not docs:
         docs = _find_docs(info["xid"], poke=True)
+    elif len(docs) > 1:
+        docs = _rank_docs(info["xid"], docs)
     page = []
     if docs and zona != "ventana":
         try:
@@ -1288,6 +1306,7 @@ def _elements_ax(info: dict, q: str, zona: str, limit: int) -> dict:
         return rows
 
     return {"page": fmt(page), "chrome": fmt(chrome), "docs": len(docs), "menu": fmt(menu), "mas": mas,
+            "docrect": _rect_of(docs[0]) if docs else None,
             "late": time.monotonic() - t0 >= WALK_DEADLINE}
 
 
@@ -1369,6 +1388,12 @@ def _elementos_de(info: dict, a: dict) -> dict:
     if r.get("error"):
         return R(f"{info['desc']} no expone sus elementos por accesibilidad. Usa teclas o ver_pantalla.", False)
     rows = ["Menú abierto:", *r["menu"], "Resto de la ventana:"] if r.get("menu") else []
+    if info["browser"] and r.get("docrect") and zona != "ventana" and len(r["page"]) <= 2 and (
+            not q or len(uia(_elements_ax, info, "", "pagina", 5, timeout=15).get("page") or []) <= 2):
+        # a page that is one picture (a remote desktop, a canvas, a game): what it shows, read here, free
+        seen = _ocr_list(info, q, limit, r["docrect"])
+        if seen and (q or len(seen) > 2):
+            r["page"] = [x for x in r["page"] if not q] + [IMAGE_NOTE, *seen]
     if r["page"]:
         rows += ["Página:", *r["page"]]
     if r["chrome"]:
@@ -3316,6 +3341,13 @@ def leer(a: dict) -> dict:
             return R(alt[:6000] + ("\n\n(la ventana)\n" + text[:2000] if text else ""))
         if alt and (not text or "no lo leo" in alt):
             return R((text[:4000] + "\n\n" if text else "") + alt)
+    if info is not None and info["browser"] and len(text.strip()) < 40 and not r.get("tail"):
+        area = uia(lambda: (lambda d: _rect_of(d[0]) if d else None)(_find_docs(info["xid"])))
+        rows = [x for x in _ocr_rows(info)[0] if area and _inside((x["x"] + x["w"] // 2, x["y"] + x["h"] // 2), area)]
+        if len(rows) > 2:  # a page that is one picture (a remote desktop, a canvas): what it shows, read here
+            import vista  # noqa: PLC0415
+            return R(f"{where}: la página es una imagen; leído de ella, aquí (para pulsar: elementos)\n"
+                     + vista.lineas(rows)[:6000])
     if not text and info is not None and not r.get("tail"):
         rows, _why = _ocr_rows(info)  # it publishes no text of its own: its picture, read here
         if rows:
@@ -5337,8 +5369,11 @@ def leer_tool(a: dict) -> dict:
             return R(err, False)
         if info["browser"]:
             r = leer_pagina({**a, "xid": hex(info["xid"])})
-            if r["ok"]:
+            if r["ok"] and len(r["text"].partition("\n")[2].strip()) >= 40:
                 return r
+            if r["ok"]:  # (almost) no text: a page that is one picture (a remote desktop, a canvas) is read from it
+                alt = leer(a)
+                return alt if alt["ok"] and len(alt["text"]) > len(r["text"]) else r
     return leer(a)
 
 
