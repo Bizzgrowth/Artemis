@@ -275,7 +275,7 @@ def _voice_status() -> str:
     conf = ", ".join(f"{k}={v[k]}" for k in ("provider", "voice", "model", "enabled") if k in v) or "sin datos"
     err = STATUS.get("voz_error") or "ninguno registrado"
     # «habla=no» was read as «my voice is broken»: each fact says what it means
-    extra = "" if not SETTINGS else (" Leer las respuestas en voz alta: activado." if SETTINGS.get("speak", True) else
+    extra = "" if not SETTINGS else (" Leer las respuestas en voz alta: activado." if v.get("enabled", True) else
                                      " Leer las respuestas en voz alta: APAGADO por él en Ajustes (no es un fallo).")
     try:
         from desktop import _pactl, _vol_now

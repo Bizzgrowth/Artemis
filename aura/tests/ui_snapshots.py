@@ -71,7 +71,7 @@ def fake_app():
     class FakeApp(G.App):
         def __init__(self):  # no services
             self.settings = Settings({"open_mic": True, "show_buddy": True, "follow": True,
-                                      "speak": True, "wake_word": False, "approval_timeout": 60,
+                                      "wake_word": False, "approval_timeout": 60,
                                       "followup_s": 5, "mic.eco": True, "mic.ruido": True, "mic.mejora": True,
                                       "mic.ruido_fuerte": True, "tts_chars": 123456,
                                       "engine_usage": {"in": 1234567, "out": 234567, "calls": 4321},

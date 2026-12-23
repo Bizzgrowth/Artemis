@@ -119,7 +119,6 @@ HOTKEY = "<Primary>space"
 
 DEFAULTS = {
     "open_mic": True,
-    "speak": False,
     "engine": {"provider": "deepseek", "model": ""},
     "voice": {"provider": "gemini", "voice": "Zephyr", "model": "", "enabled": True},
     "show_buddy": True,
@@ -1899,7 +1898,8 @@ class App:
             lb.set_margin_top(10 if inner.get_children() else 0)
             inner.pack_start(lb, False, False, 0)
 
-        def switch(text: str, key: str, after=None, sub: str = ""):
+        def switch(text: str, key: str, after=None, sub: str = "", en: dict | None = None):
+            en = self.settings if en is None else en
             row = Gtk.Box(spacing=12)
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             col.pack_start(label(text, "au-body", wrap=True), False, False, 0)
@@ -1907,14 +1907,14 @@ class App:
                 col.pack_start(label(sub, ("au-caption",), wrap=True), False, False, 0)
             sw = Gtk.Switch()
             sw.set_valign(Gtk.Align.CENTER)
-            sw.set_active(bool(self.settings[key]))
+            sw.set_active(bool(en[key]))
 
             def toggled(s, _p):
                 value = s.get_active()
                 if after is not None and after(value) is False:
                     s.set_active(not value)
                     return
-                self.settings[key] = value
+                en[key] = value
                 self.save()
 
             sw.connect("notify::active", toggled)
@@ -1947,7 +1947,10 @@ class App:
         switch("Mostrar la gota", "show_buddy", lambda v: setattr(self.companion, "enabled", v))
         switch("Mostrar la gota también cuando está libre", "follow",
                lambda v: setattr(self.companion, "follow", v), "Si está apagado, solo aparece mientras trabaja.")
-        switch("Leer las respuestas en voz alta", "speak")
+        voz = self.settings.setdefault("voice", {"provider": "gemini", "voice": "Zephyr", "enabled": True})
+        voz.setdefault("enabled", True)
+        # (it moved «speak», which nothing but an old path read: off, and she went on talking)
+        switch("Leer las respuestas en voz alta", "enabled", lambda on: None if on else self._calla_ya(), en=voz)
         self._cintillo_settings(inner, section, label)
         self._engine_voice_settings(inner, section, label)
         switch("Micrófono abierto", "open_mic", lambda v: self.set_open_mic(v),
@@ -4065,7 +4068,7 @@ class App:
         return sum(p in pairs for p in mine) / len(mine) >= 0.7
 
     def _speak(self, text: str) -> None:
-        if not self.settings["speak"]:
+        if not (self.settings.get("voice") or {}).get("enabled", True):
             return
         self._stop_speaking()
         try:
@@ -4074,6 +4077,11 @@ class App:
             self.listener.paused = True  # do not hear itself
         except OSError:
             self.speaker = None
+
+    def _calla_ya(self) -> None:
+        """Turned off in Settings: what is sounding stops too."""
+        self._stop_speaking()
+        self.voice_out.hush()
 
     def _stop_speaking(self) -> None:
         if self.speaker and self.speaker.poll() is None:

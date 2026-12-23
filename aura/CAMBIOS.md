@@ -5,6 +5,9 @@ puede hacer ahora y, si algo de esto falla, pedir la mejora (`mejora iniciar`). 
 (Claude Code, los agentes de mejora) añade aquí una línea por cambio visible: `- [área] qué cambió (cómo se usa)`.
 Cada tanda nueva abre un encabezado `## X.Y.Z · AAAA-MM-DD` (sube Z por arreglos, Y por funciones nuevas).
 
+## 2.2.1 · 2026-12-23
+- [voz] «Leer las respuestas en voz alta» en Ajustes ya me calla de verdad, también a media frase; antes no hacía nada.
+
 ## 2.2.0 · 2026-12-23
 - [nombre] Me llamo Artemis. Me reconozco por cómo suena («arte mis», «Artemiss»), en cualquier idioma, y ya no confundo mi nombre con «ahora» o «Laura». Si dices «Aura» también contesto.
 - [oído] Ves tus palabras mientras hablas y el texto está listo casi al callarte, también en frases largas. Usa el reconocimiento de Google Chrome, gratis; se apaga en Ajustes («Escribir en vivo lo que digo»).
